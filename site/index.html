@@ -105,6 +105,7 @@
     }
     pre code { font-size: 13px; line-height: 1.6; }
     ol.steps { margin: 0; padding-left: var(--space-5); color: var(--text-secondary); display: grid; gap: var(--space-2); }
+    .card > b + ol.steps { margin-top: var(--space-2); }
     ol.steps li::marker { color: var(--text-muted); font-weight: 600; }
     ol.steps b { color: var(--text); font-weight: 600; }
     main > .card + .card { margin-top: var(--space-3); }
@@ -126,12 +127,18 @@
       .shots li { flex: 0 0 68%; scroll-snap-align: start; }
     }
     p.note { color: var(--text-muted); font-size: 14px; margin: var(--space-3) 0 0; }
+    .demo-wrap { display: flex; flex-direction: column; align-items: center; gap: var(--space-3); }
+    .demo-video {
+      display: block; width: min(100%, 340px); aspect-ratio: 9 / 20; border-radius: 22px;
+      border: 1px solid var(--border-strong); background: var(--bg);
+      box-shadow: 0 18px 48px rgba(0, 0, 0, 0.45), 0 0 0 4px color-mix(in srgb, var(--bg) 55%, transparent);
+    }
+    .demo-caption { text-align: center; color: var(--text-secondary); font-size: 14px; margin: 0; max-width: 34em; }
+    .demo-caption b { color: var(--text); font-weight: 600; }
     footer { margin-top: var(--space-7); padding-top: var(--space-4); border-top: 1px solid var(--border); color: var(--text-muted); font-size: 13px; }
     footer p { margin: 0 0 var(--space-2); }
     a { color: var(--agent-ink); }
     @media (prefers-reduced-motion: reduce) { .btn { transition: none; } }
-    .blue-text { color: var(--agent-ink); }
-    .centered { display: flex; justify-content: center; }
   </style>
 </head>
 <body>
@@ -139,12 +146,9 @@
   <div class="sky" aria-hidden="true"></div>
   <main>
     <header>
-      <div class="card centered">
-        <span><b class="blue-text">NOTE</b>: This project has been created using AI</span>
-      </div>
       <img class="icon" src="naron-icon.svg" alt="" width="88" height="88">
       <h1><span>Naron</span></h1>
-      <p class="lede">Run Claude Code, Codex, Antigravity and Kimi from your Android phone, on the phone itself or on your PC.</p>
+      <p class="lede">Run Claude Code, Codex, Antigravity, Kimi, or Direct APIs from your Android phone — standalone, on your PC, or locally in Termux.</p>
       <div class="actions">
         <a class="btn btn-primary" href="obtainium://app/%7B%22id%22%3A%22io.github.chlebqowy.naron%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2FChlebqowy%2Fnaron%22%2C%22author%22%3A%22Chlebqowy%22%2C%22name%22%3A%22Naron%22%2C%22additionalSettings%22%3A%22%7B%5C%22includePrereleases%5C%22%3Afalse%2C%5C%22apkFilterRegEx%5C%22%3A%5C%22%5Enaron-release%5B.%5Dapk%24%5C%22%2C%5C%22allowedSigningCertHashes%5C%22%3A%5C%22d30d60df91c980c056ead90c82be0f0848be79e95204126fff726e493f669928%5C%22%2C%5C%22versionExtractionRegEx%5C%22%3A%5C%22%5Ev%3F%28%5B0-9%5D%2B%5B.%5D%5B0-9%5D%2B%29%28%3F%3A%5B.%5D0%7C%28%5B.%5D%5B1-9%5D%5B0-9%5D%2A%29%29%3F%28%5B%2B%5D%5B1-9%5D%5B0-9%5D%2A%29%3F%28%3F%3A%5B%2B%5D0%29%3F%24%5C%22%2C%5C%22matchGroupToUse%5C%22%3A%5C%22%241%242%243%5C%22%7D%22%7D">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11a9 9 0 0 1 15-6l3 3m0-5v5h-5M21 13a9 9 0 0 1-15 6l-3-3m0 5v-5h5"/></svg>
@@ -170,8 +174,14 @@
         <li><b>One app for the whole job.</b> Chat, a file manager, a code editor and a terminal, all with the same look.</li>
         <li><b>Several agents.</b> Switch between Claude Code, Codex, Antigravity and Kimi, or Ollama on a PC bridge. Each agent has its own colours and home scene.</li>
         <li><b>Stay in control.</b> Approve or deny each action, answer the agent's questions, or let it work on its own.</li>
-        <li><b>Your accounts, your machines.</b> Each agent's official command-line tool runs with your own sign-in. Naron never sees your credentials.</li>
+        <li><b>Your accounts, your machines.</b> MIT-licensed and local-only: official CLIs run with your own sign-in, remote bridges use HTTPS/WSS with TLS certificate pinning, and Direct API keys are encrypted at rest with <code>AndroidKeyStore</code> (AES-256-GCM).</li>
       </ul>
+    </div>
+
+    <h2 id="demo">See it in action</h2>
+    <div class="card demo-wrap">
+      <video class="demo-video" src="demo.mp4" poster="demo-poster.webp" controls playsinline muted loop preload="metadata"></video>
+      <p class="demo-caption"><b>23 seconds on Android (60 fps Rust/egui):</b> send a prompt, watch the streaming response, tap <b>Allow once</b> on a tool approval card, inspect the edited file with git diff gutter marks, and check the shell.</p>
     </div>
 
     <h2>A look inside</h2>
@@ -204,15 +214,19 @@
       </div>
     </div>
 
-    <h2>Where it runs</h2>
+    <h2>3 ways to run it</h2>
     <div class="cards">
       <div class="card">
-        <b>On your phone</b>
-        <p>Naron sets up <a href="https://f-droid.org/packages/com.termux/">Termux</a> and installs the agents there. No computer needed.</p>
+        <b>Direct API (30 seconds)</b>
+        <p>No Termux or PC needed. Paste an Anthropic, OpenAI, Gemini, Kimi, or custom API key in Settings › Accounts (encrypted with <code>AndroidKeyStore</code>) and chat immediately.</p>
       </div>
       <div class="card">
-        <b>On your PC</b>
-        <p>Run Naron's bridge or <a href="https://chlebqowy.github.io/acrux/"><b>Acrux AI</b></a> on Windows, Linux or macOS and connect over your Wi-Fi or a private network such as Tailscale.</p>
+        <b>PC Bridge (LAN / Tailscale)</b>
+        <p>Run Naron's bridge or <a href="https://chlebqowy.github.io/acrux/"><b>Acrux AI</b></a> on Windows, Linux or macOS and connect over HTTPS/WSS with TLS certificate pinning.</p>
+      </div>
+      <div class="card">
+        <b>On your phone (Termux)</b>
+        <p>Naron sets up <a href="https://f-droid.org/packages/com.termux/">Termux</a> and installs the official CLIs locally on your phone. No computer needed.</p>
       </div>
     </div>
     <p class="note">A phone can host a bridge for another phone too (Settings › Bridges › Enable LAN hosting, with QR pairing), and you can save several PCs and switch between them.</p>
@@ -231,6 +245,15 @@
     </div>
     <h2>Getting started</h2>
     <div class="card">
+      <b>Fastest start: Direct API (30 seconds, no Termux or PC)</b>
+      <ol class="steps">
+        <li>Install Naron using any option above and open it.</li>
+        <li>Open <b>Settings › Accounts › Direct APIs</b> and paste an Anthropic, OpenAI, Google Gemini, Moonshot Kimi, or custom OpenAI-compatible key.</li>
+        <li>Start chatting right away — keys are stored encrypted with <code>AndroidKeyStore</code> (AES-256-GCM).</li>
+      </ol>
+    </div>
+    <div class="card">
+      <b>On-phone Termux (full local CLIs)</b>
       <ol class="steps">
         <li>Install <b>Termux from F-Droid</b> or its <a href="https://github.com/termux/termux-app/releases">GitHub releases</a>. The Google Play build of Termux is outdated and won't work.</li>
         <li>Install Naron and allow it to <b>run commands in Termux</b> when Android asks.</li>
@@ -242,14 +265,14 @@
       <b>Moving from Orbit?</b> Naron is the same app under a new name, but Android treats it as a separate one: it installs next to Orbit 3.1 or older instead of updating it, and starts with its own settings. Set up Naron and check that it works, then uninstall Orbit.
     </div>
     <div class="card">
-      <b>Using a PC instead?</b> Install Node.js 20 or newer, get the <code>bridge</code> folder from the source, and start it:
+      <b>PC Bridge (LAN / Tailscale)</b> — install Node.js 20 or newer, get the <code>bridge</code> folder from the source, and start it:
       <pre><code># Windows
 powershell -ExecutionPolicy Bypass -File start-pc.ps1
 
 # Linux or macOS
 npm install --omit=dev
-node server.mjs --lan --token &lt;a long random token&gt;</code></pre>
-      <p class="note">Enter the address and token it prints in Naron's Settings › Bridges. Keep the bridge off the open internet; the token is its only lock.</p>
+NARON_TOKEN="$(openssl rand -hex 32)" node server.mjs --lan --port 8787 --print-pairing</code></pre>
+      <p class="note">Paste the printed invitation link in Naron's Settings › Bridges. It includes the HTTPS address, TLS certificate fingerprint, and bearer token. Keep the bridge on your LAN or Tailscale, off the open internet.</p>
     </div>
 
     <h2>Extras</h2>

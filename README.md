@@ -2,11 +2,20 @@
 
 [Install Naron](https://chlebqowy.github.io/naron/) with Obtainium, the developer’s F-Droid repository, or the signed APK. [Release and signing notes](docs/fdroid/README.md).
 
-> [!NOTE]
-> This project is **mostly vibe-coded** with AI coding agents, even where individual git commits do not have agents explicitly marked in the commit trailers.
-> Not all of the code has been read by a human but the app is actively used and tested
+A mobile-first Android client (60 fps native Rust/egui) and lightweight zero-native-dep bridge for **Claude Code (`claude`)**, **OpenAI Codex (`codex`)**, **Antigravity (`agy`)**, **Kimi Code (`kimi`)**, **Direct APIs**, and **PC-only Local LLMs** (`Ollama` / `coder`). Also pairs with **Acrux AI** (desktop companion) and **Meissa**.
 
-A mobile-first Android client (native Rust/egui + legacy WebView) and lightweight zero-native-dep bridge for **Antigravity (`agy`)**, **Claude Code (`claude`)**, **OpenAI Codex (`codex`)**, and **PC-only Local LLMs** (`Ollama` / `coder`). Also pairs with **Meissa** (companion terminal app — *not publicly released yet*).
+## Demo
+
+<p align="center">
+  <a href="https://chlebqowy.github.io/naron/#demo">
+    <img src="site/demo-poster.webp" alt="Watch the 23-second Naron Android demo: prompt, streaming response, tool approval card, Allow once, Editor diff gutter, and Shell" width="320">
+  </a>
+</p>
+
+<p align="center">
+  <b><a href="https://chlebqowy.github.io/naron/#demo">Watch the 23s Android demo</a></b> · <a href="site/demo.mp4">Direct MP4 (1080×2400, 60 fps)</a><br>
+  <sub>Prompt → streaming response → tool approval card → tapping Allow once → Editor diff gutter &amp; Shell</sub>
+</p>
 
 ## Screenshots
 
@@ -16,9 +25,10 @@ A mobile-first Android client (native Rust/egui + legacy WebView) and lightweigh
 
 ## Highlights
 
-- **Highly integrated enviroment**: AI chat, file manager, code editor and terminal emulator, all in one app with a consistent visual style.
-- **Multi-agent workspace**: Switch between **Antigravity**, **Claude Code**, **OpenAI Codex**, and (when connected to a PC bridge) **Local LLM** (`Ollama` / `coder`) with live OKLCH palette transitions, per-agent 3D planetary home scenes, and real-time streaming.
+- **Highly integrated environment**: AI chat, file manager, code editor and terminal emulator, all in one app with a consistent visual style.
+- **Multi-agent workspace**: Switch between **Claude Code**, **OpenAI Codex**, **Antigravity**, **Kimi Code**, **Direct APIs** (Anthropic, OpenAI, Gemini, Kimi, or custom OpenAI-compatible), and (when connected to a PC bridge) **Local LLM** (`Ollama` / `coder`) with live OKLCH palette transitions, per-agent 3D planetary home scenes, and real-time streaming.
 - **Naron (Rust + egui on GPU)**: Native Android app (`io.github.chlebqowy.naron`) drawn by `egui` 0.37 (`eframe` + `GameActivity` + GLES `glow`) at 60 fps with native Android `EditText` overlays for system-native text editing, selection handles, magnifier, and IME support.
+- **Built for security**: Open-source MIT license, local-only official CLIs, encrypted HTTPS/WSS peer links with **TLS certificate pinning** (remote plaintext refused), and **AndroidKeyStore AES-256-GCM** encryption at rest for Direct API keys (`allowBackup` disabled).
 - **Any-to-any connections**:
   - **Phone ↔ Local Termux** (`127.0.0.1:8787`)
   - **Phone ↔ PC** over LAN or Tailscale using the included PC bridge (`bridge/start-pc.ps1` / `node server.mjs --lan`)
@@ -33,7 +43,15 @@ A mobile-first Android client (native Rust/egui + legacy WebView) and lightweigh
 - **Cloud Conversations & Config Sync**: Multi-location Git conversation sync (`~/.naron-cloud`) and cross-agent instruction/config sync (`CLAUDE.md` / `GEMINI.md` / `AGENTS.md`).
 - **Optional Termux Rice**: One-tap Starship capsule prompt, `ble.sh`, `fastfetch` greeting, `eza`/`bat`/`fzf` theme, and JetBrains Mono Nerd Font synced to your active Naron theme and agent (with full backup & restore).
 
-## Android Prerequisites (Important)
+## 3 ways to run it (no building)
+
+Grab the signed Android APK from [chlebqowy.github.io/naron](https://chlebqowy.github.io/naron/) (Obtainium, F-Droid repo, or direct APK) and pick the setup that fits you:
+
+1. **Direct API (30 seconds, no Termux or PC needed)** — Open **Settings → Accounts → Direct APIs**, paste an Anthropic, OpenAI, Google Gemini, Moonshot Kimi, or custom OpenAI-compatible key, and start chatting right away. Keys are encrypted at rest with `AndroidKeyStore` (AES-256-GCM).
+2. **PC Bridge (LAN / Tailscale)** — Run the zero-native-dep bridge on your computer (`bridge/start-pc.ps1` on Windows or `node server.mjs --lan --print-pairing` on Linux/macOS — see [Bridge](#bridge) below) or pair with **Acrux AI**, then paste the invitation link in **Settings → Bridges**. Uses HTTPS/WSS with TLS certificate pinning to drive full CLIs (`claude`, `codex`, `agy`, `kimi`, `ollama`) on your PC.
+3. **On-phone Termux (full local CLIs)** — Install Termux from F-Droid, grant Termux command access, and run the one-line setup shown inside Naron to run official agent CLIs, file manager, editor, and shells directly on your phone with no PC required.
+
+## Android Prerequisites (On-phone Termux only)
 
 Running Naron locally on Android requires:
 
@@ -123,9 +141,14 @@ For the legacy WebView, configure the Pocket bridge with `NARON_TLS_CERT` and `N
   { "enableChezmoiTheme": true }
   ```
 
-## Legal, License & Third-Party Notice
+## Security, Privacy, License & Transparency
 
 - **License**: Released under the [MIT License](LICENSE). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for bundled fonts and third-party libraries.
-- **Bring Your Own CLIs & Accounts**: Naron does **not** bundle, redistribute, or proxy proprietary AI binaries, API keys, or OAuth credentials. You install and authenticate official CLIs (`agy`, `claude`, `codex`, `ollama`) locally on your own devices under each provider's respective Terms of Service.
+- **Bring Your Own CLIs & Accounts**: Naron does **not** bundle, redistribute, or proxy proprietary AI binaries, API keys, or OAuth credentials. You install and authenticate official CLIs (`agy`, `claude`, `codex`, `kimi`, `ollama`) locally on your own devices under each provider's respective Terms of Service.
+- **Encrypted Peer Links & TLS Certificate Pinning**: LAN and Tailscale connections use HTTPS/WSS with certificate fingerprint pinning (clients refuse remote plaintext) and one-time 6-digit pairing / per-device hashed tokens.
+- **Hardware-Backed Key Storage**: Direct API keys on Android are encrypted at rest with `AndroidKeyStore` AES-256-GCM, and Android cloud backup (`allowBackup`) is disabled.
 - **Local-only Usage Estimation**: Rolling 5h/7d usage meters are computed strictly from local transcript files on your own machine—no undocumented third-party OAuth endpoints are queried.
-- **Trademarks**: Google Antigravity, Anthropic Claude / Claude Code, OpenAI Codex, and Ollama are trademarks of their respective owners. Naron is an independent open-source project and is not affiliated with or endorsed by them.
+- **Trademarks**: Google Antigravity, Anthropic Claude / Claude Code, OpenAI Codex, Moonshot Kimi, and Ollama are trademarks of their respective owners. Naron is an independent open-source project and is not affiliated with or endorsed by them.
+
+> [!NOTE]
+> **AI-assisted development transparency:** This project is **mostly vibe-coded** with AI coding agents, even where individual git commits do not have agents explicitly marked in the commit trailers. Not all of the code has been read by a human, though the app is actively used and tested daily.
