@@ -180,6 +180,8 @@ Default highlights:
 
 ## About
 
+- **"Report an issue"** appears first, with "Report on GitHub", "View issues" and "Email". See [Reporting Naron issues](#reporting-naron-issues).
+- **"Acrux on desktop"** links to the desktop app when its site is reachable.
 - **"Diagnostics"**:
   - "Record terminal sessions to a separate log" (off by default).
   - Log viewers "Event log", "Terminal log" and "Crash log", with "Copy". Ask the user for these when debugging Naron.
@@ -189,7 +191,6 @@ Default highlights:
   - "Micro editor"
   - "Renderer" FPS
   - every agent CLI's version
-- **"Acrux on desktop"**: a link to the desktop app.
 
 ## Not in Settings
 

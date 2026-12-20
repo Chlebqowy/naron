@@ -3752,7 +3752,7 @@ impl NaronApp {
         }
         const SUPPORT_EMAIL: &str = "subpage_commute_0t@icloud.com";
         const TRACKER: &str = "https://github.com/Chlebqowy/naron/issues";
-        section(ui, pal, |ui| {
+        col(ui, 12.0, |ui| {
             section_head(ui, pal, Tone::Web, Icon::Spark, "Report an issue", None);
             actions(ui, |ui| {
                 if btn(ui, pal, Kind::Primary, Size::Sm, None, "Report on GitHub", true).clicked() {

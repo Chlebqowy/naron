@@ -28,7 +28,7 @@
 //! | [`menu_blobs`] `menu-blob-drift` 12 s | `.slash-menu`, `.workspace-popover` (4986) | Fast: parked (web parks the popover; the slash menu's drift is parked here too, see "Fast") |
 //! | [`menu_blobs`] `menu-blob-drift` 13 s | `.dir-picker` (4854; bg `--glass` 4859) | |
 //! | [`menu_blobs`] `menu-blob-drift-4` 11 s / 13 s | `.toast` (5031), `.permission-card` (5036) | 2 blobs |
-//! | [`menu_blobs`] [`BlobMotion::SheetTiles`] (static, repeat-y) | `.modal-sheet` (4996) | |
+//! | [`menu_blobs`] [`BlobMotion::Still`] (one continuous background) | `.modal-sheet` (4996) | |
 //! | [`decor_blobs`] (`FxDecor kind="blobs"`, `fx-drift` 13 s) | `.drawer` (Drawer.tsx:206), `.unavailable-callout` (ChatView.tsx:622), `.editor-home-card` (EditorHome.tsx:32) | CSS blobs on these are `background-image: none` (5605) |
 //! | [`ribbons`] (`FxDecor kind="ribbons"`, `fx-sway` 7 s busy) | `.topbar` (App.tsx:2877), `.drawer` (Drawer.tsx:207), `.composer` (Composer.tsx:353) | strengths `--ribbon-a..c` per theme |
 //! | [`edge_h`] (`FxDecor kind="edge" .fx-edge-bottom`, `fx-slide` 2.4 s busy) | `.topbar` bottom 2 px, opacity .9 (App.tsx:2878) | + glow `.topbar::after` box-shadow 0 0 10px a2 45% |
@@ -1080,8 +1080,6 @@ pub enum BlobMotion {
     Drift4(f32),
     /// Still at `30% 20%, 70% 80%, 45% 55%`.
     Still,
-    /// `.modal-sheet`: still, `background-size: 170% 900px, 175% 1040px, 160% 820px`, repeat-y.
-    SheetTiles,
 }
 
 /// A CSS `background-image: var(--menu-blobs)` layer (see [`BlobMotion`]) in the padding box
@@ -1102,31 +1100,15 @@ pub fn menu_blobs(painter: &Painter, rect: Rect, corners: impl Into<Corners>, co
             })
         }
         BlobMotion::Still => [[0.30, 0.20], [0.70, 0.80], [0.45, 0.55]],
-        BlobMotion::SheetTiles => [[0.0, 0.0]; 3],
     };
-    let mut cones = Vec::new();
     // bottom layer first
     for i in (0..layers).rev() {
         let (size, at, stop) = MENU_BLOBS[i];
-        if motion == BlobMotion::SheetTiles {
-            let tile_h = [900.0, 1040.0, 820.0][i];
-            let iw = w * BLOB_SIZE[i];
-            let mut y = rect.top();
-            while y < rect.bottom() {
-                let image = Rect::from_min_size(pos2(rect.left(), y), vec2(iw, tile_h));
-                let cone = Cone::css(image, size, at, colours[i], stop);
-                fill_cones(painter, &clip_to_rect(&clip, image), &[cone]);
-                y += tile_h;
-            }
-            continue;
-        }
         let (iw, ih) = (w * BLOB_SIZE[i], h * BLOB_SIZE[i]);
         let min = rect.min + vec2((w - iw) * pos[i][0], (h - ih) * pos[i][1]);
         let image = Rect::from_min_size(min, vec2(iw, ih));
-        cones.push((clip_to_rect(&clip, image), Cone::css(image, size, at, colours[i], stop)));
-    }
-    for (poly, cone) in &cones {
-        fill_cones(painter, poly, std::slice::from_ref(cone));
+        let cone = Cone::css(image, size, at, colours[i], stop);
+        fill_cones(painter, &clip_to_rect(&clip, image), &[cone]);
     }
     if matches!(motion, BlobMotion::Drift(_) | BlobMotion::Drift4(_)) {
         fx.animate(painter.ctx());
@@ -1776,7 +1758,7 @@ pub enum Floating {
     SlashMenu,
     /// `.workspace-popover`: radius 14.
     WorkspacePopover,
-    /// `.modal-sheet` (Settings): radius 22 22 0 0, tiled still blobs, no blur. Paint the
+    /// `.modal-sheet` (Settings): radius 22 22 0 0, still blobs, no blur. Paint the
     /// `.modal-sheet-top` header with [`sheet_header`].
     ModalSheet,
     /// `.dir-picker` (inside the drawer): `--glass`, drifting blobs, top border.
@@ -1835,7 +1817,7 @@ pub fn floating(painter: &Painter, rect: Rect, kind: Floating, env: &Env<'_>) {
             // border --border-strong without the bottom side
             let (pr, pc) = padding_box(rect, c, bw);
             ring(painter, rect, c, bw, |p| if p.y > pr.bottom() - 0.5 { Color32::TRANSPARENT } else { t.border_strong });
-            menu_blobs(painter, Rect::from_min_max(pr.min, pos2(pr.right(), rect.bottom())), pc, blobs, BlobMotion::SheetTiles, fx);
+            menu_blobs(painter, Rect::from_min_max(pr.min, pos2(pr.right(), rect.bottom())), pc, blobs, BlobMotion::Still, fx);
         }
         Floating::DirPicker => {
             glass(painter, rect, 0.0, &Glass::new(Fill::Solid(t.glass)), fx);
