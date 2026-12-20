@@ -11,10 +11,30 @@ pub(crate) struct Rules {
 }
 
 fn color(v: &Value) -> Option<Color> {
-    let s = v.as_str().unwrap_or_default();
-    if let Some(hex) = s.strip_prefix('#').filter(|s| s.len() == 6) {
-        let n = u32::from_str_radix(hex, 16).ok()?;
-        return Some(Color::RGB((n >> 16) as u8, (n >> 8) as u8, n as u8));
+    if let Some(map) = v.as_mapping() {
+        if let Some(idx) = map.get(Value::String("Fixed".into())).and_then(Value::as_u64) {
+            return idx.try_into().ok().map(Color::Fixed);
+        }
+        if let Some(rgb) = map.get(Value::String("Rgb".into())).and_then(Value::as_sequence)
+            && rgb.len() == 3
+        {
+            let r = u8::try_from(rgb[0].as_u64()?).ok()?;
+            let g = u8::try_from(rgb[1].as_u64()?).ok()?;
+            let b = u8::try_from(rgb[2].as_u64()?).ok()?;
+            return Some(Color::RGB(r, g, b));
+        }
+    }
+    let s = v.as_str().unwrap_or_default().trim();
+    if let Some(hex) = s.strip_prefix('#') {
+        if hex.len() == 6 {
+            let n = u32::from_str_radix(hex, 16).ok()?;
+            return Some(Color::RGB((n >> 16) as u8, (n >> 8) as u8, n as u8));
+        }
+        if hex.len() == 3 {
+            let n = u16::from_str_radix(hex, 16).ok()?;
+            let expand = |d: u16| (d as u8) * 17;
+            return Some(Color::RGB(expand((n >> 8) & 0xf), expand((n >> 4) & 0xf), expand(n & 0xf)));
+        }
     }
     let names = [
         "black",
@@ -36,6 +56,8 @@ fn color(v: &Value) -> Option<Color> {
     ];
     let key = s
         .to_ascii_lowercase()
+        .replace(['_', '-', ' '], "")
+        .replace("bright", "light")
         .replace("magenta", "purple")
         .replace("grey", "gray");
     let idx = names
@@ -83,6 +105,7 @@ impl Rules {
                 rules.overrides.insert(key.to_owned(), style);
             }
         }
+        let yaml = yaml.strip_prefix('\u{feff}').unwrap_or(yaml);
         if yaml.len() <= 65536
             && let Ok(root) = serde_yaml_ng::from_str::<Value>(yaml)
         {
@@ -90,7 +113,12 @@ impl Rules {
                 if let Some(map) = root[section].as_mapping() {
                     for (key, val) in map {
                         if let (Some(key), Some(style)) = (key.as_str(), yaml_style(val)) {
-                            rules.theme.insert(format!("{section}/{key}"), style);
+                            let stored = if section == "extensions" {
+                                key.to_ascii_lowercase()
+                            } else {
+                                key.to_owned()
+                            };
+                            rules.theme.insert(format!("{section}/{stored}"), style);
                         }
                     }
                 }
@@ -130,7 +158,7 @@ impl Rules {
             .or_else(|| {
                 if kind == "fi" {
                     name.rsplit_once('.')
-                        .and_then(|(_, ext)| t.get(&format!("extensions/{ext}")))
+                        .and_then(|(_, ext)| t.get(&format!("extensions/{}", ext.to_ascii_lowercase())))
                 } else {
                     None
                 }
@@ -194,5 +222,25 @@ mod tests {
             Some(Color::Green)
         );
         assert!(Rules::new("", "[bad", "").eza("", "fi").is_none());
+    }
+
+    #[test]
+    fn parses_full_eza_theme_with_empty_sections_bom_and_case_insensitive_extensions() {
+        let yaml = "\u{feff}colourful: true\n\
+            filekinds:\n  normal: {foreground: Default}\n  directory: {foreground: Cyan}\n  executable: {foreground: Green, is_bold: true}\n\
+            file_type:\n  image: {foreground: LightGreen}\n  source: {foreground: Yellow, is_bold: true}\n\
+            filenames:\n\n\
+            extensions:\n  rs: {filename: {foreground: Yellow}}\n  cpp: {filename: {foreground: Blue}}\n  py: {filename: {foreground: light_yellow}}\n  c: {filename: {foreground: LightGray}}\n  h: {filename: {foreground: '#abc'}}\n";
+        let r = Rules::new("", yaml, "");
+        assert_eq!(r.eza("src", "di").unwrap().foreground, Some(Color::Fixed(6)));
+        assert_eq!(r.eza("run.sh", "ex").unwrap().foreground, Some(Color::Fixed(2)));
+        assert_eq!(r.eza("main.rs", "fi").unwrap().foreground, Some(Color::Fixed(3)));
+        assert_eq!(r.eza("MAIN.RS", "fi").unwrap().foreground, Some(Color::Fixed(3)));
+        assert_eq!(r.eza("app.cpp", "fi").unwrap().foreground, Some(Color::Fixed(4)));
+        assert_eq!(r.eza("tool.py", "fi").unwrap().foreground, Some(Color::Fixed(11)));
+        assert_eq!(r.eza("mod.c", "fi").unwrap().foreground, Some(Color::Fixed(15)));
+        assert_eq!(r.eza("mod.h", "fi").unwrap().foreground, Some(Color::RGB(0xaa, 0xbb, 0xcc)));
+        assert_eq!(r.eza("pic.png", "fi").unwrap().foreground, Some(Color::Fixed(10)));
+        assert!(r.eza("plain.txt", "fi").is_none());
     }
 }

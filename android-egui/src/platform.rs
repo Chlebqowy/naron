@@ -86,6 +86,23 @@ pub fn take_external_open() -> Option<String> {
     EXTERNAL_OPEN.lock().ok()?.take()
 }
 
+/// A document opened from another Android app (`ACTION_VIEW` / `ACTION_EDIT` / `ACTION_SEND`).
+#[derive(Debug, Clone)]
+pub struct DeviceFile {
+    pub uri: String,
+    pub name: String,
+    pub bytes: Vec<u8>,
+    pub writable: bool,
+    pub error: String,
+}
+
+static DEVICE_OPEN: std::sync::Mutex<Option<DeviceFile>> = std::sync::Mutex::new(None);
+
+/// The Android device document another app last sent to Naron, once.
+pub fn take_device_file() -> Option<DeviceFile> {
+    DEVICE_OPEN.lock().ok()?.take()
+}
+
 /// The Home button was pressed with Naron as the home app.
 static OPEN_APPS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -262,6 +279,18 @@ mod desktop {
     }
     pub fn open_remote_file(_url: &str, _file_name: &str, _token: &str, _fingerprint: &str) -> bool {
         false
+    }
+    pub fn write_device_file(uri: &str, bytes: &[u8]) -> Result<(), String> {
+        let Some(path) = uri.strip_prefix("file://") else {
+            return Err("Saving Android document URIs requires Android".into());
+        };
+        std::fs::write(path, bytes).map_err(|e| format!("Could not save file: {e}"))
+    }
+    pub fn read_device_file(uri: &str) -> Result<Vec<u8>, String> {
+        let Some(path) = uri.strip_prefix("file://") else {
+            return Err("Reading Android document URIs requires Android".into());
+        };
+        std::fs::read(path).map_err(|e| format!("Could not read file: {e}"))
     }
     pub fn pick_images() -> bool {
         false
@@ -557,6 +586,47 @@ mod android {
         .unwrap_or(false)
     }
 
+    pub fn write_device_file(uri: &str, bytes: &[u8]) -> Result<(), String> {
+        let result = with_activity("writeDeviceFile", |env, activity| {
+            let uri = env.new_string(uri)?;
+            let data = env.byte_array_from_slice(bytes)?;
+            let obj = env.call_method(
+                activity,
+                "writeDeviceFile",
+                "(Ljava/lang/String;[B)Ljava/lang/String;",
+                &[JValue::Object(&uri), JValue::Object(&data)],
+            )?.l()?;
+            if obj.is_null() {
+                return Ok(String::new());
+            }
+            let s: String = env.get_string(&JString::from(obj))?.into();
+            Ok(s)
+        });
+        match result {
+            Some(err) if err.is_empty() => Ok(()),
+            Some(err) => Err(err),
+            None => Err("Could not save file".into()),
+        }
+    }
+
+    pub fn read_device_file(uri: &str) -> Result<Vec<u8>, String> {
+        with_activity("readDeviceFile", |env, activity| {
+            let uri = env.new_string(uri)?;
+            let obj = env.call_method(
+                activity,
+                "readDeviceFile",
+                "(Ljava/lang/String;)[B",
+                &[JValue::Object(&uri)],
+            )?.l()?;
+            if obj.is_null() {
+                return Ok(None);
+            }
+            Ok(Some(env.convert_byte_array(jni::objects::JByteArray::from(obj))?))
+        })
+        .flatten()
+        .ok_or_else(|| "Could not reload file".into())
+    }
+
     pub fn pick_images() -> bool {
         call_bool("pickImages", "()Z", &[])
     }
@@ -782,6 +852,26 @@ mod android {
         let Ok(path) = env.get_string(&path).map(String::from) else { return };
         if let Ok(mut pending) = super::EXTERNAL_OPEN.lock() {
             *pending = Some(path);
+        }
+        super::wake();
+    }
+
+    #[unsafe(no_mangle)]
+    extern "system" fn Java_io_github_chlebqowy_naron_EguiActivity_nativeOpenDeviceFile(
+        mut env: JNIEnv,
+        _class: JClass,
+        uri: JString,
+        name: JString,
+        bytes: jni::objects::JByteArray,
+        writable: jboolean,
+        error: JString,
+    ) {
+        let Ok(uri) = env.get_string(&uri).map(String::from) else { return };
+        let name = env.get_string(&name).map(String::from).unwrap_or_else(|_| "file.txt".into());
+        let bytes = env.convert_byte_array(&bytes).unwrap_or_default();
+        let error = env.get_string(&error).map(String::from).unwrap_or_default();
+        if let Ok(mut pending) = super::DEVICE_OPEN.lock() {
+            *pending = Some(super::DeviceFile { uri, name, bytes, writable: writable != 0, error });
         }
         super::wake();
     }

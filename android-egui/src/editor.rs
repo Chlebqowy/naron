@@ -87,16 +87,35 @@ pub(crate) fn is_previewable(path: &str) -> bool {
     preview_kind(path).is_some()
 }
 
-/// The compact `Vis | [View |] Hex | Term` control of every editor toolbar; returns a newly picked mode.
-pub(crate) fn mode_switch(ui: &mut egui::Ui, pal: &Palette, active: EditorMode, can_preview: bool) -> Option<EditorMode> {
-    if can_preview {
-        const MODES: [EditorMode; 4] = [EditorMode::Visual, EditorMode::Preview, EditorMode::Hex, EditorMode::Terminal];
-        let index = MODES.iter().position(|m| *m == active).unwrap_or(0);
-        terminal::segmented(ui, pal, &["Vis", "View", "Hex", "Term"], index).map(|i| MODES[i])
-    } else {
-        const MODES: [EditorMode; 3] = [EditorMode::Visual, EditorMode::Hex, EditorMode::Terminal];
-        let index = MODES.iter().position(|m| *m == active).unwrap_or(0);
-        terminal::segmented(ui, pal, &["Vis", "Hex", "Term"], index).map(|i| MODES[i])
+/// The compact `Vis | [View |] Hex [| Term]` control of every editor toolbar; returns a newly picked mode.
+pub(crate) fn mode_switch(
+    ui: &mut egui::Ui,
+    pal: &Palette,
+    active: EditorMode,
+    can_preview: bool,
+    allow_terminal: bool,
+) -> Option<EditorMode> {
+    match (can_preview, allow_terminal) {
+        (true, true) => {
+            const MODES: [EditorMode; 4] = [EditorMode::Visual, EditorMode::Preview, EditorMode::Hex, EditorMode::Terminal];
+            let index = MODES.iter().position(|m| *m == active).unwrap_or(0);
+            terminal::segmented(ui, pal, &["Vis", "View", "Hex", "Term"], index).map(|i| MODES[i])
+        }
+        (false, true) => {
+            const MODES: [EditorMode; 3] = [EditorMode::Visual, EditorMode::Hex, EditorMode::Terminal];
+            let index = MODES.iter().position(|m| *m == active).unwrap_or(0);
+            terminal::segmented(ui, pal, &["Vis", "Hex", "Term"], index).map(|i| MODES[i])
+        }
+        (true, false) => {
+            const MODES: [EditorMode; 3] = [EditorMode::Visual, EditorMode::Preview, EditorMode::Hex];
+            let index = MODES.iter().position(|m| *m == active).unwrap_or(0);
+            terminal::segmented(ui, pal, &["Vis", "View", "Hex"], index).map(|i| MODES[i])
+        }
+        (false, false) => {
+            const MODES: [EditorMode; 2] = [EditorMode::Visual, EditorMode::Hex];
+            let index = MODES.iter().position(|m| *m == active).unwrap_or(0);
+            terminal::segmented(ui, pal, &["Vis", "Hex"], index).map(|i| MODES[i])
+        }
     }
 }
 
@@ -185,6 +204,15 @@ pub struct FsEntry {
     style: Option<file_manager::ls_colors::EntryStyle>,
 }
 
+/// An Android document opened from another app (Files, Share) directly through ContentResolver.
+#[derive(Debug, Clone)]
+pub(crate) struct DeviceDocument {
+    pub uri: String,
+    pub writable: bool,
+    /// Kept for synthetic URIs (`naron:shared-text`) that cannot be re-read from storage.
+    pub inline_bytes: Option<Vec<u8>>,
+}
+
 pub struct EditorState {
     // File Manager
     pub cwd: String,
@@ -208,6 +236,7 @@ pub struct EditorState {
     // Open file
     host: Option<FileHost>,
     seen_origin: u64,
+    pub(crate) device_file: Option<DeviceDocument>,
     pub open_path: Option<String>,
     selected_file: Option<String>,
     pub mode: EditorMode,
@@ -277,6 +306,7 @@ impl Default for EditorState {
             initialized_browser: false,
             host: None,
             seen_origin: 0,
+            device_file: None,
             open_path: None,
             selected_file: None,
             mode: EditorMode::default(),
@@ -343,13 +373,21 @@ impl EditorState {
             }
     }
 
+    pub(crate) fn is_device_file(&self) -> bool {
+        self.device_file.is_some()
+    }
+
+    pub(crate) fn device_writable(&self) -> bool {
+        self.device_file.as_ref().is_none_or(|d| d.writable)
+    }
+
     pub(crate) fn bind_host(&mut self, conn: &Connection) {
         self.host = conn.file_host();
         self.seen_origin = conn.origin;
     }
 
     pub(crate) fn on_host(&self, conn: &Connection) -> bool {
-        self.open_path.is_none() || self.host == conn.file_host()
+        self.open_path.is_none() || self.device_file.is_some() || self.host == conn.file_host()
     }
 
     /// Replies belong to one connection. A new bridge may reuse the same request IDs.
@@ -359,6 +397,9 @@ impl EditorState {
         }
         self.seen_origin = conn.origin;
         self.reset_for_connection();
+        if self.device_file.is_some() {
+            return;
+        }
         if self.saving() {
             self.write_failed();
         }
@@ -372,6 +413,7 @@ impl EditorState {
 
     pub fn close_file(&mut self) {
         self.host = None;
+        self.device_file = None;
         self.open_path = None;
         self.clear_document();
         self.term.disconnect();
@@ -537,10 +579,14 @@ impl EditorState {
                                 }
                                 self.parent = value.get("parent").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_owned);
                                 self.home = value.get("home").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_owned);
-                                ls_colors::set_host(value);
+                                let err = value.get("error").and_then(Value::as_str).unwrap_or("").to_owned();
+                                let has_colors = ["ezaColors", "ezaTheme", "lsColors"].iter().any(|k| value.get(*k).is_some());
+                                if err.is_empty() && has_colors {
+                                    ls_colors::set_host(value);
+                                }
                                 self.dirs = parse_entries(value.get("dirs"), true);
                                 self.files = parse_entries(value.get("files"), false);
-                                self.dir_error = value.get("error").and_then(Value::as_str).unwrap_or("").to_owned();
+                                self.dir_error = err;
                             }
                             ServerEvent::Error { message } => {
                                 self.dir_error = if message.is_empty() { "Could not list files".into() } else { message.clone() };
@@ -622,8 +668,8 @@ fn parse_entries(v: Option<&Value>, dirs: bool) -> Vec<FsEntry> {
                     let name = item.get("name").and_then(Value::as_str).unwrap_or(&path).to_owned();
                     let flag = |key| item.get(key).and_then(Value::as_bool) == Some(true);
                     let kind = match () {
-                        () if dirs => EntryKind::Dir,
                         () if flag("link") => EntryKind::Link,
+                        () if dirs => EntryKind::Dir,
                         () if flag("exec") => EntryKind::Executable,
                         () => EntryKind::File,
                     };
@@ -702,8 +748,56 @@ impl NaronApp {
         self.set_editor_mode(mode);
     }
 
+    /// Opens a document sent by another Android app (Files, Share) directly in the Editor.
+    pub(crate) fn open_device_file(&mut self, file: crate::platform::DeviceFile) {
+        if self.editor.protected() {
+            self.toast("Save the current file before opening another one");
+            return;
+        }
+        self.editor.close_file();
+        crate::platform::hide_keyboard();
+        self.active_tab = crate::ViewTab::Editor;
+        let name = if file.name.trim().is_empty() { "file.txt".to_owned() } else { file.name };
+        let inline = file.uri.starts_with("naron:").then(|| file.bytes.clone());
+        self.editor.device_file = Some(DeviceDocument {
+            uri: file.uri,
+            writable: file.writable,
+            inline_bytes: inline,
+        });
+        self.editor.open_path = Some(name.clone());
+        self.editor.selected_file = None;
+        if !file.error.is_empty() {
+            self.editor.mode = EditorMode::Visual;
+            self.editor.read_failed(file.error);
+            return;
+        }
+        if let Ok(text) = std::str::from_utf8(&file.bytes)
+            && !text.contains('\0')
+        {
+            self.editor.mode = if is_previewable(&name) { EditorMode::Preview } else { EditorMode::Visual };
+            self.editor.load_text(text);
+            self.editor.unreadable = false;
+            self.editor.file_error = None;
+        } else if file.bytes.len() <= hex_editor::MAX_HEX_BYTES {
+            self.editor.mode = EditorMode::Hex;
+            self.editor.hex.load(file.bytes);
+            self.editor.unreadable = false;
+            self.editor.file_error = None;
+        } else {
+            self.editor.mode = EditorMode::Hex;
+            self.editor.read_failed(format!(
+                "Binary file is too large for the hex editor (max {} MB).",
+                hex_editor::MAX_HEX_BYTES / (1024 * 1024)
+            ));
+        }
+    }
+
     /// Switch how the open file is edited, loading it afresh. Callers check for unsaved changes.
     fn set_editor_mode(&mut self, mode: EditorMode) {
+        if self.editor.is_device_file() && mode == EditorMode::Terminal {
+            self.toast("Terminal editor is only available for bridge files");
+            return;
+        }
         self.editor.clear_document();
         self.editor.mode = mode;
         if mode != EditorMode::Terminal {
@@ -743,6 +837,36 @@ impl NaronApp {
         }
         if self.editor.protected() {
             self.toast("Save the current file before reloading");
+            return;
+        }
+        if let Some(doc) = self.editor.device_file.clone() {
+            let bytes = match doc.inline_bytes {
+                Some(bytes) => Ok(bytes),
+                None => crate::platform::read_device_file(&doc.uri),
+            };
+            match bytes {
+                Err(err) => self.editor.read_failed(err),
+                Ok(bytes) if self.editor.mode == EditorMode::Hex => {
+                    if bytes.len() > hex_editor::MAX_HEX_BYTES {
+                        self.editor.read_failed(format!(
+                            "Too large for hex editor (max {} MB).",
+                            hex_editor::MAX_HEX_BYTES / (1024 * 1024)
+                        ));
+                    } else {
+                        self.editor.hex.load(bytes);
+                        self.editor.unreadable = false;
+                        self.editor.file_error = None;
+                    }
+                }
+                Ok(bytes) => match String::from_utf8(bytes) {
+                    Ok(text) if !text.contains('\0') => {
+                        self.editor.load_text(&text);
+                        self.editor.unreadable = false;
+                        self.editor.file_error = None;
+                    }
+                    _ => self.editor.read_failed("Not a text file, so the visual editor cannot open it. Switch to Hex mode.".into()),
+                },
+            }
             return;
         }
         let Some(path) = self.editor.open_path.clone() else { return };
@@ -896,6 +1020,14 @@ impl NaronApp {
         show_native_fields: bool,
     ) {
         let file_name = leaf_name(file_path).to_owned();
+        let device = self.editor.is_device_file();
+        let writable = self.editor.device_writable();
+        let can_save = if device { writable } else { connected };
+        let can_reload = if device {
+            self.editor.device_file.as_ref().is_some_and(|d| d.inline_bytes.is_none())
+        } else {
+            connected
+        };
         let hex = self.editor.mode == EditorMode::Hex;
         let preview = self.editor.mode == EditorMode::Preview;
         let can_preview = is_previewable(file_path);
@@ -927,13 +1059,15 @@ impl NaronApp {
         // `.tui-toolbar` in VisualEditorView.tsx shares the terminal controls.
         let save_label = if saving {
             "Saving…"
+        } else if device && !writable {
+            "Read-only"
         } else if dirty {
             "Save"
         } else {
             "Saved"
         };
         let save = TuiKey::new(save_label, KeyLook::Agent)
-            .enabled(connected && !loading && !saving && dirty);
+            .enabled(can_save && !loading && !saving && dirty);
         want_save |= terminal::toolbar(
             ui,
             "visual-editor",
@@ -955,7 +1089,7 @@ impl NaronApp {
                 {
                     want_open = true;
                 }
-                want_mode = mode_switch(ui, pal, self.editor.mode, can_preview);
+                want_mode = mode_switch(ui, pal, self.editor.mode, can_preview, !device);
                 let badge = if dirty {
                     format!("{file_name} ●")
                 } else {
@@ -983,6 +1117,9 @@ impl NaronApp {
                         self.editor.toggle_find();
                     }
                     for (label, kind) in [("> Cmd", tools::BarKind::Command), ("$ Shell", tools::BarKind::Shell)] {
+                        if device && kind == tools::BarKind::Shell {
+                            continue;
+                        }
                         if TuiKey::new(label, toggle(self.editor.tools.is_open(kind))).show(ui, pal).clicked() {
                             self.editor.tools.toggle_bar(kind);
                         }
@@ -994,7 +1131,7 @@ impl NaronApp {
                     {
                         self.micro_action(ui.ctx(), micro::MicroAction::ToggleHelp);
                     }
-                    if !hex {
+                    if !hex && !device {
                         let label = format!("Link {}", lines::line_label(self.editor.selected_lines()));
                         if TuiKey::new(&label, KeyLook::Tone(Tone::Search))
                             .enabled(!locked)
@@ -1067,7 +1204,7 @@ impl NaronApp {
                     }
                 }
                 if TuiKey::new("Reload", KeyLook::Tone(Tone::Edit))
-                    .enabled(!loading && !saving && !dirty && connected)
+                    .enabled(!loading && !saving && !dirty && can_reload)
                     .show(ui, pal)
                     .clicked()
                 {
@@ -1402,9 +1539,11 @@ impl NaronApp {
                         }
                     }
 
-                    // Live status dot + Saved/Modified/Saving pill
+                    // Live status dot + Saved/Modified/Saving/Read-only pill
                     let (status_label, status_col, status_bg) = if saving {
                         ("Saving…", pal.agent[0], fade(pal.agent[0], 0.16))
+                    } else if device && !writable {
+                        ("Read-only", pal.text_muted, fade(pal.surface, 0.55))
                     } else if dirty {
                         ("● Modified", pal.agent[0], fade(pal.agent[0], 0.14))
                     } else {
@@ -1644,5 +1783,74 @@ mod tests {
         assert!(!is_previewable("src/main.rs"));
         assert!(!is_previewable("notes.txt"));
         assert!(!is_previewable("README"));
+    }
+
+    #[test]
+    fn code_file_extensions_are_detected_and_device_files_round_trip() {
+        for name in [
+            "main.rs",
+            "script.py",
+            "module.c",
+            "header.h",
+            "app.cpp",
+            "app.cc",
+            "app.cxx",
+            "header.hpp",
+            "header.hh",
+            "header.hxx",
+        ] {
+            assert!(has_syntax_highlighting(name), "{name} should have syntax highlighting");
+        }
+        let dir = std::env::temp_dir().join(format!("naron-device-open-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let file_path = dir.join("sample.rs");
+        std::fs::write(&file_path, "fn main() {}\n").unwrap();
+        let uri = format!("file://{}", file_path.display());
+
+        let mut app = NaronApp::for_tests();
+        app.open_device_file(crate::platform::DeviceFile {
+            uri: uri.clone(),
+            name: "sample.rs".into(),
+            bytes: b"fn main() {}\n".to_vec(),
+            writable: true,
+            error: String::new(),
+        });
+        assert_eq!(app.active_tab, crate::ViewTab::Editor);
+        assert_eq!(app.editor.mode, EditorMode::Visual);
+        assert_eq!(app.editor.open_path.as_deref(), Some("sample.rs"));
+        assert!(app.editor.is_device_file());
+        app.editor.set_draft("fn main() { println!(\"hi\"); }\n".into());
+        assert!(app.editor.is_dirty());
+        app.save_editor_file();
+        assert!(!app.editor.is_dirty());
+        assert_eq!(std::fs::read_to_string(&file_path).unwrap(), "fn main() { println!(\"hi\"); }\n");
+
+        // Binary device files open in Hex mode without failing.
+        app.open_device_file(crate::platform::DeviceFile {
+            uri: "content://example/bin.dat".into(),
+            name: "bin.dat".into(),
+            bytes: vec![0x7f, b'E', b'L', b'F', 0, 1, 2],
+            writable: false,
+            error: String::new(),
+        });
+        assert_eq!(app.editor.mode, EditorMode::Hex);
+        assert!(!app.editor.device_writable());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn dir_error_reply_preserves_host_filename_colors() {
+        ls_colors::set_host(&serde_json::json!({
+            "ezaTheme": "extensions:\n  rs: {filename: {foreground: Yellow}}\n"
+        }));
+        let mut ed = EditorState { browse_req: Some(7), ..Default::default() };
+        ed.ingest(&[ClientEvent::Event {
+            req_id: Some(7),
+            event: ServerEvent::Other {
+                kind: "fs:dirs".into(),
+                value: serde_json::json!({"cwd": "/missing", "dirs": [], "error": "Directory not found"}),
+            },
+        }]);
+        assert!(ls_colors::entry("main.rs", EntryKind::File).is_some());
     }
 }

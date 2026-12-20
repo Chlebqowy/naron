@@ -25,8 +25,6 @@ pub enum Mode {
     Composer,
     Conversation,
     Sidebar,
-    /// The sidebar's Files side.
-    FileSidebar,
     Files,
     Editor,
     Terminal,
@@ -40,9 +38,6 @@ pub enum Cmd {
     ComposerMode,
     ConversationMode,
     SidebarMode,
-    FileSidebarMode,
-    /// The sidebar's other side: AI or Files.
-    SwitchSidebar,
     FilesMode,
     TerminalMode,
     EditorMode,

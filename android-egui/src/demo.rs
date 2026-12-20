@@ -23,8 +23,6 @@ use std::time::{SystemTime, UNIX_EPOCH};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DemoOpen {
     Drawer,
-    /// The drawer's Files side.
-    DrawerFiles,
     Settings,
     Skills,
     Changes,
@@ -95,7 +93,6 @@ impl DemoOptions {
                 "open" => {
                     o.open = match v.as_str() {
                         "drawer" => Some(DemoOpen::Drawer),
-                        "drawer-files" => Some(DemoOpen::DrawerFiles),
                         "settings" => Some(DemoOpen::Settings),
                         "skills" => Some(DemoOpen::Skills),
                         "changes" => Some(DemoOpen::Changes),
@@ -513,11 +510,6 @@ impl NaronApp {
 
         match opts.open {
             Some(DemoOpen::Drawer) => app.drawer_open = true,
-            Some(DemoOpen::DrawerFiles) => {
-                app.editor.initialized_browser_demo();
-                app.settings.drawer_files = true;
-                app.drawer_open = true;
-            }
             Some(DemoOpen::Settings) => app.open_settings(opts.settings_tab.unwrap_or(SettingsTab::Accounts)),
             Some(DemoOpen::Skills) => {
                 app.composer.show_skills = true;

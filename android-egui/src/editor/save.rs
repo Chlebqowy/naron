@@ -105,6 +105,38 @@ impl NaronApp {
         if self.editor.locked() || self.editor.mode == EditorMode::Terminal || self.editor.saving() {
             return;
         }
+        if destination.is_none()
+            && let Some(doc) = self.editor.device_file.clone()
+        {
+            if !doc.writable {
+                self.editor.file_error = Some("This file was opened read-only by the other app.".into());
+                return;
+            }
+            let bytes = if self.editor.mode == EditorMode::Hex {
+                self.editor.hex.bytes.clone()
+            } else {
+                self.editor.endings.encode(&self.editor.draft).as_bytes().to_vec()
+            };
+            match crate::platform::write_device_file(&doc.uri, &bytes) {
+                Ok(()) => {
+                    if self.editor.mode == EditorMode::Hex {
+                        self.editor.hex.saved = self.editor.hex.bytes.clone();
+                    } else {
+                        self.editor.saved_content = self.editor.draft.clone();
+                    }
+                    self.editor.file_error = None;
+                    let name = self.editor.open_path.as_deref().map(super::leaf_name).unwrap_or("file").to_owned();
+                    self.toast(format!("Saved {name}"));
+                    if close && !self.editor.protected() {
+                        self.close_editor();
+                    }
+                }
+                Err(message) => {
+                    self.editor.file_error = Some(message);
+                }
+            }
+            return;
+        }
         let Some(path) = destination.or_else(|| self.editor.open_path.clone()) else {
             return;
         };

@@ -98,9 +98,7 @@ Default highlights:
 |---|---|
 | `Ctrl+Shift+Space` | Composer |
 | `Ctrl+Shift+M` | Conversation |
-| `Ctrl+B` / `Ctrl+Shift+B` | AI / Sessions sidebar |
-| `Alt+Shift+F` / `Alt+Shift+B` | File sidebar |
-| `Alt+M` | Switch sidebar between AI and Files |
+| `Ctrl+B` / `Ctrl+Shift+B` | Sessions drawer |
 | `Ctrl+Shift+F` / `E` / `J` | Files / Editor / Terminal (Shell) |
 | `Ctrl+,` | Settings |
 | `Ctrl+Shift+O` | Workspace picker |

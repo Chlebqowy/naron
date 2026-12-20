@@ -28,6 +28,80 @@
             <meta-data
                 android:name="android.app.lib_name"
                 android:value="naron_egui" />
+            <!-- "Open with Naron": code, text and config files (including .rs, .py, C/C++)
+                 open in the Editor tab. application/octet-stream covers extensions Android's
+                 MimeTypeMap does not know (such as .rs, .hpp, .cc, .toml); application/rls-services+xml
+                 is AOSP's legacy .rs mapping. -->
+            <intent-filter android:label="Edit in Naron">
+                <action android:name="android.intent.action.VIEW" />
+                <action android:name="android.intent.action.EDIT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="text/*" />
+                <data android:mimeType="application/rls-services+xml" />
+                <data android:mimeType="application/x-rust" />
+                <data android:mimeType="application/x-python" />
+                <data android:mimeType="application/x-python-code" />
+                <data android:mimeType="application/x-c" />
+                <data android:mimeType="application/x-csrc" />
+                <data android:mimeType="application/x-chdr" />
+                <data android:mimeType="application/x-c++" />
+                <data android:mimeType="application/x-c++src" />
+                <data android:mimeType="application/x-c++hdr" />
+                <data android:mimeType="application/json" />
+                <data android:mimeType="application/javascript" />
+                <data android:mimeType="application/x-javascript" />
+                <data android:mimeType="application/xml" />
+                <data android:mimeType="application/x-sh" />
+                <data android:mimeType="application/x-shellscript" />
+                <data android:mimeType="application/x-yaml" />
+                <data android:mimeType="application/yaml" />
+                <data android:mimeType="application/toml" />
+                <data android:mimeType="application/x-toml" />
+                <data android:mimeType="application/sql" />
+                <data android:mimeType="application/x-php" />
+                <data android:mimeType="application/x-perl" />
+                <data android:mimeType="application/x-ruby" />
+                <data android:mimeType="application/typescript" />
+                <data android:mimeType="application/x-tex" />
+                <data android:mimeType="application/x-makefile" />
+                <data android:mimeType="application/octet-stream" />
+            </intent-filter>
+            <intent-filter android:label="Edit in Naron">
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/*" />
+                <data android:mimeType="application/rls-services+xml" />
+                <data android:mimeType="application/x-rust" />
+                <data android:mimeType="application/x-python" />
+                <data android:mimeType="application/x-python-code" />
+                <data android:mimeType="application/x-c" />
+                <data android:mimeType="application/x-csrc" />
+                <data android:mimeType="application/x-chdr" />
+                <data android:mimeType="application/x-c++" />
+                <data android:mimeType="application/x-c++src" />
+                <data android:mimeType="application/x-c++hdr" />
+                <data android:mimeType="application/json" />
+                <data android:mimeType="application/javascript" />
+                <data android:mimeType="application/x-javascript" />
+                <data android:mimeType="application/xml" />
+                <data android:mimeType="application/x-sh" />
+                <data android:mimeType="application/x-shellscript" />
+                <data android:mimeType="application/x-yaml" />
+                <data android:mimeType="application/yaml" />
+                <data android:mimeType="application/toml" />
+                <data android:mimeType="application/x-toml" />
+                <data android:mimeType="application/sql" />
+                <data android:mimeType="application/x-php" />
+                <data android:mimeType="application/x-perl" />
+                <data android:mimeType="application/x-ruby" />
+                <data android:mimeType="application/typescript" />
+                <data android:mimeType="application/x-tex" />
+                <data android:mimeType="application/x-makefile" />
+                <data android:mimeType="application/octet-stream" />
+            </intent-filter>
         </activity>
 
         <!-- Naron as the home app; disabled until Settings > Look > Home app offers it. -->

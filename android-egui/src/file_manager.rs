@@ -15,8 +15,6 @@ use naron_proto::request;
 
 #[path = "file_manager/ls_colors.rs"]
 pub(super) mod ls_colors;
-#[path = "file_manager/sidebar.rs"]
-mod sidebar;
 
 impl NaronApp {
     pub(crate) fn browse_editor_dir(&mut self, target: Option<&str>) {
@@ -519,14 +517,16 @@ fn entry_row(
         }
         let ls = entry.style;
         let ls_fg = ls.and_then(|s| s.foreground(pal));
+        let dimmed = ls.is_some_and(|s| s.dimmed);
         // Left icon
         let icon_c = pos2(rect.left() + 17.0, rect.center().y);
-        let (icon, tint) = if is_dir {
+        let (icon, default_tint) = if is_dir {
             (Icon::Folder, pal.agent[0])
         } else {
             (Icon::File, pal.tone(Tone::Edit))
         };
-        style::paint_icon(ui.painter(), icon, icon_c, 14.0, ls_fg.unwrap_or(tint));
+        let icon_tint = ls_fg.unwrap_or(if dimmed { default_tint.gamma_multiply(0.68) } else { default_tint });
+        style::paint_icon(ui.painter(), icon, icon_c, 14.0, icon_tint);
 
         // Show a chevron for folders.
         let mut right_edge = rect.right() - 10.0;
@@ -542,14 +542,15 @@ fn entry_row(
         }
 
         // Entry name (`.dir-item` = pal.text for dirs, `.dir-item-file` = pal.text_secondary for files),
-        // overridden by the host's LS_COLORS.
-        let fg = ls_fg.unwrap_or(if selected {
+        // overridden by the host's eza / LS_COLORS.
+        let default_fg = if selected {
             pal.ink
         } else if is_dir {
             pal.text
         } else {
             pal.text_secondary
-        });
+        };
+        let fg = ls_fg.unwrap_or(if dimmed { default_fg.gamma_multiply(0.68) } else { default_fg });
         let text_left = rect.left() + 32.0;
         let text_max = (right_edge - text_left).max(24.0);
         let weight = if ls.is_some_and(|s| s.bold) { Weight::W700 } else { Weight::W400 };

@@ -13,9 +13,9 @@ All three of these tabs share one toolbar style:
 
 ## Files
 
-Filename colors in Files, Editor, chat attachments and changes follow the host’s `EZA_COLORS`, then its eza theme, then `LS_COLORS`. Reopen a folder to refresh the host’s theme.
+Filename colors in Files, Editor, chat attachments and changes follow the host’s `EZA_COLORS`, then its eza theme (`theme.yml`/`theme.yaml` in `$EZA_CONFIG_DIR`, `$XDG_CONFIG_HOME/eza`, or `~/.config/eza`), then `LS_COLORS`. Reopen a folder to refresh the host’s theme.
 
-Files browses the folders of the **bridge** machine (Termux or the PC), not the phone's shared storage. To reach shared storage, go to `~/storage/shared` after `termux-setup-storage`. The same folder is also available in the drawer's **Files** side (`Alt+Shift+F` / `Alt+Shift+B`, or the **AI | Files** switch in the drawer header), with the same hardware keys.
+Files browses the folders of the **bridge** machine (Termux or the PC), not the phone's shared storage. To reach shared storage, go to `~/storage/shared` after `termux-setup-storage`.
 
 **Toolbar:**
 - "Home" goes to the bridge's home folder. "Up" goes to the parent folder.
@@ -31,7 +31,7 @@ Files browses the folders of the **bridge** machine (Termux or the PC), not the 
 - `.git` and `node_modules` are never listed.
 - At most 120 folders and 300 files are shown.
 - There is no hidden-files toggle.
-- Names are coloured by the host's `LS_COLORS` (by type and extension): Naron's Termux appearance colours when applied, else the bridge's own environment.
+- Names are coloured by the host's eza theme / `EZA_COLORS` / `LS_COLORS` (by type and extension), falling back to Naron's Termux appearance colours when no eza theme is configured.
 
 **Folder rows** have one button, "Open a shell in <folder>": a new shell tab there. On a host with a single shell that is already running, the `cd` command is typed for the user to send.
 
@@ -64,6 +64,7 @@ With nothing open it shows "No file open". Files can be opened from:
 - the recent chips
 - `naron-edit`
 - `/edit <path>`
+- another Android app such as Files ("Edit in Naron" / Share) for code and text files (`.rs`, `.py`, C/C++, Markdown, JSON, etc.); these open and save directly on the device without needing a bridge (Vis/View/Hex modes; read-only if the source app didn't grant write access)
 
 **Modes** (segmented control `Vis | View | Hex | Term`; View shows only for Markdown):
 - **Vis:** the text editor.

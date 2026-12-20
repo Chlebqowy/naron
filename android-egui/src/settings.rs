@@ -628,8 +628,6 @@ pub struct Settings {
     pub cloud: naron_proto::sync::CloudConfig,
     /// Fraction of the drawer's session area used for local sessions.
     pub session_split: f32,
-    /// The sidebar shows files instead of agents and sessions (the switch in its head).
-    pub drawer_files: bool,
     /// The composer is folded to one row in compact windows (its chevron).
     pub composer_collapsed: bool,
     /// Agent config git sync (web `naron.sync.v1`); saving also sends `configure_request()`.
@@ -684,7 +682,6 @@ impl Default for Settings {
             recent_apps: Vec::new(),
             cloud: Default::default(),
             session_split: 0.5,
-            drawer_files: false,
             composer_collapsed: false,
             sync: Default::default(),
             editor_pref: "auto".into(),

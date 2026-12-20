@@ -86,6 +86,7 @@ class EguiActivity : GameActivity() {
         private const val REQ_POST_NOTIFICATIONS = 1002
 
         @JvmStatic external fun nativeOpenFile(path: String)
+        @JvmStatic external fun nativeOpenDeviceFile(uri: String, name: String, bytes: ByteArray, writable: Boolean, error: String)
         @JvmStatic external fun nativeOpenApps()
         @JvmStatic external fun nativeImagePicked(name: String, bytes: ByteArray)
         @JvmStatic external fun nativeOnForeground(foreground: Boolean)
@@ -333,12 +334,52 @@ class EguiActivity : GameActivity() {
     }
 
     /** `naron-edit` in the Termux app (`bridge/termux-setup.sh`) starts us with a file to edit,
-     *  [HomeActivity] to show Apps. */
+     *  [HomeActivity] to show Apps, and Android Files / Share sends VIEW / EDIT / SEND URIs. */
     private fun handleRequest(intent: Intent) {
-        if (intent.action == ACTION_APPS) nativeOpenApps()
-        if (intent.action != ACTION_EDIT) return
-        intent.getStringExtra("path")?.takeIf { it.startsWith("/") }?.let { nativeOpenFile(it) }
+        when (intent.action) {
+            ACTION_APPS -> nativeOpenApps()
+            ACTION_EDIT -> intent.getStringExtra("path")?.takeIf { it.startsWith("/") }?.let { nativeOpenFile(it) }
+            Intent.ACTION_VIEW, Intent.ACTION_EDIT -> {
+                val uri = intent.data ?: return
+                val writable = intent.action == Intent.ACTION_EDIT ||
+                    (intent.flags and Intent.FLAG_GRANT_WRITE_URI_PERMISSION) != 0
+                Thread {
+                    val opened = DeviceDocument.read(contentResolver, uri, writable)
+                    nativeOpenDeviceFile(opened.uri, opened.name, opened.bytes, opened.writable, opened.error)
+                }.start()
+            }
+            Intent.ACTION_SEND -> {
+                val stream: Uri? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                } else {
+                    @Suppress("DEPRECATION")
+                    intent.getParcelableExtra(Intent.EXTRA_STREAM)
+                }
+                if (stream != null) {
+                    val writable = (intent.flags and Intent.FLAG_GRANT_WRITE_URI_PERMISSION) != 0
+                    Thread {
+                        val opened = DeviceDocument.read(contentResolver, stream, writable)
+                        nativeOpenDeviceFile(opened.uri, opened.name, opened.bytes, opened.writable, opened.error)
+                    }.start()
+                } else {
+                    val text = intent.getStringExtra(Intent.EXTRA_TEXT) ?: return
+                    val subject = intent.getStringExtra(Intent.EXTRA_SUBJECT)?.takeIf { it.isNotBlank() } ?: "Shared text"
+                    val name = if (subject.contains('.')) subject else "$subject.txt"
+                    nativeOpenDeviceFile("naron:shared-text", name, text.toByteArray(Charsets.UTF_8), false, "")
+                }
+            }
+        }
     }
+
+    /** Rust: save an opened Android document back to its `content://` or `file://` URI. Empty = ok. */
+    @Suppress("unused") // called through JNI
+    fun writeDeviceFile(uri: String, bytes: ByteArray): String =
+        DeviceDocument.write(contentResolver, uri, bytes)
+
+    /** Rust: re-read an opened Android document's bytes (null on error). */
+    @Suppress("unused") // called through JNI
+    fun readDeviceFile(uri: String): ByteArray? =
+        runCatching { DeviceDocument.readBytes(contentResolver, Uri.parse(uri)) }.getOrNull()
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)

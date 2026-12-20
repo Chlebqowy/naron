@@ -1,13 +1,18 @@
 //! Files another app asked Naron to edit: `naron-edit` run in the Termux app starts the
-//! activity with the path (installed by `bridge/termux-setup.sh`).
+//! activity with a bridge path (`bridge/termux-setup.sh`), and Android Files / Share sends a
+//! `content://` or `file://` document opened directly in the Editor without needing a bridge.
 
 use crate::connection::Status;
 use crate::editor::EditorMode;
 use crate::{NaronApp, platform, settings};
 
 impl NaronApp {
-    /// The path is on this phone, so switch to its bridge and open the file once connected.
+    /// Handles Termux `naron-edit` paths (on this phone's bridge) and Android `content://`/`file://`
+    /// documents opened via "Open with Naron" / Share.
     pub(crate) fn poll_external_open(&mut self, ctx: &egui::Context) {
+        if let Some(file) = platform::take_device_file() {
+            self.open_device_file(file);
+        }
         if let Some(path) = platform::take_external_open() {
             let phone = self.settings.target(settings::PHONE_ID).filter(|t| t.is_this_phone()).cloned();
             if self.editor.protected() {

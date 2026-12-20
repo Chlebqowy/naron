@@ -34,7 +34,7 @@ impl NaronApp {
         } else if self.workspace.open || self.changes.open || self.apps.open || self.analytics.open || self.auto_mode_prompt.is_some() {
             Mode::Overlay
         } else if self.drawer_open || self.keys.side.is_some() {
-            if self.settings.drawer_files { Mode::FileSidebar } else { Mode::Sidebar }
+            Mode::Sidebar
         } else {
             match self.active_tab {
                 ViewTab::Chat if self.keys.reading && !self.composer.is_focused() => Mode::Conversation,
@@ -114,7 +114,7 @@ impl NaronApp {
                 self.composer.focus_draft = true;
                 true
             }
-            Mode::Conversation | Mode::Sidebar | Mode::FileSidebar | Mode::Files => true,
+            Mode::Conversation | Mode::Sidebar | Mode::Files => true,
             Mode::Terminal => {
                 self.send_to_terminal(text);
                 true
@@ -139,7 +139,6 @@ impl NaronApp {
             Mode::Composer => self.composer_key(ctx, key, m, in_field),
             Mode::Conversation => self.reading_key(ctx, key, m),
             Mode::Sidebar => !in_field && self.sidebar_key(ctx, key),
-            Mode::FileSidebar => !in_field && self.file_sidebar_key(ctx, key, m),
             Mode::Files => !in_field && self.files_key(ctx, key, m),
             Mode::Terminal => !in_field && self.terminal_key(key, m, text),
             Mode::Editor => self.editor_key(ctx, key),
@@ -200,11 +199,7 @@ impl NaronApp {
             Cmd::ConversationMode if mode == Mode::Conversation => self.composer_mode(ctx),
             Cmd::ConversationMode => self.conversation_mode(ctx),
             Cmd::SidebarMode if mode == Mode::Sidebar => self.leave_sidebar(),
-            Cmd::FileSidebarMode if mode == Mode::FileSidebar => self.leave_sidebar(),
-            Cmd::SwitchSidebar => {
-                self.run_key(ctx, if self.settings.drawer_files { Cmd::SidebarMode } else { Cmd::FileSidebarMode });
-            }
-            Cmd::SidebarMode | Cmd::FileSidebarMode => {
+            Cmd::SidebarMode => {
                 if self.sheet.is_some() {
                     self.close_sheet(ctx);
                 }
@@ -212,10 +207,8 @@ impl NaronApp {
                 self.leave_field(ctx);
                 // A wide screen has the sidebar docked; a narrow one slides it in.
                 self.drawer_open = ctx.content_rect().width() < 900.0;
-                self.set_drawer_files(cmd == Cmd::FileSidebarMode);
                 let at = self.keys.side_rows.iter().position(|id| Some(id) == self.active_session.as_ref());
                 self.keys.side = Some(at.unwrap_or(0));
-                self.keys.file = Some(0);
                 self.keys.reveal = true;
             }
             // Choosing the view in use again goes back to the composer.
@@ -563,27 +556,6 @@ impl NaronApp {
         true
     }
 
-    /// The Files tab's keys; opening something leaves the sidebar.
-    fn file_sidebar_key(&mut self, ctx: &Context, key: Key, m: Modifiers) -> bool {
-        let on_file = self.keys.file.unwrap_or(0) >= self.editor.dirs.len() && !self.editor.files.is_empty();
-        let opens = match key {
-            Key::T => true,
-            Key::Enter | Key::ArrowRight | Key::L | Key::E => on_file,
-            _ => false,
-        };
-        if self.files_key(ctx, key, m) {
-            if opens {
-                self.leave_sidebar();
-            }
-            return true;
-        }
-        if key == Key::Escape {
-            self.leave_sidebar();
-            ctx.request_repaint();
-        }
-        key == Key::Escape
-    }
-
     fn files_key(&mut self, ctx: &Context, key: Key, m: Modifiers) -> bool {
         if m.ctrl || m.alt || m.command {
             return false;
@@ -746,49 +718,5 @@ mod tests {
         assert_eq!(app.key_mode(), Mode::Conversation);
         press(&mut app, &ctx, Key::I, Modifiers::NONE);
         assert_eq!(app.key_mode(), Mode::Composer);
-    }
-
-    /// Both sides of the sidebar have the PC's chords, and the other side's chord turns it.
-    #[test]
-    fn each_side_of_the_sidebar_has_its_own_chord() {
-        let ctx = Context::default();
-        let mut app = NaronApp::for_tests();
-        let ctrl = Modifiers { ctrl: true, command: true, ..Modifiers::NONE };
-        let alt_shift = Modifiers { alt: true, shift: true, ..Modifiers::NONE };
-        press(&mut app, &ctx, Key::F, alt_shift);
-        assert_eq!(app.key_mode(), Mode::FileSidebar);
-        assert!(app.settings.drawer_files);
-        press(&mut app, &ctx, Key::B, ctrl);
-        assert_eq!(app.key_mode(), Mode::Sidebar);
-        press(&mut app, &ctx, Key::M, Modifiers::ALT);
-        assert_eq!(app.key_mode(), Mode::FileSidebar);
-        press(&mut app, &ctx, Key::B, alt_shift);
-        assert_eq!(app.key_mode(), Mode::Composer, "the same side's chord leaves it");
-        assert!(app.settings.drawer_files, "the side is remembered");
-    }
-
-    #[test]
-    fn the_file_sidebar_moves_opens_and_closes_by_key() {
-        let ctx = Context::default();
-        let mut app = NaronApp::for_tests();
-        app.editor.initialized_browser_demo();
-        press(&mut app, &ctx, Key::F, Modifiers { alt: true, shift: true, ..Modifiers::NONE });
-        press(&mut app, &ctx, Key::ArrowDown, Modifiers::NONE);
-        press(&mut app, &ctx, Key::J, Modifiers::NONE);
-        assert_eq!(app.keys.file, Some(2));
-        press(&mut app, &ctx, Key::N, Modifiers::NONE);
-        press(&mut app, &ctx, Key::Escape, Modifiers::NONE);
-        assert!(app.editor.creating.is_none());
-        assert_eq!(app.key_mode(), Mode::FileSidebar, "Esc closes the name field first");
-        press(&mut app, &ctx, Key::End, Modifiers::NONE);
-        press(&mut app, &ctx, Key::Delete, Modifiers::NONE);
-        assert!(app.editor.confirm_trash.is_some());
-        press(&mut app, &ctx, Key::Escape, Modifiers::NONE);
-        assert_eq!(app.key_mode(), Mode::Composer);
-        assert!(app.editor.confirm_trash.is_none());
-        press(&mut app, &ctx, Key::F, Modifiers { alt: true, shift: true, ..Modifiers::NONE });
-        press(&mut app, &ctx, Key::End, Modifiers::NONE);
-        press(&mut app, &ctx, Key::E, Modifiers::NONE);
-        assert_eq!(app.key_mode(), Mode::Editor);
     }
 }

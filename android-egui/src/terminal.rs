@@ -304,7 +304,10 @@ impl<'a> TuiKey<'a> {
                 pal.on_fill
             }
             KeyLook::Tone(t) => {
-                let (tone, tone2) = (pal.tone(t), pal.tone_2(t));
+                let (tone, tone2) = match self.filename_color {
+                    Some(c) => (c, c),
+                    None => (pal.tone(t), pal.tone_2(t)),
+                };
                 theme::gradient_rect(painter, r, radius, &pal.glass_grad.gamma_multiply(o));
                 let tint = Gradient::new(
                     135.0,
@@ -943,6 +946,7 @@ impl TerminalSession {
                             pal,
                             EditorMode::Terminal,
                             crate::editor::is_previewable(file),
+                            true,
                         ) {
                             action = Some(TerminalAction::SwitchEditor(mode));
                         }

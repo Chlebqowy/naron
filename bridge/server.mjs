@@ -5682,24 +5682,51 @@ function fileEntry(dir, entry) {
 }
 
 /** Same filename palette in the initial chat and refreshed file listings. */
-function listingColors() {
+function listingColors(opts = {}) {
+  const env = opts.env || process.env;
+  const home = opts.home || os.homedir();
+  const shellEnv = opts.shellEnv || cachedShellColors;
   let shell = '';
-  try { shell = fs.readFileSync(termuxAppearancePaths().themeSh, 'utf8'); } catch {}
-  const dir = process.env.EZA_CONFIG_DIR || path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'eza');
-  let ezaTheme = '';
-  for (const name of ['theme.yml', 'theme.yaml']) {
-    try {
-      const file = path.join(dir, name);
-      const stat = fs.statSync(file);
-      if (stat.isFile() && stat.size <= 65536) {
-        ezaTheme = fs.readFileSync(file, 'utf8').replace(/^\s*#.*$/gm, '');
-        break;
-      }
-    } catch {}
+  try { shell = fs.readFileSync(opts.themeSh || termuxAppearancePaths(home).themeSh, 'utf8'); } catch {}
+  const themeLs = shell.match(/^export LS_COLORS="([^"]*)"/m)?.[1] ?? '';
+  const themeEza = shell.match(/^export EZA_COLORS="([^"]*)"/m)?.[1] ?? '';
+  const candidates = [];
+  const addDir = (dir) => {
+    const clean = String(dir || '').trim();
+    if (clean && !candidates.includes(clean)) candidates.push(clean);
+  };
+  addDir(env.EZA_CONFIG_DIR);
+  addDir(shellEnv.ezaConfigDir);
+  if (env.XDG_CONFIG_HOME) addDir(path.join(env.XDG_CONFIG_HOME, 'eza'));
+  if (shellEnv.xdgConfigHome) addDir(path.join(shellEnv.xdgConfigHome, 'eza'));
+  addDir(path.join(home, '.config', 'eza'));
+  if ((opts.platform || process.platform) === 'darwin') {
+    addDir(path.join(home, 'Library', 'Application Support', 'eza'));
   }
+  let ezaTheme = '';
+  for (const dir of candidates) {
+    for (const name of ['theme.yml', 'theme.yaml']) {
+      try {
+        const file = path.join(dir, name);
+        const stat = fs.statSync(file);
+        if (stat.isFile() && stat.size <= 65536) {
+          ezaTheme = fs.readFileSync(file, 'utf8')
+            .replace(/^\uFEFF/, '')
+            .split(/\r?\n/)
+            .filter((line) => !line.trimStart().startsWith('#'))
+            .join('\n');
+          break;
+        }
+      } catch {}
+    }
+    if (ezaTheme) break;
+  }
+  const userEza = env.EZA_COLORS || (shellEnv.ezaColors && shellEnv.ezaColors !== themeEza ? shellEnv.ezaColors : '');
+  const userLs = env.LS_COLORS || (shellEnv.lsColors && shellEnv.lsColors !== themeLs ? shellEnv.lsColors : '');
   return {
-    lsColors: shell.match(/^export LS_COLORS="([^"]*)"/m)?.[1] ?? process.env.LS_COLORS ?? '',
-    ezaColors: shell.match(/^export EZA_COLORS="([^"]*)"/m)?.[1] ?? process.env.EZA_COLORS ?? '',
+    lsColors: userLs || themeLs || '',
+    // Do not let Naron's synthetic Termux theme.sh EZA_COLORS override the user's eza theme.
+    ezaColors: userEza || (ezaTheme ? '' : themeEza) || '',
     ezaTheme,
   };
 }
@@ -7722,6 +7749,7 @@ for (const listener of [server, phoneLocalServer].filter(Boolean)) logListenerEr
 
 let cachedEditorInfo = null;
 let cachedEditorAt = 0;
+let cachedShellColors = { ezaConfigDir: '', xdgConfigHome: '', ezaColors: '', lsColors: '' };
 
 function detectEditors(force = false) {
   const now = Date.now();
@@ -7750,6 +7778,10 @@ function editorProbeScript() {
     'printf "VISUAL=%s\\n" "${VISUAL:-}"',
     'printf "EDITOR=%s\\n" "${EDITOR:-}"',
     'printf "GIT=%s\\n" "$(git config --global core.editor 2>/dev/null || true)"',
+    'printf "EZA_CONFIG_DIR=%s\\n" "${EZA_CONFIG_DIR:-}"',
+    'printf "XDG_CONFIG_HOME=%s\\n" "${XDG_CONFIG_HOME:-}"',
+    'printf "EZA_COLORS=%s\\n" "${EZA_COLORS:-}"',
+    'printf "LS_COLORS=%s\\n" "${LS_COLORS:-}"',
     'FOUND=""',
     `for c in ${EDITOR_CANDIDATES.join(' ')}; do if command -v "$c" >/dev/null 2>&1; then FOUND="$FOUND $c"; fi; done`,
     'printf "FOUND=%s\\n" "$FOUND"',
@@ -7768,6 +7800,12 @@ function cacheEditorProbe(stdout) {
   const visual = getField('VISUAL');
   const editor = getField('EDITOR');
   const gitEd = getField('GIT');
+  cachedShellColors = {
+    ezaConfigDir: getField('EZA_CONFIG_DIR'),
+    xdgConfigHome: getField('XDG_CONFIG_HOME'),
+    ezaColors: getField('EZA_COLORS'),
+    lsColors: getField('LS_COLORS'),
+  };
   const detected = getField('FOUND').split(/\s+/).filter(Boolean);
   let resolved = '';
   let source = 'fallback';
