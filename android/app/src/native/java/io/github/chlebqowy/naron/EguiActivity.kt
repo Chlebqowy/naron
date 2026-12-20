@@ -413,10 +413,14 @@ class EguiActivity : GameActivity() {
     @Suppress("unused") // called through JNI
     fun openUrl(url: String): Boolean {
         val clean = url.trim()
-        if (!clean.startsWith("http://") && !clean.startsWith("https://")) return false
+        val action = when {
+            clean.startsWith("mailto:") -> Intent.ACTION_SENDTO
+            clean.startsWith("http://") || clean.startsWith("https://") -> Intent.ACTION_VIEW
+            else -> return false
+        }
         runOnUiThread {
             try {
-                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(clean)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                startActivity(Intent(action, Uri.parse(clean)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             } catch (_: Exception) {}
         }
         return true

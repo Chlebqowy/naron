@@ -41,6 +41,7 @@ const INDEX: &[(SettingsTab, &str, &str)] = &[
     (SettingsTab::Sync, "Cloud conversations", "git repo repository location branch auto push save"),
     (SettingsTab::Sync, "Config sync", "agent setup base claude gemini codex pull apply push commit merge branch"),
     (SettingsTab::Sync, "Naron config in Git", "app config settings theme palette shortcuts backup upload download branch"),
+    (SettingsTab::About, "Report an issue", "github email bug tracker feedback"),
     (SettingsTab::About, "Diagnostics & Logs", "event terminal crash log record"),
     (SettingsTab::About, "System & Versions", "version app bridge termux micro fps cli refresh"),
     (SettingsTab::About, "Acrux on desktop", "desktop pc app"),

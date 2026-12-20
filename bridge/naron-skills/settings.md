@@ -193,3 +193,8 @@ Default highlights:
 
 - **Bridge updates** are automatic. When the app's bundled bridge differs from the one installed, Naron pushes it to Termux and restarts it. To force an update, use `/update-bridge` or "Set up Termux".
 - **Usage and limits** are in the composer (see the `chat` skill).
+
+## Reporting Naron issues
+
+Settings → About → Report an issue opens GitHub by default. View issues lists existing reports. Email is unavailable until a support address is configured.
+When asked to file a report, check for duplicates, draft a title and body with reproduction steps, expected and actual results, and known app version and platform. Omit private paths, credentials, transcripts and logs. Show the exact public report and destination for approval. Only after approval, use authenticated `gh issue create --repo Chlebqowy/naron --title ... --body-file -` with the reviewed body on stdin. Return the resulting URL. If unavailable, provide the draft and https://github.com/Chlebqowy/naron/issues/new for manual submission. Never retry an uncertain submission without checking for duplicates.
