@@ -113,6 +113,7 @@ impl NaronApp {
                         KeyLook::Tone(Tone::Read)
                     };
                     if TuiKey::new(leaf_name(path), look)
+                        .filename_color((!selected).then(|| ls_colors::filename(leaf_name(path), pal)).flatten())
                         .icon(Icon::File, 12.0)
                         .max_width(145.0)
                         .show(ui, pal)

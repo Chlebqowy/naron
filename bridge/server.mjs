@@ -5664,14 +5664,27 @@ function fileEntry(dir, entry) {
   return file;
 }
 
-/** The LS_COLORS of the user's shell: Naron's appearance theme when applied, else the bridge's own. */
+/** Same filename palette in the initial chat and refreshed file listings. */
 function listingColors() {
-  try {
-    const theme = fs.readFileSync(termuxAppearancePaths().themeSh, 'utf8');
-    const set = theme.match(/^export LS_COLORS="([^"]*)"/m);
-    if (set) return set[1];
-  } catch {}
-  return process.env.LS_COLORS || '';
+  let shell = '';
+  try { shell = fs.readFileSync(termuxAppearancePaths().themeSh, 'utf8'); } catch {}
+  const dir = process.env.EZA_CONFIG_DIR || path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'eza');
+  let ezaTheme = '';
+  for (const name of ['theme.yml', 'theme.yaml']) {
+    try {
+      const file = path.join(dir, name);
+      const stat = fs.statSync(file);
+      if (stat.isFile() && stat.size <= 65536) {
+        ezaTheme = fs.readFileSync(file, 'utf8').replace(/^\s*#.*$/gm, '');
+        break;
+      }
+    } catch {}
+  }
+  return {
+    lsColors: shell.match(/^export LS_COLORS="([^"]*)"/m)?.[1] ?? process.env.LS_COLORS ?? '',
+    ezaColors: shell.match(/^export EZA_COLORS="([^"]*)"/m)?.[1] ?? process.env.EZA_COLORS ?? '',
+    ezaTheme,
+  };
 }
 
 function listDirectories(rawPath, baseCwd, includeFiles = false) {
@@ -5709,7 +5722,7 @@ function listDirectories(rawPath, baseCwd, includeFiles = false) {
           .slice(0, 300)
           .map((d) => fileEntry(cwd, d))
       : undefined;
-    return { cwd, path: cwd, parent, home, dirs, files, ...(includeFiles && { lsColors: listingColors() }) };
+    return { cwd, path: cwd, parent, home, dirs, files, ...(includeFiles && listingColors()) };
   } catch (err) {
     return { cwd, path: cwd, parent: null, home, dirs: [], error: err?.message || 'Could not list directory' };
   }
@@ -8061,6 +8074,7 @@ wssAcp.on('connection', (ws, req) => {
   const initialCodexError = initialErrors.codex;
   ws.send(JSON.stringify({
     type: 'bridge:hello',
+    filenameColors: listingColors(),
     multipleShells: process.platform !== 'win32',
     // Lets the app offer bash next to another default shell (PTY tabs need Linux/Termux).
     shell: process.platform === 'win32' ? '' : path.basename(userShell()),

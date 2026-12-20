@@ -90,7 +90,7 @@ impl Attachments {
                     for (i, a) in self.items.iter().enumerate() {
                         let uploading = matches!(a.state, State::Uploading(_));
                         let text = if uploading { format!("Uploading · {}", a.name) } else { a.name.clone() };
-                        let fg = if uploading { pal.text_muted } else { pal.ink };
+                        let fg = if uploading { pal.text_muted } else { crate::editor::filename(&a.name, pal).unwrap_or(pal.ink) };
                         let chip = Chip { icon: Some(Icon::Close), dot: None, text: &text, fg, bg: pal.soft(), border: pal.line(), max_width: 220.0 };
                         let resp = chip.show(ui);
                         resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Remove {}", a.name)));

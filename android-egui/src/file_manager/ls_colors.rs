@@ -127,8 +127,37 @@ fn ensure_readable(fg: Color32, on: Color32) -> Color32 {
     crate::theme::mix(goal, high, fg)
 }
 
+use crate::filename_colors::Rules;
+
+// Naron displays one connection at a time on the UI thread.
+thread_local! {
+    static HOST: std::cell::RefCell<Rules> = std::cell::RefCell::default();
+}
+
+pub(crate) fn set_host(value: &serde_json::Value) {
+    HOST.with(|host| host.replace(Rules::from_reply(value)));
+}
+
+pub(crate) fn entry(name: &str, kind: EntryKind) -> Option<EntryStyle> {
+    let code = match kind {
+        EntryKind::Dir => "di",
+        EntryKind::Link => "ln",
+        EntryKind::Executable => "ex",
+        EntryKind::File => "fi",
+    };
+    HOST.with_borrow(|rules| {
+        rules.eza(name, code).and_then(EntryStyle::from_ls)
+            .or_else(|| style_for(rules.ls.as_ref()?, name, kind))
+    })
+}
+
+pub(crate) fn filename(name: &str, pal: &Palette) -> Option<Color32> {
+    entry(name, EntryKind::File)?.foreground(pal)
+}
+
 /// The listing's `LS_COLORS`; `None` when the host has none.
-pub(crate) fn parse(raw: &str) -> Option<LsColors> {
+#[cfg(test)]
+fn parse(raw: &str) -> Option<LsColors> {
     (!raw.trim().is_empty()).then(|| LsColors::from_string(raw))
 }
 
@@ -158,6 +187,18 @@ mod tests {
         assert!(style_for(&ls, "README.md", EntryKind::File).unwrap().italic);
         assert!(style_for(&ls, "plain", EntryKind::File).is_none());
         assert!(parse("  ").is_none());
+    }
+
+    #[test]
+    fn changing_hosts_replaces_the_whole_palette() {
+        let fg = |name| entry(name, EntryKind::File).and_then(|s| s.fg);
+        set_host(&serde_json::json!({"ezaColors":"*.rs=33", "lsColors":"*.rs=34:*.md=35"}));
+        assert_eq!(fg("lib.rs"), Some(LsColor::Ansi(3)));
+        assert_eq!(fg("notes.md"), Some(LsColor::Ansi(5)));
+        set_host(&serde_json::json!({"lsColors":"*.rs=34"}));
+        assert_eq!(fg("lib.rs"), Some(LsColor::Ansi(4)));
+        set_host(&serde_json::Value::Null);
+        assert!(fg("lib.rs").is_none());
     }
 
     #[test]

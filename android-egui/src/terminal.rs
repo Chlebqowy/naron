@@ -170,6 +170,7 @@ pub(crate) struct TuiKey<'a> {
     label: &'a str,
     icon: Option<(Icon, f32)>,
     look: KeyLook,
+    filename_color: Option<Color32>,
     enabled: bool,
     clickable: bool,
     max_width: f32,
@@ -181,6 +182,7 @@ impl<'a> TuiKey<'a> {
             label,
             icon: None,
             look,
+            filename_color: None,
             enabled: true,
             clickable: true,
             max_width: f32::INFINITY,
@@ -203,6 +205,11 @@ impl<'a> TuiKey<'a> {
     /// `max-width` with `text-overflow: ellipsis` (`.tui-editor-badge`: 190).
     pub(crate) fn max_width(mut self, w: f32) -> Self {
         self.max_width = w;
+        self
+    }
+
+    pub(crate) fn filename_color(mut self, color: Option<Color32>) -> Self {
+        self.filename_color = color;
         self
     }
 
@@ -316,7 +323,7 @@ impl<'a> TuiKey<'a> {
                 mix(tone, 0.70, pal.text)
             }
         };
-        let fg = fg.gamma_multiply(o);
+        let fg = self.filename_color.unwrap_or(fg).gamma_multiply(o);
         let max_text = (w - 24.0 - self.lead()).max(8.0);
         let g = ui.fonts_mut(|f| f.layout_job(self.job(fg, max_text)));
         let content = self.lead() + g.size().x;

@@ -40,7 +40,8 @@ use crate::style::{self, ButtonKind, Icon, Palette, button, field_box};
 use crate::terminal::{self, KeyLook, TerminalAction, TerminalSession, TuiKey};
 use crate::text_field::{CodeExtras, FieldKind, TextFieldOptions, text_field};
 use crate::theme::{self, TEXT_SM, TEXT_XS, Tone, fade};
-use file_manager::ls_colors::EntryKind;
+use file_manager::ls_colors::{self, EntryKind};
+pub(crate) use file_manager::ls_colors::filename;
 use hex_editor::HexEditorState;
 use egui::{Color32, CornerRadius, FontId, Rect, RichText, Sense, Stroke, vec2};
 #[cfg(not(target_os = "android"))]
@@ -417,11 +418,10 @@ impl EditorState {
             self.home = Some("~".into());
         }
         if self.dirs.is_empty() && self.files.is_empty() {
-            let ls = file_manager::ls_colors::parse("di=1;34:ex=1;32:ln=36:*.toml=33:*.md=3;38;5;114");
             let entry = |name: &str, path: &str, kind| FsEntry {
                 name: name.into(),
                 path: format!("~/projects/metrics-collector/{path}"),
-                style: ls.as_ref().and_then(|ls| file_manager::ls_colors::style_for(ls, name, kind)),
+                style: ls_colors::entry(name, kind),
             };
             self.dirs = ["src", "tests", "docs"].into_iter().map(|d| entry(d, d, EntryKind::Dir)).collect();
             self.files = vec![
@@ -439,6 +439,7 @@ impl EditorState {
     }
 
     pub fn reset_for_connection(&mut self) {
+        ls_colors::set_host(&Value::Null);
         self.initialized_browser = false;
         self.confirm_trash = None;
         self.trash_req = None;
@@ -502,6 +503,9 @@ impl EditorState {
             }
             match ev {
                 ClientEvent::Event { event, req_id } => {
+                    if let ServerEvent::Hello(h) = event {
+                        ls_colors::set_host(&h.filename_colors);
+                    }
                     if self.trash_req.as_ref().is_some_and(|(id, _)| Some(*id) == *req_id)
                         && let Some((_, path)) = self.trash_req.take()
                     {
@@ -523,9 +527,9 @@ impl EditorState {
                                 }
                                 self.parent = value.get("parent").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_owned);
                                 self.home = value.get("home").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_owned);
-                                let ls = value.get("lsColors").and_then(Value::as_str).and_then(file_manager::ls_colors::parse);
-                                self.dirs = parse_entries(value.get("dirs"), true, ls.as_ref());
-                                self.files = parse_entries(value.get("files"), false, ls.as_ref());
+                                ls_colors::set_host(value);
+                                self.dirs = parse_entries(value.get("dirs"), true);
+                                self.files = parse_entries(value.get("files"), false);
                                 self.dir_error = value.get("error").and_then(Value::as_str).unwrap_or("").to_owned();
                             }
                             ServerEvent::Error { message } => {
@@ -599,7 +603,7 @@ impl EditorState {
     }
 }
 
-fn parse_entries(v: Option<&Value>, dirs: bool, ls: Option<&lscolors::LsColors>) -> Vec<FsEntry> {
+fn parse_entries(v: Option<&Value>, dirs: bool) -> Vec<FsEntry> {
     v.and_then(Value::as_array)
         .map(|arr| {
             arr.iter()
@@ -613,7 +617,7 @@ fn parse_entries(v: Option<&Value>, dirs: bool, ls: Option<&lscolors::LsColors>)
                         () if flag("exec") => EntryKind::Executable,
                         () => EntryKind::File,
                     };
-                    let style = ls.and_then(|ls| file_manager::ls_colors::style_for(ls, &name, kind));
+                    let style = ls_colors::entry(&name, kind);
                     Some(FsEntry { name, path, style })
                 })
                 .collect()
@@ -948,6 +952,7 @@ impl NaronApp {
                     file_name.clone()
                 };
                 TuiKey::new(&badge, KeyLook::Tone(Tone::Edit))
+                    .filename_color(filename(&file_name, pal))
                     .static_label()
                     .max_width(190.0)
                     .show(ui, pal)

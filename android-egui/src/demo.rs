@@ -447,6 +447,10 @@ impl NaronApp {
             o.iter().filter_map(|(k, l)| Some((Backend::parse(k)?, serde_json::from_value(l.clone()).ok()?))).collect()
         });
         let hello = Hello {
+            filename_colors: json!({
+                "ezaColors": "di=1;36:*.rs=33:im=92",
+                "lsColors": "di=1;34:ex=1;32:ln=36:*.toml=33:*.md=3;38;5;114"
+            }),
             shell: String::new(),
             version: "2.1.0".into(),
             platform: if snap.target == TargetKind::Pc { "win32" } else { "android" }.into(),
@@ -467,7 +471,9 @@ impl NaronApp {
         };
         let target = app.settings.active().clone();
         app.conn.demo_set(snap.status, hello.clone(), snap.error.clone(), &target);
-        app.settings_live.ingest(&[ClientEvent::Event { event: ServerEvent::Hello(Box::new(hello)), req_id: None }]);
+        let events = [ClientEvent::Event { event: ServerEvent::Hello(Box::new(hello)), req_id: None }];
+        app.settings_live.ingest(&events);
+        app.editor.ingest(&events);
 
         if opts.state == "images" {
             app.composer.attachments.demo_add("sunrise.png", false);

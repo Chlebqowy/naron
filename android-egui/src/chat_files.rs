@@ -43,7 +43,7 @@ pub(crate) fn file_row(ui: &mut Ui, pal: &Palette, file: &FileTouch) -> Option<F
         _ => (pal.info_tint, pal.info),
     };
     let badge = TextStyle::web(Family::Sans, Weight::W600, 11.0).galley(ui, file.action, badge_fg);
-    let name = TextStyle::web(Family::Mono, Weight::W600, TEXT_XS).galley(ui, &file.name, pal.text);
+    let name = TextStyle::web(Family::Mono, Weight::W600, TEXT_XS).galley(ui, &file.name, crate::editor::filename(&file.name, pal).unwrap_or(pal.text));
     let path = TextStyle::web(Family::Mono, Weight::W400, 11.0).galley(ui, &file.path, pal.text_muted);
     let diff_style = TextStyle::web(Family::Mono, Weight::W600, 11.0);
     let counts = [

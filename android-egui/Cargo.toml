@@ -28,6 +28,7 @@ egui = "0.37"
 log = "0.4"
 # LS_COLORS in the Files list (the same crate and version as Acrux).
 lscolors = { version = "0.21", default-features = false }
+serde_yaml_ng = "0.10"
 # Naron's shared core: colour springs (fx::Transition), nebula, decor tiles.
 naron-core = { path = "../core/naron-core" }
 # The bridge client (WebSocket on its own thread, protocol types, chat fold).

@@ -13,6 +13,8 @@ All three of these tabs share one toolbar style:
 
 ## Files
 
+Filename colors in Files, Editor, chat attachments and changes follow the host’s `EZA_COLORS`, then its eza theme, then `LS_COLORS`. Reopen a folder to refresh the host’s theme.
+
 Files browses the folders of the **bridge** machine (Termux or the PC), not the phone's shared storage. To reach shared storage, go to `~/storage/shared` after `termux-setup-storage`.
 
 **Toolbar:**

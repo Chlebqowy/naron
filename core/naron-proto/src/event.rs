@@ -71,6 +71,7 @@ pub fn content_text(c: &Value) -> String {
 /// The `bridge:hello` snapshot (only what a client needs).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Hello {
+    pub filename_colors: Value,
     pub version: String,
     pub platform: String,
     pub multiple_shells: bool,
@@ -210,6 +211,7 @@ impl ServerEvent {
                     _ => HashMap::new(),
                 };
                 ServerEvent::Hello(Box::new(Hello {
+                    filename_colors: de("filenameColors"),
                     version: s("version"),
                     platform: s("platform"),
                     multiple_shells: v["multipleShells"].as_bool().unwrap_or_default(),

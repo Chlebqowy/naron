@@ -25,6 +25,7 @@ mod demo;
 mod diff_text;
 mod direct_chat;
 mod drawer;
+mod filename_colors;
 mod editor;
 mod external_open;
 pub mod fonts;
