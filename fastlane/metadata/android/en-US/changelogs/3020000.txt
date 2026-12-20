@@ -1,0 +1,1 @@
+Send and view images in chat, link editor lines to agents, and launch apps. Track usage and budgets, resume interrupted turns, and pause or resend work. Includes improved multitasking and customizable first-turn instructions.
