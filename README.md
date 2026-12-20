@@ -1,6 +1,6 @@
 # Naron
 
-Website and APK download: **https://chlebqowy.github.io/naron/**
+[Install Naron](https://chlebqowy.github.io/naron/) with Obtainium, the developer’s F-Droid repository, or the signed APK. [Release and signing notes](docs/fdroid/README.md).
 
 > [!NOTE]
 > This project is **mostly vibe-coded** with AI coding agents, even where individual git commits do not have agents explicitly marked in the commit trailers.
@@ -78,6 +78,8 @@ Naron doesn't use SemVer. A version is `A.B.C+D`, and the number that changes te
 | `B` | Sizable features, not enough for `A` |
 | `C` | A few small features |
 | `+D` | Only small sets of fixes |
+
+Development previews use a `-pre` suffix, for example `3.3.0-pre` in Cargo and npm and `3.3-pre` on Android. They use the base version code and stay out of the stable downloads.
 
 The biggest change in a release decides which part goes up, and the parts after it reset to zero. `A.B` is always written; a zero `C` or `D` is left out: `3.0`, `2.4`, `2.4+1`, `2.4.1`, `2.4.1+3`. Releases up to 2.2.1 were numbered before this scheme.
 

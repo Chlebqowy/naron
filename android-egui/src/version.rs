@@ -14,6 +14,9 @@ pub const PEER_COMPAT: u32 = 4;
 
 /// The shown form of a manifest version.
 pub fn display(version: &str) -> String {
+    if let Some(base) = version.strip_suffix("-pre") {
+        return format!("{}-pre", display(base));
+    }
     let (core, fixes) = version.split_once('+').unwrap_or((version, "0"));
     let core = match core.split('.').collect::<Vec<_>>()[..] {
         [a, b, "0"] => format!("{a}.{b}"),
@@ -25,6 +28,7 @@ pub fn display(version: &str) -> String {
 /// Android `versionCode`: `A*1000000 + B*10000 + C*100 + D`.
 #[cfg(test)]
 pub fn code(version: &str) -> u32 {
+    let version = version.strip_suffix("-pre").unwrap_or(version);
     let (core, fixes) = version.split_once('+').unwrap_or((version, "0"));
     let mut parts = core.split('.').chain([fixes]).map(|p| p.parse::<u32>().expect("numeric version part"));
     let mut next = || parts.next().expect("A.B.C version");
@@ -43,6 +47,12 @@ mod tests {
         {
             assert_eq!(display(manifest), shown);
         }
+    }
+
+    #[test]
+    fn preview_shows_its_channel_and_keeps_the_base_version_code() {
+        assert_eq!(display("3.3.0-pre"), "3.3-pre");
+        assert_eq!(code("3.3.0-pre"), 3_030_000);
     }
 
     #[test]

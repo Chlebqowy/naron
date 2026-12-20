@@ -1,0 +1,1 @@
+Switch between AI and Files in the sidebar, navigate with new keyboard shortcuts, use host filename colors, and report issues from About.
