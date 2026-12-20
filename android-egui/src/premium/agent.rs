@@ -44,18 +44,25 @@ impl Preview {
         });
         Ok(prompt)
     }
-    pub fn poll(&mut self, session: Option<&str>, reply: Option<&str>, ctx: &egui::Context) {
-        let Some(req) = &self.pending else { return };
+    /// Redeems the pending gift once its session's final reply matches, returning the
+    /// outcome for the chat to show. The celebration plays over the chat ([`Preview::overlay`]).
+    pub fn poll(
+        &mut self,
+        session: Option<&str>,
+        reply: Option<&str>,
+        ctx: &egui::Context,
+    ) -> Option<&'static str> {
+        let req = self.pending.as_ref()?;
         if Some(req.session.as_str()) != session || req.start.elapsed() > Duration::from_secs(120) {
             self.pending = None;
-            return;
+            return None;
         }
         if reply.map(str::trim) != Some(req.reply.as_str()) {
-            return;
+            return None;
         }
         self.input = self.pending.take().unwrap().key;
-        self.closed = false;
         self.activate(ctx, true);
+        Some(self.message)
     }
 }
 
@@ -95,12 +102,14 @@ fn capture_redemptions() {
                 .unwrap();
             assert!(!prompt.contains(&key));
             let reply = prompt.lines().last().unwrap();
-            state.poll(Some("test"), Some("wrong"), &ctx);
+            assert_eq!(state.poll(Some("test"), Some("wrong"), &ctx), None);
+            assert_eq!(
+                state.poll(Some("test"), Some(reply), &ctx),
+                Some("Gift activated")
+            );
             assert!(state.closed);
-            state.poll(Some("test"), Some(reply), &ctx);
-            assert!(!state.closed);
             assert!(state.pending.is_none());
-            state.poll(Some("test"), Some(reply), &ctx);
+            assert_eq!(state.poll(Some("test"), Some(reply), &ctx), None);
         } else {
             state.input = key.clone();
             state.activate(&ctx, false);

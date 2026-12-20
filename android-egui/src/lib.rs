@@ -527,8 +527,10 @@ impl eframe::App for NaronApp {
         let mut pal = Palette::resolve(self.settings.theme, &self.settings.custom_palette, |i| self.backdrop.token(i));
         pal.apply_look(&self.settings.look);
         #[cfg(feature = "premium-preview")]
-        if !self.chat.is_streaming() {
-            self.premium.poll(self.active_session.as_deref(), self.chat.last_reply(), &ctx);
+        if !self.chat.is_streaming()
+            && let Some(outcome) = self.premium.poll(self.active_session.as_deref(), self.chat.last_reply(), &ctx)
+        {
+            self.toast(outcome);
         }
         #[cfg(feature = "premium-preview")]
         if !self.premium.closed {
@@ -712,6 +714,8 @@ impl eframe::App for NaronApp {
         }
         self.tos_modal(&ctx, safe, &pal);
         self.auto_mode_modal(&ctx, safe, &pal);
+        #[cfg(feature = "premium-preview")]
+        self.premium.overlay(&ctx);
         self.paint_toast(&ctx, safe, &pal);
         self.paint_keyboard_hint(&ctx, safe, &pal);
         text_field::end_frame(&ctx);

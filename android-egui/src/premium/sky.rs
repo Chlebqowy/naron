@@ -84,6 +84,28 @@ pub(super) fn paint(ui: &Ui, surge: f32) {
             alpha(hex(0xffefce), brightness),
         );
     }
+    if fx.full() {
+        let mut embers = Mesh::default();
+        for i in 0..28 {
+            let speed = 10. + 16. * draw::hash(i, 11);
+            let climb = (t * speed + draw::hash(i, 12) * h) % (h + 40.);
+            let y = h + 20. - climb;
+            let x = w * draw::hash(i, 13) + (t * 0.5 + i as f32).sin() * 14.;
+            let fade = (climb / 80.).min(1.) * (1. - climb / (h + 40.)) * (0.6 + 0.4 * surge);
+            let size = 0.8 + 1.2 * draw::hash(i, 14);
+            let col = alpha(hex(if i % 4 == 0 { 0xd2a4ff } else { 0xffc46e }), fade);
+            crate::fx::glow_circle_mesh(
+                &mut embers,
+                r.min + vec2(x, y),
+                size,
+                size * 4.,
+                alpha(col, 0.5),
+                1.,
+            );
+            p.circle_filled(r.min + vec2(x, y), size * 0.7, col);
+        }
+        p.add(embers);
+    }
     let phase = (t * 0.2).fract() * 6.;
     if fx.full() && phase < 1. {
         let head = r.min + vec2(w * (1. - phase), phase * h * 0.32);

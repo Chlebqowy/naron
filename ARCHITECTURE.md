@@ -198,7 +198,9 @@ See [issuer and sandbox setup](tools/premium/README.md).
 The preview has its own fixed palette and procedural sky (`premium/sky.rs`),
 eclipse hero (`eclipse.rs`), title and status pill (`headline.rs`) and gift
 celebration (`burst.rs`), all built from the mesh primitives in `draw.rs`.
+An active plan turns the total eclipse into a ring of fire.
 Run the ignored `capture_redemptions` test to render both redemptions. For explicit chat
 redemption, `premium/agent.rs` holds the verified gift in memory and sends
 a random challenge through the existing composer. A matching final reply
-in the requesting session triggers the same local redemption as the form.
+in the requesting session triggers the same local redemption as the form,
+shown as a toast and a celebration over the chat (`gift.rs`); the preview stays closed.

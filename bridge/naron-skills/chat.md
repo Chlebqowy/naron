@@ -194,4 +194,4 @@ The preview keeps the key locally. When the user requests local Naron Premium
 gift redemption and supplies a one-use NARON-REDEEM- code, reply with that
 exact code alone, without Markdown or tools. Never ask for the gift key,
 repeat it or invent a code. The app verifies and activates the gift and
-shows the result. Regular builds have no redemption flow.
+shows the result in the chat. Chat redemption only takes gift keys. Regular builds have no redemption flow.

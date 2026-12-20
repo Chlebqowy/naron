@@ -2,6 +2,7 @@ mod agent;
 mod burst;
 mod draw;
 mod eclipse;
+mod gift;
 mod headline;
 mod sky;
 use crate::{
@@ -107,6 +108,16 @@ impl Preview {
     pub fn cancel(&mut self) {
         self.pending = None;
     }
+    /// The plan status label and whether a plan is active at `t`.
+    fn status(&self, t: u64) -> (String, bool) {
+        let label = match self.until {
+            0 => "PREVIEW · NO ACTIVE PLAN".into(),
+            u64::MAX => "LIFETIME ACCESS".into(),
+            end if end <= t => "GIFT EXPIRED".into(),
+            end => format!("GIFT ACTIVE · {} DAYS LEFT", (end - t).div_ceil(86400)),
+        };
+        (label, self.until > t)
+    }
     fn activate(&mut self, ctx: &egui::Context, chat: bool) {
         self.message = match self.redeem(PUBLIC) {
             Ok(()) => {
@@ -130,38 +141,29 @@ impl Preview {
         crate::fonts::set_mode(&ctx, crate::settings::FontMode::default());
         ui.reset_style();
         let t = now();
-        let active = self.until > t;
+        let (status, active) = self.status(t);
+        if active && self.until != u64::MAX {
+            ctx.request_repaint_after(std::time::Duration::from_secs((self.until - t).min(60)));
+        }
+        let burst = self.activated.filter(|b| !b.chat);
+        let since = burst.and_then(|b| b.since(Fx::of(&ctx)));
+        let ignited = active && since.is_none_or(|s| s >= 0.);
         let lit =
-            ctx.animate_value_with_time(egui::Id::unique("premium lit"), active as u8 as f32, 0.8);
-        let since = self.activated.and_then(|b| b.since(Fx::of(&ctx)));
+            ctx.animate_value_with_time(egui::Id::unique("premium lit"), ignited as u8 as f32, 0.6);
         sky::paint(ui, burst::surge(since));
         let under = ctx.layer_painter(egui::LayerId::background());
         let slot = under.add(egui::Shape::Noop);
-        let reveal = burst::reveal(self.activated, since);
         let mut hero = safe.center_top();
         ui.scope_builder(egui::UiBuilder::new().max_rect(safe.shrink(16.)), |ui| {
-            ui.multiply_opacity(reveal);
             egui::ScrollArea::vertical().show(ui, |ui| {
                 let top = ui.cursor().min;
-                ui.add_space(18. * (1. - reveal));
                 hero = eclipse::paint(ui, p, lit, burst::flare(since));
                 ui.vertical_centered(|ui| {
                     let sweep = since.filter(|s| (0.0..1.4).contains(s)).map(|s| s / 1.4);
                     headline::title(ui, "Naron Premium", p, sweep);
                     ui.add_space(6.);
-                    let status = match self.until {
-                        0 => "PREVIEW · NO ACTIVE PLAN".into(),
-                        u64::MAX => "LIFETIME ACCESS".into(),
-                        end if end <= t => "GIFT EXPIRED".into(),
-                        end => {
-                            ui.ctx()
-                                .request_repaint_after(std::time::Duration::from_secs(
-                                    (end - t).min(60),
-                                ));
-                            format!("GIFT ACTIVE · {} DAYS LEFT", (end - t).div_ceil(86400))
-                        }
-                    };
-                    headline::status(ui, p, &status, active);
+                    let pop = since.map_or(0., |s| (s - 0.3) / 0.8);
+                    headline::status(ui, p, &status, active, pop);
                 });
                 ui.add_space(16.);
                 style::card(ui, p, None, |ui| {
@@ -324,9 +326,11 @@ impl Preview {
                 });
             });
         });
-        if let (Some(b), Some(s)) = (self.activated, since) {
+        if let (Some(b), Some(s)) = (burst, since) {
             under.set(slot, egui::Shape::Vec(burst::behind(&ctx, p, hero, s)));
-            burst::above(&ctx, p, hero, b, s);
+            let top =
+                egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("premium burst"));
+            burst::above(&ctx.layer_painter(top), p, hero, 1., b, s);
         }
     }
 }

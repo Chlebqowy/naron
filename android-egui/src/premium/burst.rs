@@ -8,13 +8,12 @@ use crate::{
     fx::{self, Fx},
     style::{Palette, alpha},
 };
-use egui::{Color32, Context, Mesh, Pos2, Shape, Stroke, pos2, vec2};
+use egui::{Color32, Context, Mesh, Painter, Pos2, Shape, Stroke, pos2, vec2};
 
 /// Seconds the chat comet flies before the burst.
 pub(super) const FLIGHT: f64 = 1.15;
 /// Seconds the corona gathers before a burst from the form.
 pub(super) const GATHER: f64 = 0.35;
-const LENGTH: f32 = 3.6;
 
 /// When a celebration runs: the burst time and whether it came from chat.
 #[derive(Clone, Copy)]
@@ -24,11 +23,15 @@ pub(super) struct Burst {
 }
 
 impl Burst {
+    /// Seconds the celebration runs after the burst; chat holds longer to show the plan.
+    pub fn length(self) -> f32 {
+        if self.chat { 4.4 } else { 3.6 }
+    }
     /// Seconds since the burst while the celebration runs (negative before it).
     pub fn since(self, fx: Fx) -> Option<f32> {
         let lead = if self.chat { FLIGHT } else { GATHER } as f32;
         let s = (fx.deco() - self.start) as f32;
-        (fx.full() && s > -lead && s < LENGTH).then_some(s)
+        (fx.full() && s > -lead && s < self.length()).then_some(s)
     }
 }
 
@@ -45,14 +48,6 @@ pub(super) fn flare(s: Option<f32>) -> f32 {
 pub(super) fn surge(s: Option<f32>) -> f32 {
     s.filter(|s| *s >= 0.)
         .map_or(0., |s| smooth(s / 0.25) * (1. - smooth((s - 0.4) / 2.8)))
-}
-
-/// How far the screen has faded in under a chat comet.
-pub(super) fn reveal(b: Option<Burst>, s: Option<f32>) -> f32 {
-    match (b, s) {
-        (Some(b), Some(s)) if b.chat && s < 0. => smooth(1.2 + s / FLIGHT as f32),
-        _ => 1.,
-    }
 }
 
 /// Shockwaves, sparks and glitter around the eclipse at `c`, painted under the cards.
@@ -124,13 +119,10 @@ pub(super) fn behind(ctx: &Context, p: &Palette, c: Pos2, s: f32) -> Vec<Shape> 
     shapes
 }
 
-/// The comet, the arrival flash and its lens flare, painted over everything.
-pub(super) fn above(ctx: &Context, p: &Palette, c: Pos2, b: Burst, s: f32) {
+/// The comet, the arrival flash and its lens flare over an eclipse of `scale` at `c`.
+pub(super) fn above(painter: &Painter, p: &Palette, c: Pos2, scale: f32, b: Burst, s: f32) {
+    let ctx = painter.ctx();
     let screen = ctx.content_rect();
-    let painter = ctx.layer_painter(egui::LayerId::new(
-        egui::Order::Foreground,
-        egui::Id::unique("premium burst"),
-    ));
     let mut mesh = Mesh::default();
     if b.chat {
         let from = screen.center_bottom() - vec2(0., 54.);
@@ -194,7 +186,7 @@ pub(super) fn above(ctx: &Context, p: &Palette, c: Pos2, b: Burst, s: f32) {
     }
     if (0.0..0.8).contains(&s) {
         let k = 1. - s / 0.8;
-        let at = eclipse::glint(c, Fx::of(ctx).deco() as f32);
+        let at = eclipse::glint(c, Fx::of(ctx).deco() as f32, scale);
         draw::flare(
             &mut mesh,
             at,
