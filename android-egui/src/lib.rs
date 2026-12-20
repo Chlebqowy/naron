@@ -53,6 +53,8 @@ mod session_flow;
 mod settings_ui;
 mod skills;
 pub mod style;
+#[cfg(feature = "premium-preview")]
+mod premium;
 mod terminal;
 pub mod text_field;
 pub mod theme;
@@ -143,6 +145,8 @@ pub struct NaronApp {
     settings: Settings,
     /// Where settings are saved; `None` = not persisted (screenshots, tests).
     store: Option<PathBuf>,
+    #[cfg(feature = "premium-preview")]
+    premium: premium::Preview,
     dirty_since: Option<Instant>,
     conn: Connection,
     direct_chat: direct_chat::DirectChatManager,
@@ -265,6 +269,8 @@ impl NaronApp {
             started: Instant::now(),
             demo_clock: None,
             settings,
+            #[cfg(feature = "premium-preview")]
+            premium: premium::Preview::load(store.as_deref()),
             store,
             dirty_since: None,
             conn,
@@ -602,6 +608,12 @@ impl eframe::App for NaronApp {
             self.usage_auto_refresh.reset();
         }
         let safe = safe_area(&ctx, screen);
+        #[cfg(feature = "premium-preview")]
+        if !self.premium.closed {
+            self.premium.show(ui, safe, &pal);
+            text_field::end_frame(&ctx);
+            return;
+        }
         // `@media (min-width: 900px)` in web styles.css: permanent side-by-side drawer.
         let docked = screen.width() >= 900.0;
         if docked && self.drawer_open {

@@ -186,3 +186,11 @@ Limits: selection covers one text block, not a whole message; dragging on the ov
 Agents settings default to runtimeNote enabled and customInstructions empty. The phone
 passes both optional fields with session:prompt. The bridge adds custom text to the first
 outgoing turn after any title request. Direct API chats do this on the wire copy only.
+
+## Private Premium preview
+
+The opt-in `premium-preview` Cargo feature opens `android-egui/src/premium.rs`
+before the normal native screens. It verifies offline Ed25519 gifts with a
+build-time public key and persists the signed grant separately from settings.
+Stripe test links open externally and do not change access. No features are gated.
+See [issuer and sandbox setup](tools/premium/README.md).

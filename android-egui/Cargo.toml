@@ -15,7 +15,12 @@ crate-type = ["cdylib", "rlib"]
 name = "naron-egui-desktop"
 path = "src/main.rs"
 
+[features]
+premium-preview = ["dep:ring", "dep:data-encoding"]
+
 [dependencies]
+ring = { version = "0.17", optional = true }
+data-encoding = { version = "2", optional = true }
 # Same egui version as Sol. glow (GLES via glutin/EGL) per PLAN-egui-android.md "Decisions".
 # android-game-activity: GameActivity has IME (soft keyboard) support, NativeActivity has not.
 eframe = { version = "0.37", default-features = false, features = [
