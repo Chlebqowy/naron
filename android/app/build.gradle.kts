@@ -90,7 +90,7 @@ val bridgeFiles = listOf(
 )
 val bundleBridge by tasks.registering {
     val src = rootProject.file("../bridge")
-    inputs.files(bridgeFiles.map { src.resolve(it) } + listOf("tls-identity.mjs", "storage.mjs").map { src.resolve(it) })
+    inputs.files(bridgeFiles.map { src.resolve(it) } + listOf("tls-identity.mjs", "storage.mjs", "skills.mjs", "title.mjs", "config-host.mjs", "session-flow.mjs", "images.mjs", "telemetry.mjs").map { src.resolve(it) })
     inputs.dir(src.resolve("naron-skills"))
     outputs.dir(naronBridgeAssets)
     doLast {
@@ -121,7 +121,7 @@ val bundleBridge by tasks.registering {
                     .filterNot { it.startsWith("import ") }
                     .joinToString("\n")
                     .replace("export function ", "function ")
-                val titleImport = "import { buildTitleInstruction, cleanGeneratedTitle, createTitleFilter } from './title.mjs';"
+                val titleImport = "import { promptInstructions, cleanGeneratedTitle, createTitleFilter } from './title.mjs';"
                 check(source.contains(titleImport))
                 val titleHelper = src.resolve("title.mjs").readText().lineSequence()
                     .filterNot { it.startsWith("import ") }
