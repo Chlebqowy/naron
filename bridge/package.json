@@ -1,6 +1,6 @@
 {
   "name": "naron-bridge",
-  "version": "3.3.0-pre2",
+  "version": "3.3.0",
   "private": true,
   "type": "module",
   "scripts": {

@@ -1,1 +1,3 @@
-Switch between AI and Files in the sidebar, navigate with new keyboard shortcuts, use host filename colors, and report issues via GitHub or email from About.
+Open code files from other Android apps in Naron. Files, the editor, attachments and changes now use your host’s filename colors. Report issues from Settings → About.
+
+New Codex chats default to GPT-6.3 Astra. Suggest stays read-only from the first prompt, and Termux can use Naron’s sandbox helper when Codex’s own check fails. Update notices now fit smaller screens and scroll.
