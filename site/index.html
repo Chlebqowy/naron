@@ -178,12 +178,6 @@
       </ul>
     </div>
 
-    <h2 id="demo">See it in action</h2>
-    <div class="card demo-wrap">
-      <video class="demo-video" src="demo.mp4" poster="demo-poster.webp" controls playsinline muted loop preload="metadata"></video>
-      <p class="demo-caption"><b>23 seconds on Android (60 fps Rust/egui):</b> send a prompt, watch the streaming response, tap <b>Allow once</b> on a tool approval card, inspect the edited file with git diff gutter marks, and check the shell.</p>
-    </div>
-
     <h2>A look inside</h2>
     <ul class="shots">
       <li><figure><img src="shots/chat.webp" width="824" height="1830" alt="Chat tab: a question about SQLite, the agent's answer with a highlighted Rust code block, collapsed thinking, tool calls and a sub-agent, and the message box with mode, effort, model and usage chips."><figcaption><b>Chat</b> with code and tools</figcaption></figure></li>
@@ -284,6 +278,12 @@ NARON_TOKEN="$(openssl rand -hex 32)" node server.mjs --lan --port 8787 --print-
         <li><b>Termux styling, if you want it.</b> A Starship prompt, <code>ble.sh</code>, a <code>fastfetch</code> greeting and a Nerd Font, matched to your theme, with a full backup and restore.</li>
         <li><b>Updates itself.</b> The bridge ships inside the app, and each update installs the matching bridge into Termux.</li>
       </ul>
+    </div>
+
+    <h2 id="demo">See it in action</h2>
+    <div class="card demo-wrap">
+      <video class="demo-video" src="demo.mp4" poster="demo-poster.webp" controls playsinline muted loop preload="metadata"></video>
+      <p class="demo-caption"><b>23 seconds on Android (60 fps Rust/egui):</b> send a prompt, watch the streaming response, tap <b>Allow once</b> on a tool approval card, inspect the edited file with git diff gutter marks, and check the shell.</p>
     </div>
 
     <footer>
