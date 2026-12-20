@@ -1,4 +1,7 @@
+mod eclipse;
 use crate::{
+    fonts::{Weight, display},
+    style::Icon,
     style::Palette,
     style::{self, ButtonKind},
     text_field::{self, FieldKind, TextFieldOptions},
@@ -42,6 +45,8 @@ fn verify(token: &str, public: &str, now: u64) -> Result<u64, &'static str> {
 #[derive(Default)]
 pub struct Preview {
     pub closed: bool,
+    expanded: bool,
+    activated: Option<f64>,
     file: Option<PathBuf>,
     input: String,
     until: u64,
@@ -96,80 +101,167 @@ impl Preview {
     pub fn show(&mut self, ui: &mut egui::Ui, safe: egui::Rect, p: &Palette) {
         ui.scope_builder(egui::UiBuilder::new().max_rect(safe.shrink(16.)), |ui| {
             egui::ScrollArea::vertical().show(ui, |ui| {
-                ui.heading("Naron Premium");
-                let t = now();
-                ui.label(match self.until {
-                    0 => "Preview · No active plan".into(),
-                    u64::MAX => "Lifetime access".into(),
-                    end if end <= t => "Gift expired".into(),
-                    end => {
-                        ui.ctx()
-                            .request_repaint_after(std::time::Duration::from_secs(
-                                (end - t).min(60),
-                            ));
-                        format!("Gift active · {} days left", (end - t).div_ceil(86400))
-                    }
+                let top = ui.cursor().min;
+                eclipse::paint(ui, p, self.activated);
+                ui.vertical_centered(|ui| {
+                    ui.label(
+                        egui::RichText::new("Naron Premium")
+                            .font(display(Weight::W700, 28.))
+                            .color(p.text),
+                    );
+                    let t = now();
+                    ui.label(match self.until {
+                        0 => "Preview · No active plan".into(),
+                        u64::MAX => "Lifetime access".into(),
+                        end if end <= t => "Gift expired".into(),
+                        end => {
+                            ui.ctx()
+                                .request_repaint_after(std::time::Duration::from_secs(
+                                    (end - t).min(60),
+                                ));
+                            format!("Gift active · {} days left", (end - t).div_ceil(86400))
+                        }
+                    });
                 });
                 ui.add_space(16.);
+                style::card(ui, p, None, |ui| {
+                    style::field_label(ui, "WHAT’S INCLUDED");
+                    ui.add_space(5.);
+                    for line in [
+                        "Lorem ipsum dolor sit amet",
+                        "Consectetur adipiscing elit",
+                        "Sed do eiusmod tempor",
+                    ] {
+                        ui.horizontal(|ui| {
+                            let (rect, _) = ui
+                                .allocate_exact_size(egui::Vec2::splat(16.), egui::Sense::hover());
+                            style::paint_icon(ui.painter(), Icon::Check, rect.center(), 14., p.ink);
+                            ui.label(line);
+                        });
+                    }
+                });
+                ui.add_space(12.);
                 if self.until != u64::MAX {
-                    style::card(ui, p, None, |ui| {
-                        ui.label("Test checkout · No real charges");
-                        for (title, url) in [
-                            ("$3 / month", option_env!("NARON_MONTHLY_URL")),
-                            ("$60 lifetime", option_env!("NARON_LIFETIME_URL")),
-                        ] {
-                            let link =
-                                url.filter(|u| u.starts_with("https://buy.stripe.com/test_"));
+                    ui.columns(2, |cols| {
+                        for (idx, (title, price, url)) in [
+                            ("Monthly", "$3", option_env!("NARON_MONTHLY_URL")),
+                            ("Lifetime", "$60", option_env!("NARON_LIFETIME_URL")),
+                        ]
+                        .into_iter()
+                        .enumerate()
+                        {
+                            let ui = &mut cols[idx];
+                            let fx = crate::fx::Fx::of(ui.ctx());
+                            let tint = if idx == 1 {
+                                Some(crate::fx::mix(
+                                    p.agent[0],
+                                    p.agent[2],
+                                    0.5 + 0.5 * (fx.deco() as f32).sin(),
+                                ))
+                            } else {
+                                None
+                            };
+                            style::card(ui, p, tint, |ui| {
+                                ui.vertical_centered(|ui| {
+                                    style::field_label(ui, title);
+                                    ui.label(
+                                        egui::RichText::new(price)
+                                            .font(display(Weight::W700, 27.))
+                                            .color(p.text),
+                                    );
+                                    ui.label(if idx == 0 { "Per month" } else { "Pay once" });
+                                    let link = url
+                                        .filter(|u| u.starts_with("https://buy.stripe.com/test_"));
+                                    if let Some(url) = link
+                                        && style::button(
+                                            ui,
+                                            ButtonKind::Secondary,
+                                            None,
+                                            "Select",
+                                            p,
+                                            true,
+                                        )
+                                        .clicked()
+                                    {
+                                        crate::platform::open_url(ui.ctx(), url);
+                                    }
+                                });
+                            });
+                        }
+                    });
+                    ui.add_space(6.);
+                    ui.vertical_centered(|ui| {
+                        ui.small("Preview only · No real charges");
+                    });
+                    ui.add_space(8.);
+                    if style::button(
+                        ui,
+                        ButtonKind::Secondary,
+                        Some(if self.expanded {
+                            Icon::ChevronUp
+                        } else {
+                            Icon::ChevronDown
+                        }),
+                        "Redeem a gift key",
+                        p,
+                        true,
+                    )
+                    .clicked()
+                    {
+                        self.expanded = !self.expanded;
+                        if self.expanded {
+                            ui.scroll_to_cursor(Some(egui::Align::Min));
+                        }
+                    }
+                    if self.expanded {
+                        style::card(ui, p, None, |ui| {
+                            let label = ui.label("Gift key");
+                            style::field_box(ui, false, p, |ui| {
+                                text_field::text_field(
+                                    ui,
+                                    "premium-key",
+                                    &mut self.input,
+                                    &TextFieldOptions {
+                                        kind: FieldKind::Secret,
+                                        hint: "Paste your key",
+                                        ..Default::default()
+                                    },
+                                )
+                                .response
+                                .labelled_by(label.id);
+                            });
                             if style::button(
                                 ui,
-                                ButtonKind::Secondary,
+                                ButtonKind::Primary,
                                 None,
-                                title,
+                                "Redeem",
                                 p,
-                                link.is_some(),
+                                !self.input.trim().is_empty() && !PUBLIC.is_empty(),
                             )
                             .clicked()
-                                && let Some(url) = link
                             {
-                                crate::platform::open_url(ui.ctx(), url);
+                                self.message = match self.redeem(PUBLIC) {
+                                    Ok(()) => {
+                                        self.expanded = false;
+                                        self.activated = Some(crate::fx::Fx::of(ui.ctx()).deco());
+                                        ui.scroll_to_rect(
+                                            egui::Rect::from_min_size(top, egui::Vec2::ZERO),
+                                            Some(egui::Align::Min),
+                                        );
+                                        "Gift activated"
+                                    }
+                                    Err(e) => e,
+                                };
                             }
-                        }
-                    });
-                    ui.add_space(12.);
-                    style::card(ui, p, None, |ui| {
-                        let label = ui.label("Gift key");
-                        style::field_box(ui, false, p, |ui| {
-                            text_field::text_field(
-                                ui,
-                                "premium-key",
-                                &mut self.input,
-                                &TextFieldOptions {
-                                    kind: FieldKind::Secret,
-                                    hint: "Paste your key",
-                                    ..Default::default()
-                                },
-                            )
-                            .response
-                            .labelled_by(label.id);
+                            if PUBLIC.is_empty() {
+                                ui.label("Issuer not configured");
+                            }
                         });
-                        if style::button(
-                            ui,
-                            ButtonKind::Primary,
-                            None,
-                            "Redeem",
-                            p,
-                            !self.input.trim().is_empty() && !PUBLIC.is_empty(),
-                        )
-                        .clicked()
-                        {
-                            self.message = self.redeem(PUBLIC).err().unwrap_or("Gift activated");
-                        }
-                        if PUBLIC.is_empty() {
-                            ui.label("Issuer not configured");
-                        }
-                    });
+                    }
                 }
-                ui.label(self.message);
+                if !self.message.is_empty() {
+                    ui.label(self.message);
+                }
                 self.closed =
                     style::button(ui, ButtonKind::Ghost, None, "Close preview", p, true).clicked();
             });
