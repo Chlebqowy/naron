@@ -9,4 +9,4 @@ Naron uses the deep-space palette established by its original interface. A low, 
 
 The native reference is `android-egui/src/theme.rs` for colours and tokens, `fonts.rs` for typography, `style.rs` for controls, and `fx.rs` for surfaces and motion.
 
-Premium-only screens use the Premium backdrop and palette instead (`android-egui/src/premium/backdrop.rs`): gold-edged aurora curtains and warm light from above, deliberately unlike the regular sky. Use `Mood::Calm` behind dense content.
+Premium-only screens use the Premium backdrop and palette instead (`android-egui/src/premium/backdrop.rs`): light from above and aurora curtains flowing through every agent's colours, deliberately unlike the regular single-agent sky. Use `Mood::Calm` behind dense content.

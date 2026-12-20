@@ -1,10 +1,13 @@
 //! The Premium backdrop, shared by every Premium-only screen. It is deliberately unlike the
-//! regular Naron sky (nebula, white stars, orbit arc): warm light falls from a crown above,
-//! gold-edged aurora curtains fold across the top and bottom, and gold glitter and embers
-//! drift. Paint it first, on the screen's background layer:
+//! regular Naron sky (one agent's nebula, white stars, orbit arc): it combines every agent's
+//! colours. Light falls from a crown above, aurora curtains flowing through all the agents'
+//! hues fold across the top and bottom, and glitter and embers in their tints drift. Paint it first, on the screen's background layer:
 //! `backdrop::paint(&ctx.layer_painter(LayerId::background()), rect, Mood::Calm, 0.)`,
 //! then use [`palette`] for the screen's controls.
-use super::{aurora, draw};
+use super::{
+    aurora, draw,
+    spectrum::{Shade, Spectrum},
+};
 use crate::{
     fx::Fx,
     style::{Palette, alpha},
@@ -54,7 +57,8 @@ pub(crate) fn paint(painter: &Painter, r: Rect, mood: Mood, surge: f32) {
         sky.add_triangle(i, i + 1, i + 3);
         sky.add_triangle(i, i + 3, i + 2);
     }
-    aurora::crown(&mut sky, r, t, level * (1. + 0.6 * surge));
+    let sp = Spectrum::new();
+    aurora::crown(&mut sky, r, &sp, t, level * (1. + 0.6 * surge));
     let stars = |mesh: &mut Mesh, layer: usize| {
         let (count, size, depth, speed) = [
             (110, 0.55, 0.3, 1.5),
@@ -66,8 +70,8 @@ pub(crate) fn paint(painter: &Painter, r: Rect, mood: Mood, surge: f32) {
             let x = (w * draw::hash(id, 31) + t * speed).rem_euclid(w);
             let pos = r.min + vec2(x, h * draw::hash(id, 32)) + drift * depth;
             let twinkle = 0.5 + 0.5 * (t * (0.8 + 1.6 * draw::hash(id, 33)) + i as f32).sin();
-            let tint = [0xfff1d6, 0xffd28a, 0xe8cfff][i % 3];
-            let col = alpha(hex(tint), 0.3 + 0.45 * twinkle);
+            let tint = crate::fx::mix(sp.of(i, Shade::Ink), egui::Color32::WHITE, 0.45);
+            let col = alpha(tint, 0.3 + 0.45 * twinkle);
             if layer == 2 {
                 draw::flare(mesh, pos, 5. + 6. * twinkle, col);
             }
@@ -81,7 +85,7 @@ pub(crate) fn paint(painter: &Painter, r: Rect, mood: Mood, surge: f32) {
         }
     };
     stars(&mut sky, 0);
-    aurora::curtains(&mut sky, r, t, level, surge, drift);
+    aurora::curtains(&mut sky, r, &sp, t, level, surge, drift);
     stars(&mut sky, 1);
     stars(&mut sky, 2);
     if fx.full() {
@@ -93,7 +97,7 @@ pub(crate) fn paint(painter: &Painter, r: Rect, mood: Mood, surge: f32) {
             let pos = r.min + vec2(x, h + 20. - climb);
             let fade = (climb / 80.).min(1.) * (1. - climb / (h + 40.)) * (0.6 + 0.4 * surge);
             let size = 0.8 + 1.2 * draw::hash(i, 14);
-            let col = alpha(hex(if i % 4 == 0 { 0xd2a4ff } else { 0xffc46e }), fade);
+            let col = alpha(sp.of(i, Shade::Light), fade);
             crate::fx::glow_circle_mesh(&mut sky, pos, size, size * 4., alpha(col, 0.5), 1.);
             draw::flare(&mut sky, pos, size * 2.5, col);
         }

@@ -6,6 +6,7 @@ mod draw;
 mod eclipse;
 mod gift;
 mod headline;
+mod spectrum;
 use crate::{
     fonts::{Weight, display},
     fx::Fx,

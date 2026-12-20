@@ -196,7 +196,7 @@ Stripe test links open externally and do not change access. No features are gate
 See [issuer and sandbox setup](tools/premium/README.md).
 
 The preview has its own fixed palette and procedural backdrop (`premium/backdrop.rs`,
-with `aurora.rs`), which every Premium-only screen reuses (`Mood::Hero` for showcase
+with `aurora.rs`, coloured by every agent's ramp through `spectrum.rs`), which every Premium-only screen reuses (`Mood::Hero` for showcase
 screens, `Mood::Calm` for dense ones) with `backdrop::palette()`. It also has an
 eclipse hero (`eclipse.rs`), title and status pill (`headline.rs`) and gift
 celebration (`burst.rs`), all built from the mesh primitives in `draw.rs`.
