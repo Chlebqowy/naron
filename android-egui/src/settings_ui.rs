@@ -3750,13 +3750,10 @@ impl NaronApp {
             s.acrux_checked = true;
             s.acrux_probe = None;
         }
-        const SUPPORT_EMAIL: Option<&str> = None;
+        const SUPPORT_EMAIL: &str = "subpage_commute_0t@icloud.com";
         const TRACKER: &str = "https://github.com/Chlebqowy/naron/issues";
         section(ui, pal, |ui| {
             section_head(ui, pal, Tone::Web, Icon::Spark, "Report an issue", None);
-            if SUPPORT_EMAIL.is_none() {
-                hint(ui, pal, "Email reporting is not configured yet.");
-            }
             actions(ui, |ui| {
                 if btn(ui, pal, Kind::Primary, Size::Sm, None, "Report on GitHub", true).clicked() {
                     platform::open_url(ui.ctx(), &format!("{TRACKER}/new"));
@@ -3764,13 +3761,11 @@ impl NaronApp {
                 if btn(ui, pal, Kind::Secondary, Size::Sm, None, "View issues", true).clicked() {
                     platform::open_url(ui.ctx(), TRACKER);
                 }
-                if btn(ui, pal, Kind::Secondary, Size::Sm, None, "Email", SUPPORT_EMAIL.is_some()).clicked()
-                    && let Some(address) = SUPPORT_EMAIL
-                {
+                if btn(ui, pal, Kind::Secondary, Size::Sm, None, "Email", true).clicked() {
                     let version = crate::version::display(env!("CARGO_PKG_VERSION"));
                     let body = format!("Naron {version} ({} {})\r\n\r\nWhat happened?\r\n\r\nSteps to reproduce\r\n\r\nExpected result\r\n", std::env::consts::OS, std::env::consts::ARCH);
                     let body = crate::pct_encode(&body);
-                    platform::open_url(ui.ctx(), &format!("mailto:{address}?subject=Naron%20issue&body={body}"));
+                    platform::open_url(ui.ctx(), &format!("mailto:{SUPPORT_EMAIL}?subject=Naron%20issue&body={body}"));
                 }
             });
         });
