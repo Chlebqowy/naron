@@ -1056,7 +1056,7 @@ impl NaronApp {
             });
         if open {
             self.restore_menu(ctx, screen, &mut s, &env, pal);
-            self.tos_modal(ctx, screen, &mut s, &env, pal);
+            self.tos_modal(ctx, safe, &mut s, &env, pal);
         }
         if close {
             s.closing = true;

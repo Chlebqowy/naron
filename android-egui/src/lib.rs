@@ -641,7 +641,7 @@ impl eframe::App for NaronApp {
         {
             self.sessions_drawer(&ctx, screen, safe, &pal);
         }
-        self.auto_mode_modal(&ctx, screen, &pal);
+        self.auto_mode_modal(&ctx, safe, &pal);
         self.paint_toast(&ctx, safe, &pal);
         self.paint_keyboard_hint(&ctx, safe, &pal);
         text_field::end_frame(&ctx);
