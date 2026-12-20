@@ -85,13 +85,14 @@ val copyNaronFonts by tasks.registering(Copy::class) {
 // bash on the phone) and a build tag `<bridge version>-<content hash>`: deterministic, and it
 // changes whenever a file does, which is what makes the app push an update to Termux.
 val bridgeFiles = listOf(
-    "package.json", "server.mjs", "skills.mjs", "title.mjs", "config-host.mjs", "telemetry.mjs", "session-flow.mjs", "images.mjs", "pty-helper.py", "termux-setup.sh",
+    "package.json", "server.mjs", "skills.mjs", "title.mjs", "config-host.mjs", "telemetry.mjs", "session-flow.mjs", "images.mjs", "bwrap.mjs", "pty-helper.py", "termux-setup.sh",
     "install-agy.sh", "install-claude.sh", "install-codex.sh", "install-kimi.sh",
 )
 val bundleBridge by tasks.registering {
     val src = rootProject.file("../bridge")
-    inputs.files(bridgeFiles.map { src.resolve(it) } + listOf("tls-identity.mjs", "storage.mjs", "skills.mjs", "title.mjs", "config-host.mjs", "session-flow.mjs", "images.mjs", "telemetry.mjs").map { src.resolve(it) })
+    inputs.files(bridgeFiles.map { src.resolve(it) } + listOf("tls-identity.mjs", "storage.mjs", "skills.mjs", "title.mjs", "config-host.mjs", "session-flow.mjs", "images.mjs", "bwrap.mjs", "telemetry.mjs").map { src.resolve(it) })
     inputs.dir(src.resolve("naron-skills"))
+    inputs.dir(src.resolve("bwrap"))
     outputs.dir(naronBridgeAssets)
     doLast {
         val out = naronBridgeAssets.resolve("bridge")
@@ -144,6 +145,11 @@ val bundleBridge by tasks.registering {
                     .filterNot { it.startsWith("import ") }
                     .joinToString("\n")
                     .replace("export function ", "function ")
+                val bwrapImport = Regex("import \\{[^}]*\\} from './bwrap.mjs';").find(source)!!.value
+                val bwrap = src.resolve("bwrap.mjs").readText().lineSequence()
+                    .filterNot { it.startsWith("import ") }
+                    .joinToString("\n")
+                    .replace("export function ", "function ")
                 val telemetryImport = "import { scanUsageAnalytics } from './telemetry.mjs';"
                 check(source.contains(telemetryImport))
                 val telemetry = src.resolve("telemetry.mjs").readText().lineSequence()
@@ -156,6 +162,12 @@ val bundleBridge by tasks.registering {
                 val skills = src.resolve("naron-skills").listFiles { f -> f.name.matches(Regex("[a-z0-9-]+\\.md")) }!!
                     .sortedBy { it.name }
                     .associate { it.name.removeSuffix(".md") to it.readText().replace("\r\n", "\n") }
+                // Termux seccomp-unotify Bubblewrap C sources (bridge/bwrap/*.{c,h}).
+                val bwrapSrcDecl = "const BUNDLED_BWRAP_SRC = null;"
+                check(source.contains(bwrapSrcDecl))
+                val bwrapSources = src.resolve("bwrap").listFiles { f -> f.name.matches(Regex("[a-z0-9_-]+\\.[ch]")) }!!
+                    .sortedBy { it.name }
+                    .associate { it.name to it.readText().replace("\r\n", "\n") }
                 source.replace(identityImport, "import forge from 'node-forge';\n$helper")
                     .replace(storageImport, storage)
                     .replace(discoveryImport, discovery)
@@ -164,7 +176,9 @@ val bundleBridge by tasks.registering {
                     .replace(telemetryImport, telemetry)
                     .replace(flowImport, flow)
                     .replace(imagesImport, images)
+                    .replace(bwrapImport, bwrap)
                     .replace(skillsDecl, "const BUNDLED_NARON_SKILLS = ${groovy.json.JsonOutput.toJson(skills)};")
+                    .replace(bwrapSrcDecl, "const BUNDLED_BWRAP_SRC = ${groovy.json.JsonOutput.toJson(bwrapSources)};")
             } else source
             out.resolve(name).writeText(text)
             digest.update(name.toByteArray())

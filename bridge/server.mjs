@@ -34,6 +34,9 @@ import {
   imageClaudeContent, imageList, imageMarkdown, imageNotShown, imagePrompt, imageRead, imageResolvePath,
   imageSave, imageStripData, imageStripMarkdown,
 } from './images.mjs';
+import {
+  readBwrapSources, syncBwrapSources, prependPathDir, runCodexSandboxProbe,
+} from './bwrap.mjs';
 
 const storage = migrateStorage();
 
@@ -57,6 +60,7 @@ const BRIDGE_VERSION = (() => {
 // The APK build embeds the guides here (android/app/build.gradle.kts): older bridges only accept
 // known file names in an update, so a new file would never reach them.
 const BUNDLED_NARON_SKILLS = null;
+const BUNDLED_BWRAP_SRC = null;
 
 function readNaronSkillSources(dir) {
   const out = {};
@@ -863,30 +867,43 @@ function startCodexProxy() {
   proxy.unref();
 }
 
-/** `agentEnv` plus what Codex needs to reach the network; the user's own settings win. */
+const BWRAP_SRC_DIR = path.join(storage.state, 'bwrap-src');
+const TERMUX_BWRAP_BIN_DIR = path.join(os.homedir(), '.naron', 'bin');
+const TERMUX_BWRAP_BIN = path.join(TERMUX_BWRAP_BIN_DIR, 'bwrap');
+
+function termuxBwrapSources() {
+  return BUNDLED_BWRAP_SRC || readBwrapSources(path.join(__dirname, 'bwrap'));
+}
+
+if (isTermuxEnv) {
+  try { syncBwrapSources(termuxBwrapSources(), BWRAP_SRC_DIR); } catch {}
+}
+
+/** `agentEnv` plus what Codex needs to reach the network and sandbox; the user's own settings win. */
 function codexEnv(base = agentEnv()) {
   if (!isTermuxEnv) return base;
   const cert = path.join(process.env.PREFIX || '/data/data/com.termux/files/usr', 'etc/tls/cert.pem');
-  return {
+  const env = {
     ...base,
     ...(!base.SSL_CERT_FILE && fs.existsSync(cert) ? { SSL_CERT_FILE: cert } : {}),
     ...(!(base.HTTPS_PROXY || base.https_proxy) && codexProxyUrl ? { HTTPS_PROXY: codexProxyUrl } : {}),
   };
+  try {
+    fs.accessSync(TERMUX_BWRAP_BIN, fs.constants.X_OK);
+    prependPathDir(env, TERMUX_BWRAP_BIN_DIR);
+  } catch {}
+  return env;
 }
 
 function checkTermuxCodexSandbox(bin, mode, cwd, env) {
   const trueBin = path.join(process.env.PREFIX || '/data/data/com.termux/files/usr', 'bin', 'true');
-  return new Promise((resolve, reject) => {
-    execFile(bin, ['sandbox', 'linux', '--sandbox-mode', mode, '--', trueBin], {
-      cwd, env, timeout: 5000,
-    }, (error, stdout, stderr) => {
-      if (!error) return resolve();
-      const reason = stderr.trim() || stdout.trim() || error.message;
-      reject(new Error(
-        `Codex could not start the ${mode} sandbox on this Termux host. `
-        + `To use this mode, connect Naron to a Linux bridge where the Codex sandbox works.\n\n${reason}`
-      ));
-    });
+  return runCodexSandboxProbe(bin, mode, cwd, env, {
+    trueBin,
+    bwrapOpts: {
+      sources: termuxBwrapSources(),
+      srcDir: BWRAP_SRC_DIR,
+      binDir: TERMUX_BWRAP_BIN_DIR,
+    },
   });
 }
 
@@ -8801,6 +8818,7 @@ wssAcp.on('connection', (ws, req) => {
             'telemetry.mjs',
             'session-flow.mjs',
             'images.mjs',
+            'bwrap.mjs',
             'tls-identity.mjs',
             'pty-helper.py',
             'termux-setup.sh',

@@ -79,7 +79,7 @@ termux-reload-settings || true
 DEST="$HOME/.naron/bridge"
 mkdir -p "$DEST"
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-for f in package.json server.mjs skills.mjs title.mjs config-host.mjs telemetry.mjs session-flow.mjs images.mjs tls-identity.mjs storage.mjs pty-helper.py install-agy.sh install-claude.sh install-codex.sh install-kimi.sh termux-setup.sh bridge-version.txt; do
+for f in package.json server.mjs skills.mjs title.mjs config-host.mjs telemetry.mjs session-flow.mjs images.mjs bwrap.mjs tls-identity.mjs storage.mjs pty-helper.py install-agy.sh install-claude.sh install-codex.sh install-kimi.sh termux-setup.sh bridge-version.txt; do
   if [ -f "$SCRIPT_DIR/$f" ] && [ "$SCRIPT_DIR/$f" != "$DEST/$f" ]; then
     cp "$SCRIPT_DIR/$f" "$DEST/$f"
   fi
@@ -88,6 +88,11 @@ done
 if [ -d "$SCRIPT_DIR/naron-skills" ] && [ "$SCRIPT_DIR" != "$DEST" ]; then
   rm -rf "$DEST/naron-skills"
   cp -r "$SCRIPT_DIR/naron-skills" "$DEST/naron-skills"
+fi
+# Termux seccomp-unotify Bubblewrap helper sources (server.mjs also carries a copy for APK updates)
+if [ -d "$SCRIPT_DIR/bwrap" ] && [ "$SCRIPT_DIR" != "$DEST" ]; then
+  rm -rf "$DEST/bwrap"
+  cp -r "$SCRIPT_DIR/bwrap" "$DEST/bwrap"
 fi
 rm -f "$DEST/ORBIT_CAPABILITIES.md"
 # A bridge older than a script drops it from the update it receives: never fail setup on that
@@ -301,6 +306,11 @@ rm -f "$HOME/.termux/boot/agy-pocket-bridge.sh"
 # 6. Keep an existing Termux Claude Code install from auto-updating into a build that can't run here
 if command -v claude >/dev/null 2>&1; then
   bash "$DEST/install-claude.sh" --harden || true
+fi
+
+# 6b. Build Naron's Termux Bubblewrap helper for Codex if Codex is installed
+if command -v codex >/dev/null 2>&1; then
+  bash "$DEST/install-codex.sh" --setup-bwrap || true
 fi
 
 # 7. Check if `agy` is installed
