@@ -180,7 +180,7 @@ Default highlights:
 
 ## About
 
-- **"Report an issue"** appears first, with "Report on GitHub", "View issues" and "Email". See [Reporting Naron issues](#reporting-naron-issues).
+- **"Report an issue"** appears first, for bug reports and feature requests alike, with "Report on GitHub", "View issues" and "Email". See [Reporting Naron issues](#reporting-naron-issues).
 - **"Acrux on desktop"** links to the desktop app when its site is reachable.
 - **"Diagnostics"**:
   - "Record terminal sessions to a separate log" (off by default).
@@ -199,5 +199,5 @@ Default highlights:
 
 ## Reporting Naron issues
 
-Settings → About → Report an issue opens GitHub by default. View issues lists existing reports. Email opens a prefilled issue report draft to `subpage_commute_0t@icloud.com`.
-When asked to file a report, check for duplicates, draft a title and body with reproduction steps, expected and actual results, and known app version and platform. Omit private paths, credentials, transcripts and logs. Show the exact public report and destination for approval. Only after approval, use authenticated `gh issue create --repo Chlebqowy/naron --title ... --body-file -` with the reviewed body on stdin. Return the resulting URL. If unavailable, provide the draft and https://github.com/Chlebqowy/naron/issues/new for manual submission. Never retry an uncertain submission without checking for duplicates.
+Settings → About → Report an issue is for bug reports and feature requests; both are welcome. It opens GitHub by default. View issues lists existing reports. Email opens a prefilled bug or feature request draft to `subpage_commute_0t@icloud.com`.
+When asked to file a report, check for duplicates, draft a title and body with reproduction steps, expected and actual results, and known app version and platform (for a feature request: the desired behaviour and why it helps). Omit private paths, credentials, transcripts and logs. Show the exact public report and destination for approval. Only after approval, use authenticated `gh issue create --repo Chlebqowy/naron --title ... --body-file -` with the reviewed body on stdin. Return the resulting URL. If unavailable, provide the draft and https://github.com/Chlebqowy/naron/issues/new for manual submission. Never retry an uncertain submission without checking for duplicates.

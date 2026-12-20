@@ -3716,7 +3716,14 @@ impl NaronApp {
         const SUPPORT_EMAIL: &str = "subpage_commute_0t@icloud.com";
         const TRACKER: &str = "https://github.com/Chlebqowy/naron/issues";
         col(ui, 12.0, |ui| {
-            section_head(ui, pal, Tone::Web, Icon::Spark, "Report an issue", None);
+            section_head(
+                ui,
+                pal,
+                Tone::Web,
+                Icon::Spark,
+                "Report an issue",
+                Some("Found a bug or have an idea? Feature requests are welcome too."),
+            );
             actions(ui, |ui| {
                 if btn(ui, pal, Kind::Primary, Size::Sm, None, "Report on GitHub", true).clicked() {
                     platform::open_url(ui.ctx(), &format!("{TRACKER}/new"));
@@ -3726,9 +3733,9 @@ impl NaronApp {
                 }
                 if btn(ui, pal, Kind::Secondary, Size::Sm, None, "Email", true).clicked() {
                     let version = crate::version::display(env!("CARGO_PKG_VERSION"));
-                    let body = format!("Naron {version} ({} {})\r\n\r\nWhat happened?\r\n\r\nSteps to reproduce\r\n\r\nExpected result\r\n", std::env::consts::OS, std::env::consts::ARCH);
+                    let body = format!("Naron {version} ({} {})\r\n\r\nBug: what happened, steps to reproduce, expected result\r\n\r\nOr feature request: what would you like Naron to do?\r\n", std::env::consts::OS, std::env::consts::ARCH);
                     let body = crate::pct_encode(&body);
-                    platform::open_url(ui.ctx(), &format!("mailto:{SUPPORT_EMAIL}?subject=Naron%20issue&body={body}"));
+                    platform::open_url(ui.ctx(), &format!("mailto:{SUPPORT_EMAIL}?subject=Naron%20feedback&body={body}"));
                 }
             });
         });
