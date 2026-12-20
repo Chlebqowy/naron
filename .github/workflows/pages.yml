@@ -1,0 +1,50 @@
+name: Publish Naron
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['site/**', '.github/workflows/pages.yml']
+  release:
+    types: [published]
+
+concurrency:
+  group: naron-pages
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  site:
+    if: github.event_name != 'release' || !github.event.release.prerelease
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Fetch and check the stable distribution
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --pattern fdroid.zip --pattern naron-release.apk
+          unzip -q fdroid.zip -d site/fdroid
+          repo=site/fdroid/repo
+          hash=$(jq -er '.packages["io.github.chlebqowy.naron"].versions | .[].file | select(.name == "/naron-release.apk") | .sha256' "$repo/index-v2.json")
+          echo "$hash  naron-release.apk" | sha256sum --check
+          mv naron-release.apk "$repo/"
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5
+        with:
+          path: site
+  publish:
+    needs: site
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5

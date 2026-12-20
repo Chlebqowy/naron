@@ -19,27 +19,9 @@ RepoType: git
 Repo: https://github.com/Chlebqowy/naron.git
 
 Builds:
-  - versionName: '3.0.2+1'
-    versionCode: 3000201
-    commit: v3.0.2+1
-    subdir: android/app
-    gradle:
-      - native
-    srclibs:
-      - rustup@1.29.3
-    build:
-      - bash $$rustup$$/rustup-init.sh -y --profile minimal --default-toolchain 1.100.0
-      - source $HOME/.cargo/env
-      - rustup target add aarch64-linux-android x86_64-linux-android
-      - cargo install cargo-ndk --version 4.1.2 --locked
-      - cd ../../android-egui
-      - ANDROID_NDK_HOME=$$NDK$$ cargo ndk -t arm64-v8a -t x86_64 -P 26 -o ../android/app/src/native/jniLibs
-        build --release --lib --locked
-    ndk: 30.0.16248370
-
   - versionName: '3.2'
     versionCode: 3020000
-    commit: v3.2.0
+    commit: af4605a0e99dcdaeeb507089ad26a3a4b8cb0bb3
     subdir: android/app
     gradle:
       - native

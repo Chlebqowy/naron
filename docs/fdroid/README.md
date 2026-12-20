@@ -1,31 +1,50 @@
-# F-Droid
+# Stable Android distribution
 
-`io.github.chlebqowy.naron.yml` is the fdroiddata build recipe for Naron (the native flavor).
-It is in canonical form: `fdroid lint` passes and `fdroid rewritemeta` changes nothing
-(checked with fdroidserver 2.4.2 against fdroiddata's `config/` and `srclibs/`).
+[The Naron site](https://chlebqowy.github.io/naron/) offers Obtainium, the developer’s
+[F-Droid repository](https://chlebqowy.github.io/naron/fdroid/repo/) and a direct download.
+All use the same release-signed `naron-release.apk`. Obtainium filters GitHub assets by
+name and checks the signing certificate. F-Droid checks its own signed index.
+The official F-Droid catalog is separate. This setup uses static GitHub Pages hosting.
 
-- **Build**: F-Droid installs Rust (rustup srclib) and cargo-ndk, builds `android-egui` into
-  `android/app/src/native/jniLibs` for arm64-v8a and x86_64, then runs Gradle's `native` flavor
-  (`assembleNativeRelease`). F-Droid signs the APK itself.
-- **Anti-features**: `NonFreeNet` (the agents use Anthropic, OpenAI and Google services) and
-  `NonFreeAdd` (Naron offers to install those vendors' proprietary CLIs into Termux).
-- **Store listing**: `fastlane/metadata/android/en-US/` in this repo (F-Droid reads it from the
-  tagged commit). Add `changelogs/<versionCode>.txt` for every release.
-- **Updates**: `UpdateCheckMode: Tags` picks up new version tags (`v3.0.2+1`, `v3.1.1+3`; see
-  "Version numbers" in the root README); bump `versionCode` and
-  `versionName` in `android/app/build.gradle.kts` (native flavor) and `android-egui/Cargo.toml`.
+The public release is 3.2 at `v3.2.0`. Current 3.3-pre work stays off both channels.
+The initial debug builds of 3.2 use a different key. Back up data before uninstalling them.
+Subsequent release builds can update each other across these channels.
 
-## Submitting
+## Signing and publishing a stable release
 
-1. Tag the release: `git tag v3.0.2+1 && git push origin v3.0.2+1` (the tag must contain this recipe's
-   versionCode).
-2. Fork https://gitlab.com/fdroid/fdroiddata, add this file as `metadata/io.github.chlebqowy.naron.yml`,
-   push to a branch and open a merge request. Its CI runs `fdroid lint` and a full `fdroid build`.
-3. Answer the reviewers on the merge request.
+Keep the APK and repository PKCS12 keys and password files outside Git. Back up
+`~/.local/share/naron-signing/` securely, including both .p12 and .pass pairs.
+The aliases and filenames are naron and fdroid. Never regenerate keys for an update.
+The APK certificate SHA-256 is `d30d60df91c980c056ead90c82be0f0848be79e95204126fff726e493f669928`.
+The F-Droid repository fingerprint is `0CABC5EDE9F33F3A178FBB8AF36AA9FD9CC2F36DF0FD2BA576A23FA5CD474E12`.
 
-The other route is a Request For Packaging issue at https://gitlab.com/fdroid/rfp/-/issues (the
-"submission queue"): it asks the F-Droid volunteers to write the recipe themselves, which usually
-takes longer. The Quick Start Guide recommends the merge request when the developer already has a
-recipe. Either way the source must stay in a public repository (no login needed) with a FOSS licence
-file and a tag for every release; F-Droid has no list of allowed hosts (GitHub, GitLab, Codeberg and
-self-hosted Git all work).
+1. Prepare and tag the stable release per README. Keep Fastlane metadata and the
+   changelog for the native versionCode in that tag. In the publishing checkout,
+   update the recipe here to the latest stable version and full tagged commit hash.
+   Preview tags are excluded from update checks.
+2. Build from a clean checkout of the stable tag with JDK 17, Gradle 8.11.1, the
+   Android SDK and NDK r30, Rust Android targets and cargo-ndk. Set ANDROID_HOME
+   and ANDROID_NDK_HOME, put SDK build-tools on PATH and run from the tag root.
+
+   ```sh
+   (cd android-egui && cargo ndk -t arm64-v8a -t x86_64 -P 26 -o ../android/app/src/native/jniLibs build --release --lib --locked)
+   (cd android && gradle :app:assembleNativeRelease)
+   ```
+
+3. In the publishing checkout run `tools/sign-release.sh /path/to/stable-checkout`
+   with fdroidserver 2.4.6, qrcode, Pillow and zip installed. The script signs
+   locally and prints the two asset paths. Inspect the results and test the APK.
+4. Attach both `naron-release.apk` and `fdroid.zip` to the draft stable GitHub
+   release before publishing. The ZIP contains only the public repository data
+   without the APK. The Pages workflow assembles both, verifies the APK hash and
+   publishes the site. To retry, run `gh workflow run pages.yml` on main.
+5. Check the live APK hash against the signed index, scan the QR code, and
+   confirm that Obtainium selects the stable APK. No signing secrets go to CI.
+
+## Official F-Droid submission
+
+The YAML recipe builds the native flavor from source on both ABIs. It records
+the agents’ network dependencies and optional proprietary CLI installers as
+NonFreeNet and NonFreeAdd. Before submitting to [fdroiddata](https://gitlab.com/fdroid/fdroiddata),
+review the [inclusion policy](https://f-droid.org/en/docs/Inclusion_Policy/),
+test the build and investigate reproducible builds to keep the signing identity.

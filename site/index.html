@@ -79,6 +79,10 @@
     .btn:active { transform: scale(0.97); }
     .btn:focus-visible { outline: 2px solid var(--agent-1); outline-offset: 3px; }
     .btn svg { width: 20px; height: 20px; }
+    @media (max-width: 580px) {
+      .actions { flex-direction: column; align-items: center; }
+      .actions .btn { width: min(100%, 300px); justify-content: center; }
+    }
     .meta { text-align: center; color: var(--text-muted); font-size: 14px; margin: 0; }
     h2 { font: 700 22px/1.2 var(--font-display); margin: var(--space-7) 0 var(--space-4); }
     .card {
@@ -142,17 +146,21 @@
       <h1><span>Naron</span></h1>
       <p class="lede">Run Claude Code, Codex, Antigravity and Kimi from your Android phone, on the phone itself or on your PC.</p>
       <div class="actions">
-        <!-- APK_URL: the release asset this page links to -->
-        <a class="btn btn-primary" href="https://github.com/Chlebqowy/naron/releases/latest/download/naron.apk">
+        <a class="btn btn-primary" href="obtainium://app/%7B%22id%22%3A%22io.github.chlebqowy.naron%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2FChlebqowy%2Fnaron%22%2C%22author%22%3A%22Chlebqowy%22%2C%22name%22%3A%22Naron%22%2C%22additionalSettings%22%3A%22%7B%5C%22includePrereleases%5C%22%3Afalse%2C%5C%22apkFilterRegEx%5C%22%3A%5C%22%5Enaron-release%5B.%5Dapk%24%5C%22%2C%5C%22allowedSigningCertHashes%5C%22%3A%5C%22d30d60df91c980c056ead90c82be0f0848be79e95204126fff726e493f669928%5C%22%7D%22%7D">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11a9 9 0 0 1 15-6l3 3m0-5v5h-5M21 13a9 9 0 0 1-15 6l-3-3m0 5v-5h5"/></svg>
+          Add to Obtainium
+        </a>
+        <a class="btn" href="fdroidrepos://chlebqowy.github.io/naron/fdroid/repo?fingerprint=0CABC5EDE9F33F3A178FBB8AF36AA9FD9CC2F36DF0FD2BA576A23FA5CD474E12">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M12 8v8M8 12h8"/></svg>
+          Add to F-Droid
+        </a>
+        <a class="btn" href="https://github.com/Chlebqowy/naron/releases/latest/download/naron-release.apk">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/></svg>
           Download APK
         </a>
-        <a class="btn" href="https://github.com/Chlebqowy/naron">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m8 7-5 5 5 5"/><path d="m16 7 5 5-5 5"/></svg>
-          Source code
-        </a>
       </div>
-      <p class="meta">Android 8 or newer · arm64 and x86_64 · free and open source (MIT)</p>
+      <p class="meta">Android 8 or newer · arm64 and x86_64 · <a href="https://github.com/Chlebqowy/naron">Source code</a></p>
+      <p class="meta"><a href="#install">Install help and updates</a> · <a href="#signing">Already using 3.2?</a></p>
       <p class="meta">Naron was called <b>Orbit</b> until version 3.2. <a href="#from-orbit">Moving from Orbit</a></p>
     </header>
 
@@ -210,6 +218,17 @@
     <p class="note">A phone can host a bridge for another phone too (Settings › Bridges › Enable LAN hosting, with QR pairing), and you can save several PCs and switch between them.</p>
     <p class="note">On a desktop? Try <a href="https://chlebqowy.github.io/acrux/"><b>Acrux AI</b></a>, the desktop sibling app for Linux, macOS and Windows — it can also share sessions directly to Naron on your phone.</p>
 
+    <h2 id="install">Install Naron</h2>
+    <div class="card">
+      <ul class="features">
+        <li><b>Obtainium.</b> Install <a href="https://obtainium.imranr.dev/">Obtainium</a>, then tap Add to Obtainium above. Review the import and choose Install in Naron’s entry. Obtainium checks GitHub for stable releases.</li>
+        <li><b>F-Droid.</b> Install <a href="https://f-droid.org/">F-Droid</a>, then tap Add to F-Droid above or scan the <a href="fdroid/repo/">repository QR code</a>. Confirm the Naron developer repository, refresh, then search for Naron. This repository is maintained by Naron’s developer independently of the official F-Droid catalog.</li>
+        <li><b>Direct download.</b> Open <code>naron-release.apk</code> and follow Android’s install prompts. Return here for updates. All three options use the same signed APK.</li>
+      </ul>
+    </div>
+    <div class="card" id="signing">
+      <b>Already installed the original 3.2 APK?</b> The earlier debug build uses a different signing key. Back up your data before uninstalling it, then install the release build. Uninstalling clears local app data.
+    </div>
     <h2>Getting started</h2>
     <div class="card">
       <ol class="steps">
