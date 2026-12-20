@@ -732,7 +732,7 @@ function refreshClaudeModels(force = false) {
 }
 
 const AGY_DEFAULT_MODEL = 'gemini-4-neon';
-const CODEX_DEFAULT_MODEL = 'gpt-6.2-sol';
+const CODEX_DEFAULT_MODEL = 'gpt-6.3-astra';
 const UNSUPPORTED_CODEX_MODELS = new Set(['o4-mini', 'o3', 'gpt-5-codex']);
 function normalizeCodexModel(model) {
   const m = typeof model === 'string' ? model.trim() : '';
@@ -740,6 +740,7 @@ function normalizeCodexModel(model) {
   return m;
 }
 const CODEX_DEFAULT_MODELS = [
+  { id: CODEX_DEFAULT_MODEL, name: 'GPT-6.3 Astra' },
   { id: 'gpt-6.2-sol', name: 'GPT-6.2 Sol' },
   { id: 'gpt-6.2-astra', name: 'GPT-6.2 Astra' },
   { id: 'gpt-6.1-terra', name: 'GPT-6.1 Terra' },

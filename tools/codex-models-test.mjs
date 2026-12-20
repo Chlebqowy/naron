@@ -11,12 +11,19 @@ const cut = (name) => {
   assert.ok(start >= 0, name);
   return source.slice(start, source.indexOf('\n}\n', start) + 3);
 };
-const { parseCodexCatalog, codexEffortArgs } = new Function(`
+const { parseCodexCatalog, codexEffortArgs, normalizeCodexModel, CODEX_DEFAULT_MODELS } = new Function(`
+  ${source.slice(source.indexOf('const CODEX_DEFAULT_MODEL ='), source.indexOf('let codexCatalog ='))}
   ${cut('parseCodexCatalog')}
   ${cut('codexEffortArgs')}
   const codexModelList = () => [{ id: 'listed', efforts: ['low', 'high'] }];
-  return { parseCodexCatalog, codexEffortArgs };
+  return { parseCodexCatalog, codexEffortArgs, normalizeCodexModel, CODEX_DEFAULT_MODELS };
 `)();
+
+assert.equal(normalizeCodexModel(''), 'gpt-6.3-astra');
+assert.equal(CODEX_DEFAULT_MODELS[0].id, normalizeCodexModel());
+assert.equal(normalizeCodexModel('gpt-6.2-sol'), 'gpt-6.2-sol');
+assert.equal(normalizeCodexModel('default'), 'default');
+console.log('ok   Astra 6.3 by default, preserving explicit selections');
 
 const models = parseCodexCatalog(JSON.stringify({ models: [
   { slug: 'a', display_name: 'A', description: 'd', visibility: 'list', supported_reasoning_levels: [{ effort: 'low' }, { effort: 'max' }] },

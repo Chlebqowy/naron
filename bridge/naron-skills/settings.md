@@ -29,7 +29,7 @@ Each row has two buttons, which need a bridge connection:
 - **"Install" / "Update"**. It first shows a Terms of Service and AI notice. The user ticks "I agree…" and taps "Agree & continue". Install progress appears in a log box.
 - **"Sign in" / "Re-auth"**. For Kimi, this switches to Kimi and opens the Shell tab with Kimi's own TUI so the user can sign in there.
 
-On Termux, Naron runs restricted Codex chat turns through its local sandbox helper when the native CLI reports that `codex sandbox` is unsupported. If workspace-write or read-only fails to start, use `/update-bridge`, then **Update** for Codex to rebuild the helper. Older kernels without seccomp notification file-descriptor support require a Linux bridge for those modes.
+On Termux, Naron runs restricted Codex chat turns through its local sandbox helper when the native CLI reports that `codex sandbox` is unsupported. If workspace-write or read-only fails to start, use `/update-bridge`, then **Update** for Codex to rebuild the helper. For a persistent “Permission denied (os error 13)” during startup, reinstall the Codex CLI in Termux and retry in the same mode. Older kernels without seccomp notification file-descriptor support require a Linux bridge for those modes.
 
 While a sign-in runs, a sign-in box appears with:
 - "Copy code" (a device code)

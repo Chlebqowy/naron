@@ -279,7 +279,7 @@ impl NaronApp {
         let default = match agent {
             Backend::Agy => "Gemini 4 Neon",
             Backend::Claude => "Sonnet",
-            Backend::Codex => "GPT-6.2 Sol",
+            Backend::Codex => crate::composer::fallback_models_for(agent)[0].label,
             Backend::Kimi => "Kimi K2.5",
             Backend::Local => "Local model",
         };

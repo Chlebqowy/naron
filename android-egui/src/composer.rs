@@ -277,6 +277,12 @@ pub fn fallback_models_for(backend: Backend) -> &'static [FallbackModel] {
         ],
         Backend::Codex => &[
             FallbackModel {
+                id: "gpt-6.3-astra",
+                label: "GPT-6.3 Astra",
+                mode: None,
+                via: None,
+            },
+            FallbackModel {
                 id: "gpt-6.2-sol",
                 label: "GPT-6.2 Sol",
                 mode: None,
@@ -1910,7 +1916,7 @@ mod tests {
     #[test]
     fn default_models_are_up_to_date() {
         assert_eq!(default_model_for(Backend::Agy, None), "gemini-4-neon");
-        assert_eq!(default_model_for(Backend::Codex, None), "gpt-6.2-sol");
+        assert_eq!(default_model_for(Backend::Codex, None), "gpt-6.3-astra");
         assert_eq!(default_model_for(Backend::Claude, None), "claude-sonnet-5-5");
         let claude = fallback_models_for(Backend::Claude);
         for expected in [

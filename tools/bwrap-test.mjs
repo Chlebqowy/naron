@@ -234,8 +234,10 @@ assert os.waitpid(pid, 0)[1] == 0
       assert.equal(fs.existsSync(path.join(cwd, file)), mode === 'workspace-write');
     }
   }
-  await assert.rejects(runCodexSandboxProbe(fake, 'read-only', cwd,
-    { ...env, PROBE_ERROR: 'broken sandbox' }, opts), /broken sandbox/);
+  for (const reason of ['broken sandbox', 'Permission denied (os error 13)']) {
+    await assert.rejects(runCodexSandboxProbe(fake, 'workspace-write', cwd,
+      { ...env, PROBE_ERROR: reason }, opts), (error) => error.message.includes(reason));
+  }
   await assert.rejects(runCodexSandboxProbe(fake, 'read-only', cwd, env,
     { ...opts, trueBin: '/usr/bin/false' }), /could not start the read-only sandbox/);
 });
