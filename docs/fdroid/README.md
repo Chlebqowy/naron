@@ -3,7 +3,8 @@
 [The Naron site](https://chlebqowy.github.io/naron/) offers Obtainium, the developer’s
 [F-Droid repository](https://chlebqowy.github.io/naron/fdroid/repo/) and a direct download.
 All use the same release-signed `naron-release.apk`. Obtainium filters GitHub assets by
-name and checks the signing certificate. F-Droid checks its own signed index.
+name, verifies the signing certificate, and normalizes tag names (such as `v3.2.0` to `3.2`)
+to match Android’s `versionName`. F-Droid checks its own signed index.
 The official F-Droid catalog is separate. This setup uses static GitHub Pages hosting.
 
 The public release is 3.2 at `v3.2.0`. Current 3.3-pre work stays off both channels.
