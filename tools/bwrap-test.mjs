@@ -196,6 +196,8 @@ await runTest('native Termux Codex keeps session access but confines commands an
   const fake = path.join(WORK, 'native-codex');
   fs.writeFileSync(fake, `#!/usr/bin/env python3
 import errno, os, socket, sys
+if sys.argv[1] == "--version":
+    sys.exit(os.environ.get("VERSION_ERROR"))
 if sys.argv[1] == "sandbox":
     if sys.argv[2] == "--help": sys.exit(0)
     sys.exit(os.environ.get("PROBE_ERROR", "Error: \`codex sandbox\` is not supported on this operating system"))
@@ -234,10 +236,16 @@ assert os.waitpid(pid, 0)[1] == 0
       assert.equal(fs.existsSync(path.join(cwd, file)), mode === 'workspace-write');
     }
   }
-  for (const reason of ['broken sandbox', 'Permission denied (os error 13)']) {
-    await assert.rejects(runCodexSandboxProbe(fake, 'workspace-write', cwd,
-      { ...env, PROBE_ERROR: reason }, opts), (error) => error.message.includes(reason));
+  const denied = { ...env, PROBE_ERROR: 'Error: Permission denied (os error 13)' };
+  for (const mode of ['read-only', 'workspace-write']) {
+    const wrapper = await runCodexSandboxProbe(fake, mode, cwd, denied, opts);
+    assert.equal(wrapper.bin, compiledBin);
+    execFileSync(wrapper.bin, [...wrapper.args, 'exec', mode], { cwd, env: denied });
   }
+  await assert.rejects(runCodexSandboxProbe(fake, 'read-only', cwd,
+    { ...denied, VERSION_ERROR: 'CLI unavailable' }, opts), /os error 13.*Naron helper: CLI unavailable/s);
+  await assert.rejects(runCodexSandboxProbe(fake, 'read-only', cwd,
+    { ...env, PROBE_ERROR: 'broken sandbox' }, opts), /broken sandbox/);
   await assert.rejects(runCodexSandboxProbe(fake, 'read-only', cwd, env,
     { ...opts, trueBin: '/usr/bin/false' }), /could not start the read-only sandbox/);
 });

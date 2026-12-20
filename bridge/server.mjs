@@ -1417,6 +1417,14 @@ function normalizeNaronMode(mode) {
   return 'auto';
 }
 
+// Keep the app's mode IDs in sessions. Older saves and clients use the CLI names.
+const CODEX_MODES = [
+  { id: 'suggest', name: 'Suggest', sandbox: 'read-only' },
+  { id: 'auto-edit', name: 'Auto-edit', sandbox: 'workspace-write' },
+  { id: 'full-auto', name: 'Full auto', sandbox: 'danger-full-access' },
+];
+const codexMode = (mode) => CODEX_MODES.find((m) => m.id === mode || m.sandbox === mode) || CODEX_MODES[0];
+
 // Kimi's own modes (Acrux's `orbit/modes.rs`): only `auto` is approved by the bridge; `yolo`
 // approves routine operations itself and still asks about sensitive ones.
 const KIMI_MODES = [
@@ -3229,9 +3237,10 @@ class AcpManager {
           customTitle: Boolean(s.customTitle),
           cwd: s.cwd || config.workspaceRoot,
           // Older saves stored agent-native mode names (`default`, `acceptEdits`); map onto Naron's modes
-          mode: usesStandardModes ? normalizeModeFor(backend, s.mode) : s.mode || 'auto',
+          mode: backend === 'codex' ? codexMode(s.mode).id
+            : usesStandardModes ? normalizeModeFor(backend, s.mode) : s.mode || 'auto',
           effort: s.effort || 'medium',
-          availableModes: usesStandardModes
+          availableModes: backend === 'codex' ? CODEX_MODES : usesStandardModes
             ? backend === 'kimi' ? KIMI_MODES : STANDARD_NARON_MODES
             : Array.isArray(s.availableModes) ? s.availableModes : [],
           model: backend === 'codex'
@@ -3765,13 +3774,9 @@ class AcpManager {
         title: title || path.basename(resolvedCwd) || 'Codex session',
         customTitle: Boolean(title),
         cwd: resolvedCwd,
-        mode: mode && ['workspace-write', 'read-only', 'danger-full-access'].includes(mode) ? mode : 'workspace-write',
+        mode: codexMode(mode).id,
         effort: effort || 'medium',
-        availableModes: [
-          { id: 'workspace-write', name: 'Workspace Write' },
-          { id: 'read-only', name: 'Read Only' },
-          { id: 'danger-full-access', name: 'Full Access' },
-        ],
+        availableModes: CODEX_MODES,
         model: normalizeCodexModel(model),
         availableModels: codexModelList(),
         usage: null,
@@ -4585,15 +4590,7 @@ ${msg}`);
       this.auxProcs.delete(session.id);
     }
 
-    const modeMap = {
-      suggest: 'read-only',
-      'read-only': 'read-only',
-      'auto-edit': 'workspace-write',
-      'workspace-write': 'workspace-write',
-      'full-auto': 'danger-full-access',
-      'danger-full-access': 'danger-full-access',
-    };
-    const sandboxMode = modeMap[session.mode] || 'workspace-write';
+    const sandboxMode = codexMode(session.mode).sandbox;
     // Signed out, `codex exec` retries for a long time without saying why: fail at once instead.
     if (!checkAuthStatus().codex && !(await refreshAuthStatus()).codex) throw new Error(CODEX_SIGNED_OUT);
     const env = codexEnv();
@@ -5088,7 +5085,8 @@ ${msg}`);
     const s = this.sessions.get(sessionId);
     const effectiveBackend = s?.backend || backend;
     if (effectiveBackend === 'claude' || effectiveBackend === 'codex' || effectiveBackend === 'local') {
-      const nextMode = effectiveBackend === 'claude' ? normalizeNaronMode(modeId) : modeId;
+      const nextMode = effectiveBackend === 'codex' ? codexMode(modeId).id
+        : effectiveBackend === 'claude' ? normalizeNaronMode(modeId) : modeId;
       if (s) s.mode = nextMode;
       if (effectiveBackend === 'claude') {
         const client = this.claudeClients.get(sessionId);

@@ -197,12 +197,19 @@ export function runCodexSandboxProbe(bin, mode, cwd, env, { trueBin, bwrapOpts }
   const probeArgs = buildCodexSandboxProbeArgs(bin, mode, probeTrue, env);
   return sandboxProbeError(bin, probeArgs, cwd, env).then(async (reason) => {
     if (!reason) return null;
-    if (built && /codex sandbox.*not supported on this operating system/i.test(reason)) {
+    // A native CLI can fail while initializing its sandbox on Android. Only
+    // retry CLI diagnostics, never spawn errors (e.g. a non-executable CLI).
+    const denied = /Permission denied \(os error 13\)/i.test(reason);
+    if (built && (denied || /codex sandbox.*not supported on this operating system/i.test(reason))) {
       if (built.native) built = build(true);
       if (built.binPath) {
         const args = nativeCodexArgs(mode, cwd, env);
-        reason = await sandboxProbeError(built.binPath, [...args, probeTrue], cwd, env);
-        if (!reason) return { bin: built.binPath, args: [...args, bin] };
+        // For a permission failure verify Codex itself can run inside the
+        // selected policy before handing it any user input.
+        const check = denied ? [bin, '--version'] : [probeTrue];
+        const helperError = await sandboxProbeError(built.binPath, [...args, ...check], cwd, env);
+        if (!helperError) return { bin: built.binPath, args: [...args, bin] };
+        reason = `Codex probe: ${reason}\nNaron helper: ${helperError}`;
       }
     }
     const hint = built?.missingCompiler

@@ -182,8 +182,9 @@ try {
     return waitFor((e) => e.reqId === reqId, type);
   };
   const reply = (id) => events.filter((e) => e.type === 'acp:update' && e.sessionId === id && e.update.sessionUpdate === 'agent_message_chunk').map((e) => e.update.content.text).join('');
-  const ask = async (backend, text, model) => {
-    const { session } = await request('session:new', { backend, cwd: home, model });
+  const ask = async (backend, text, model, mode) => {
+    const { session } = await request('session:new', { backend, cwd: home, model, mode });
+    if (mode) assert.equal(session.mode, mode);
     const done = await request('session:prompt', { sessionId: session.id, text, backend, autoTitle: false });
     assert.equal(done.type, 'session:prompt_result', JSON.stringify(done));
     return session.id;
@@ -205,20 +206,30 @@ try {
   const data = PNG.toString('base64');
 
   await waitFor((e) => e.type === 'models:list' && e.backend === 'codex', 'Codex catalog');
-  let id = await ask('codex', text, 'sees');
+  let id = await ask('codex', text, 'sees', 'suggest');
   let args = calls().at(-1).args;
+  assert.deepEqual(args.slice(0, 3), ['exec', '--sandbox', 'read-only']);
   assert.deepEqual(args.slice(-3, -1), [`--image=${up.path}`, '--']);
   assert.ok(args.at(-1).endsWith(seen));
   const dir = path.join(home, '.codex', 'generated_images', 'thread-1');
   assert.equal(reply(id).split('exec-0a.png').length, 2, 'the generated image is shown');
   assert.equal(reply(id).split('exec-0b.png').length, 2, 'one the reply shows itself is not repeated');
+  await request('session:set_mode', { sessionId: id, modeId: 'auto-edit', backend: 'codex' });
   await request('session:prompt', { sessionId: id, text: 'again', backend: 'codex' });
+  assert.deepEqual(calls().at(-1).args.slice(0, 5), ['exec', '--sandbox', 'workspace-write', 'resume', 'thread-1']);
   assert.equal(reply(id).split('exec-0a.png').length, 2, 'earlier images are not repeated');
   assert.ok(reply(id).includes(imageMarkdown('Generated image', path.join(dir, 'exec-2a.png'))));
   await ask('codex', text, 'blind');
   args = calls().at(-1).args;
   assert.ok(!args.some((a) => a.startsWith('--image')) && args.at(-1).endsWith(seen));
   console.log('ok   Codex image input and generated images');
+  for (const [mode, expected] of [['read-only', 'suggest'], ['workspace-write', 'auto-edit'],
+      ['danger-full-access', 'full-auto'], ['full-auto', 'full-auto'], ['unknown', 'suggest']]) {
+    const { session } = await request('session:new', { backend: 'codex', cwd: home, mode });
+    assert.equal(session.mode, expected);
+    assert.equal(session.model, 'gpt-6.3-astra');
+  }
+  console.log('ok   Codex first turn, mode change on resume and legacy mode names');
 
   id = await ask('claude', text);
   const { content } = calls().at(-1);
