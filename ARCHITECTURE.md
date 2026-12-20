@@ -194,3 +194,8 @@ before the normal native screens. It verifies offline Ed25519 gifts with a
 build-time public key and persists the signed grant separately from settings.
 Stripe test links open externally and do not change access. No features are gated.
 See [issuer and sandbox setup](tools/premium/README.md).
+
+The preview has its own fixed palette and procedural sky. For explicit chat
+redemption, `premium/agent.rs` holds the verified gift in memory and sends
+a random challenge through the existing composer. A matching final reply
+in the requesting session triggers the same local redemption as the form.

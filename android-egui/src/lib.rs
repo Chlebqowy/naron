@@ -526,6 +526,16 @@ impl eframe::App for NaronApp {
         let screen = ctx.content_rect();
         let mut pal = Palette::resolve(self.settings.theme, &self.settings.custom_palette, |i| self.backdrop.token(i));
         pal.apply_look(&self.settings.look);
+        #[cfg(feature = "premium-preview")]
+        if !self.chat.is_streaming() {
+            self.premium.poll(self.active_session.as_deref(), self.chat.last_reply(), &ctx);
+        }
+        #[cfg(feature = "premium-preview")]
+        if !self.premium.closed {
+            self.premium.show(ui, safe_area(&ctx, screen));
+            text_field::end_frame(&ctx);
+            return;
+        }
         self.backdrop.paint_with_style(
             &ctx,
             &ctx.layer_painter(egui::LayerId::background()),
@@ -608,12 +618,6 @@ impl eframe::App for NaronApp {
             self.usage_auto_refresh.reset();
         }
         let safe = safe_area(&ctx, screen);
-        #[cfg(feature = "premium-preview")]
-        if !self.premium.closed {
-            self.premium.show(ui, safe, &pal);
-            text_field::end_frame(&ctx);
-            return;
-        }
         // `@media (min-width: 900px)` in web styles.css: permanent side-by-side drawer.
         let docked = screen.width() >= 900.0;
         if docked && self.drawer_open {
@@ -1520,10 +1524,23 @@ impl NaronApp {
 
     fn handle_composer_action(&mut self, action: ComposerAction, ctx: &egui::Context) {
         match action {
-            ComposerAction::Send(text) => self.send_prompt(text, None, ctx),
+            ComposerAction::Send(text) => {
+                #[cfg(feature = "premium-preview")]
+                let text = match self.premium.prepare(text, self.active_session.as_deref(), self.chat.is_streaming()) {
+                    Ok(prompt) => prompt,
+                    Err(message) => { self.toast(message); return; }
+                };
+                self.send_prompt(text, None, ctx);
+            }
+            #[cfg(feature = "premium-preview")]
+            ComposerAction::RunCommand(cmd) if cmd.contains("naron1.") => self.toast("Use Redeem my gift key followed by the key"),
             ComposerAction::RunCommand(cmd) => self.execute_command(&cmd, ctx),
             ComposerAction::AttachImage => self.attach_image(""),
-            ComposerAction::Stop => self.stop_turn(),
+            ComposerAction::Stop => {
+                #[cfg(feature = "premium-preview")]
+                self.premium.cancel();
+                self.stop_turn();
+            }
             ComposerAction::ChangeMode(mode) => self.change_mode(&mode),
             ComposerAction::ChangeEffort(effort) => self.change_effort(&effort),
             ComposerAction::ChangeModel(model) => self.change_model(&model),

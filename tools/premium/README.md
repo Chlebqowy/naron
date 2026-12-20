@@ -45,3 +45,13 @@ Checkout does not grant access. Before launch, implement trusted server-side
 payment verification, purchaser identity, entitlement delivery, subscription
 renewal and cancellation, refunds and restore. Keep signing and Stripe
 secrets out of the app. No live payments are supported in this preview.
+
+## Agent-assisted redemption
+
+In the preview build only, close the preview and send
+`Redeem my gift key <key>` in an existing idle chat, replacing the placeholder
+with the signed gift. The app checks it locally and asks the selected agent
+to echo a random one-use code. A matching final reply in the same session
+within two minutes activates the gift immediately. Stop or send another
+message to cancel. Use manual redemption if the agent replies with extra
+text. Never paste gifts into ordinary builds or other clients.

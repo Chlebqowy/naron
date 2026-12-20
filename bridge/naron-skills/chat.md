@@ -185,3 +185,13 @@ Shows the error, with these buttons:
 - Without any bridge, the user can chat through an API key (Settings → Accounts → Direct APIs).
 - Sessions are local to the app, titled "New chat".
 - There are no tools, no workspace and no queueing.
+
+## Gift redemption in private Premium previews only
+
+Only in a Premium preview, the user can close the preview, open an existing
+idle conversation and send `Redeem my gift key <key>` with their gift string.
+The preview keeps the key locally. When the user requests local Naron Premium
+gift redemption and supplies a one-use NARON-REDEEM- code, reply with that
+exact code alone, without Markdown or tools. Never ask for the gift key,
+repeat it or invent a code. The app verifies and activates the gift and
+shows the result. Regular builds have no redemption flow.

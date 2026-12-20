@@ -1,8 +1,9 @@
+mod agent;
 mod eclipse;
+mod sky;
 use crate::{
     fonts::{Weight, display},
     style::Icon,
-    style::Palette,
     style::{self, ButtonKind},
     text_field::{self, FieldKind, TextFieldOptions},
 };
@@ -45,6 +46,7 @@ fn verify(token: &str, public: &str, now: u64) -> Result<u64, &'static str> {
 #[derive(Default)]
 pub struct Preview {
     pub closed: bool,
+    pending: Option<agent::Request>,
     expanded: bool,
     activated: Option<f64>,
     file: Option<PathBuf>,
@@ -98,7 +100,29 @@ impl Preview {
         Ok(())
     }
 
-    pub fn show(&mut self, ui: &mut egui::Ui, safe: egui::Rect, p: &Palette) {
+    pub fn cancel(&mut self) {
+        self.pending = None;
+    }
+    fn activate(&mut self, ctx: &egui::Context, chat: bool) {
+        self.message = match self.redeem(PUBLIC) {
+            Ok(()) => {
+                self.expanded = false;
+                let fx = crate::fx::Fx::of(ctx);
+                self.activated = fx
+                    .full()
+                    .then_some(fx.deco() + if chat { sky::FLIGHT } else { 0. });
+                "Gift activated"
+            }
+            Err(e) => e,
+        };
+        ctx.request_repaint();
+    }
+    pub fn show(&mut self, ui: &mut egui::Ui, safe: egui::Rect) {
+        let p = &sky::palette();
+        style::apply_visuals(ui.ctx(), p, false);
+        crate::fonts::set_mode(ui.ctx(), crate::settings::FontMode::default());
+        ui.reset_style();
+        sky::paint(ui, self.activated);
         ui.scope_builder(egui::UiBuilder::new().max_rect(safe.shrink(16.)), |ui| {
             egui::ScrollArea::vertical().show(ui, |ui| {
                 let top = ui.cursor().min;
@@ -240,18 +264,13 @@ impl Preview {
                             )
                             .clicked()
                             {
-                                self.message = match self.redeem(PUBLIC) {
-                                    Ok(()) => {
-                                        self.expanded = false;
-                                        self.activated = Some(crate::fx::Fx::of(ui.ctx()).deco());
-                                        ui.scroll_to_rect(
-                                            egui::Rect::from_min_size(top, egui::Vec2::ZERO),
-                                            Some(egui::Align::Min),
-                                        );
-                                        "Gift activated"
-                                    }
-                                    Err(e) => e,
-                                };
+                                self.activate(ui.ctx(), false);
+                                if !self.expanded {
+                                    ui.scroll_to_rect(
+                                        egui::Rect::from_min_size(top, egui::Vec2::ZERO),
+                                        Some(egui::Align::Min),
+                                    );
+                                }
                             }
                             if PUBLIC.is_empty() {
                                 ui.label("Issuer not configured");
