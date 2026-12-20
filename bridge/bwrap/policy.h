@@ -47,6 +47,7 @@ struct bwrap_config {
     bool show_help;
     bool show_version;
     bool unshare_net;
+    const char *codex_home;
     bool die_with_parent;
     bool new_session;
     bool cap_drop_all;

@@ -340,6 +340,10 @@ int policy_parse_args(struct bwrap_config *cfg, int argc, char **argv) {
         } else if (strcmp(arg, "--share-net") == 0) {
             share_net = true;
             i++;
+        } else if (strcmp(arg, "--naron-codex-home") == 0) {
+            if (i + 1 >= argc || argv[i + 1][0] != '/') return -1;
+            cfg->codex_home = argv[i + 1];
+            i += 2;
         } else if (strcmp(arg, "--unshare-net") == 0) {
             cfg->unshare_net = true;
             i++;
@@ -503,6 +507,12 @@ int policy_parse_args(struct bwrap_config *cfg, int argc, char **argv) {
         if (add_rule(cfg, RULE_RO_BIND, "/", "/", false) < 0) return -1;
     }
 
+    /* Keep this rule last. Only Codex itself can write its session state. */
+    if (cfg->codex_home) {
+        if (cfg->unshare_net ||
+            add_rule(cfg, RULE_RO_BIND, cfg->codex_home, cfg->codex_home, false) < 0 ||
+            !strcmp(cfg->rules[cfg->rule_count - 1].dst, "/")) return -1;
+    }
     cfg->cmd_argc = argc - i;
     cfg->cmd_argv = &argv[i];
     return 0;

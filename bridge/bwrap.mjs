@@ -1,5 +1,6 @@
 // Termux seccomp-unotify Bubblewrap helper: source sync, on-device build, and Codex sandbox probe.
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { execFile, spawnSync } from 'node:child_process';
@@ -88,7 +89,7 @@ export function nativeBwrapWorks(env, excludeBinDir, trueBin) {
   return !res.error && res.status === 0;
 }
 
-export function ensureTermuxBwrap({ sources, srcDir, binDir, env, trueBin }) {
+export function ensureTermuxBwrap({ sources, srcDir, binDir, env, trueBin, requireHelper = false }) {
   const srcHash = syncBwrapSources(sources, srcDir);
   if (!srcHash) return { ok: false, reason: 'No Termux bubblewrap sources available.' };
 
@@ -102,7 +103,7 @@ export function ensureTermuxBwrap({ sources, srcDir, binDir, env, trueBin }) {
     }
   } catch {}
 
-  if (nativeBwrapWorks(env, binDir, trueBin)) {
+  if (!requireHelper && nativeBwrapWorks(env, binDir, trueBin)) {
     return { ok: true, native: true };
   }
 
@@ -162,32 +163,51 @@ export function buildCodexSandboxProbeArgs(bin, mode, trueBin, env) {
   return ['sandbox', '-c', `sandbox_mode=${mode}`, '--', trueBin];
 }
 
-export function runCodexSandboxProbe(bin, mode, cwd, env, { trueBin, bwrapOpts } = {}) {
-  const probeTrue = trueBin || path.join(process.env.PREFIX || '/data/data/com.termux/files/usr', 'bin', 'true');
-  let bwrapHint = '';
-  if (bwrapOpts) {
-    const built = ensureTermuxBwrap({ ...bwrapOpts, env, trueBin: probeTrue });
-    if (built.ok && built.binDir) {
-      prependPathDir(env, built.binDir);
-    } else if (built.missingCompiler) {
-      bwrapHint = ' Install clang in Termux (`pkg install -y clang`) or reinstall Codex in Settings → Accounts so Naron can build its Termux Bubblewrap helper.';
-    } else if (built.reason) {
-      bwrapHint = ` (${built.reason})`;
+// The native Termux CLI accepts --sandbox on exec but lacks the Linux
+// sandbox backend. Enclose the entire turn, including direct file edits.
+function nativeCodexArgs(mode, cwd, env) {
+  const workspace = fs.realpathSync(cwd);
+  const home = env.HOME || os.homedir();
+  const state = path.resolve(cwd, env.CODEX_HOME || path.join(home, '.codex'));
+  const args = ['--new-session', '--die-with-parent', '--ro-bind', '/', '/', '--dev', '/dev'];
+  if (mode === 'workspace-write') {
+    if (workspace === '/') throw new Error('Choose a project directory for workspace-write.');
+    args.push('--bind', workspace, workspace);
+    for (const name of ['.git', '.agents', '.codex', '.naron']) {
+      const protectedPath = path.join(workspace, name);
+      args.push('--ro-bind', protectedPath, protectedPath);
     }
   }
-  const probeArgs = buildCodexSandboxProbeArgs(bin, mode, probeTrue, env);
-  return new Promise((resolve, reject) => {
-    execFile(bin, probeArgs, {
-      cwd,
-      env,
-      timeout: 15_000,
-    }, (error, stdout, stderr) => {
-      if (!error) return resolve();
-      const reason = stderr.trim() || stdout.trim() || error.message;
-      reject(new Error(
-        `Codex could not start the ${mode} sandbox on this Termux host.${bwrapHint} `
-        + `To use this mode, connect Naron to a Linux bridge where the Codex sandbox works.\n\n${reason}`
-      ));
+  return [...args, '--naron-codex-home', state, '--'];
+}
+
+function sandboxProbeError(bin, args, cwd, env) {
+  return new Promise((resolve) => {
+    execFile(bin, args, { cwd, env, timeout: 15_000 }, (error, stdout, stderr) => {
+      resolve(error ? stderr.trim() || stdout.trim() || error.message : '');
     });
+  });
+}
+
+export function runCodexSandboxProbe(bin, mode, cwd, env, { trueBin, bwrapOpts } = {}) {
+  const probeTrue = trueBin || path.join(process.env.PREFIX || '/data/data/com.termux/files/usr', 'bin', 'true');
+  const build = (requireHelper) => ensureTermuxBwrap({ ...bwrapOpts, env, trueBin: probeTrue, requireHelper });
+  let built = bwrapOpts && build(false);
+  if (built?.binDir) prependPathDir(env, built.binDir);
+  const probeArgs = buildCodexSandboxProbeArgs(bin, mode, probeTrue, env);
+  return sandboxProbeError(bin, probeArgs, cwd, env).then(async (reason) => {
+    if (!reason) return null;
+    if (built && /codex sandbox.*not supported on this operating system/i.test(reason)) {
+      if (built.native) built = build(true);
+      if (built.binPath) {
+        const args = nativeCodexArgs(mode, cwd, env);
+        reason = await sandboxProbeError(built.binPath, [...args, probeTrue], cwd, env);
+        if (!reason) return { bin: built.binPath, args: [...args, bin] };
+      }
+    }
+    const hint = built?.missingCompiler
+      ? ' Install clang in Termux (`pkg install -y clang`) or update Codex in Settings → Accounts.'
+      : built?.reason ? ' ' + built.reason : '';
+    throw new Error(`Codex could not start the ${mode} sandbox on this Termux host.${hint}\n\n${reason}`);
   });
 }

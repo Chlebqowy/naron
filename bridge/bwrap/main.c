@@ -118,7 +118,7 @@ static void run_child(int sock, const struct bwrap_config *cfg) {
         }
     }
 
-    int listener = seccomp_install_fs_listener();
+    int listener = seccomp_install_fs_listener(cfg->codex_home != NULL);
     if (listener < 0) {
         fprintf(stderr, "bwrap: seccomp notification listener unavailable: %s\n", strerror(errno));
         _exit(1);

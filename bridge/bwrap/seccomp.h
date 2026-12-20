@@ -7,6 +7,6 @@
 int seccomp_install_network_filter(void);
 
 /* Install filesystem/escape filter and return the seccomp notification listener fd. */
-int seccomp_install_fs_listener(void);
+int seccomp_install_fs_listener(bool codex);
 
 #endif

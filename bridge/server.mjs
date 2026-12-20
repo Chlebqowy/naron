@@ -4596,9 +4596,9 @@ ${msg}`);
     // Signed out, `codex exec` retries for a long time without saying why: fail at once instead.
     if (!checkAuthStatus().codex && !(await refreshAuthStatus()).codex) throw new Error(CODEX_SIGNED_OUT);
     const env = codexEnv();
-    if (isTermuxEnv && sandboxMode !== 'danger-full-access') {
-      await checkTermuxCodexSandbox(config.codexBin, sandboxMode, session.cwd, env);
-    }
+    const wrapper = isTermuxEnv && sandboxMode !== 'danger-full-access'
+      ? await checkTermuxCodexSandbox(config.codexBin, sandboxMode, session.cwd, env)
+      : null;
     // Resume accepts its own flags, but --sandbox belongs to the parent exec command.
     const args = ['exec', '--sandbox', sandboxMode];
     if (session.codexThreadId) {
@@ -4639,7 +4639,7 @@ ${msg}`);
     const pushUpdate = (update) => this._emitSessionUpdate(session, update);
 
     return new Promise((resolve, reject) => {
-      const proc = spawn(config.codexBin, args, {
+      const proc = spawn(wrapper?.bin || config.codexBin, wrapper ? [...wrapper.args, ...args] : args, {
         cwd: session.cwd,
         stdio: ['ignore', 'pipe', 'pipe'],
         env,

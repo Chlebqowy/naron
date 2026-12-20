@@ -75,6 +75,21 @@ await runTest('ensureTermuxBwrap compiles bridge/bwrap and caches by source hash
   assert.equal(second.cached, true);
 });
 
+await runTest('Termux setup extracts complete C sources from the single-line APK bundle', () => {
+  const home = path.join(WORK, 'apk');
+  const script = path.join(home, 'install-codex.sh');
+  const env = { ...process.env, TERMUX_VERSION: 'test', PREFIX: home, HOME: home, XDG_STATE_HOME: home };
+  fs.mkdirSync(path.join(home, 'bin'), { recursive: true });
+  fs.symlinkSync('/usr/bin/false', path.join(home, 'bin', 'bwrap'));
+  fs.symlinkSync('/usr/bin/true', path.join(home, 'bin', 'true'));
+  fs.copyFileSync(path.join(ROOT, 'bridge/install-codex.sh'), script);
+  fs.writeFileSync(path.join(home, 'server.mjs'), `const BUNDLED_BWRAP_SRC = ${JSON.stringify(sources)};\n`);
+  execFileSync('bash', [script, '--setup-bwrap'], { env });
+  const extracted = readBwrapSources(path.join(home, 'naron', 'bwrap-src'));
+  assert.deepEqual(Object.keys(extracted), Object.keys(sources));
+  assert.deepEqual(extracted, sources);
+});
+
 await runTest('detects both current and legacy codex sandbox CLI syntaxes', () => {
   const fakeModern = path.join(WORK, 'fake-codex-modern');
   fs.writeFileSync(fakeModern, '#!/usr/bin/env bash\necho "Usage: codex sandbox [OPTIONS] [COMMAND]..."\n', { mode: 0o755 });
@@ -170,6 +185,59 @@ os.close(fd)
   assert.equal(fs.readFileSync(path.join(ws, '.git', 'config'), 'utf8'), 'protected\n');
   assert.equal(fs.readFileSync(path.join(sibling, 'secret'), 'utf8'), 'outside\n');
   assert.equal(fs.existsSync(path.join(sibling, 'dangling_out')), false);
+});
+
+await runTest('native Termux Codex keeps session access but confines commands and direct edits', async () => {
+  const cwd = path.join(WORK, 'native project');
+  const state = path.join(cwd, '.codex');
+  fs.mkdirSync(state, { recursive: true });
+  const env = { ...process.env, HOME: cwd, CODEX_HOME: state };
+  const opts = { trueBin: '/usr/bin/true', bwrapOpts: { sources, binDir, srcDir: path.join(WORK, 'src') } };
+  const fake = path.join(WORK, 'native-codex');
+  fs.writeFileSync(fake, `#!/usr/bin/env python3
+import errno, os, socket, sys
+if sys.argv[1] == "sandbox":
+    if sys.argv[2] == "--help": sys.exit(0)
+    sys.exit(os.environ.get("PROBE_ERROR", "Error: \`codex sandbox\` is not supported on this operating system"))
+assert sys.argv[1] == "exec"
+writable = sys.argv[2] == "workspace-write"
+socket.socket().close()
+open(".codex/session", "w").write("saved")
+
+def check(path, allowed):
+    try:
+        with open(path, "w") as f: f.write("ok")
+    except OSError as e:
+        assert not allowed and e.errno in (errno.EROFS, errno.EPERM, errno.EACCES), e
+    else:
+        assert allowed, path
+
+check("direct", writable)
+check("../outside", False)
+pid = os.fork()
+if pid == 0:
+    try: socket.socket()
+    except OSError as e: assert e.errno == errno.EPERM
+    else: raise AssertionError("child network access")
+    check("command", writable)
+    for name in ["../outside", ".codex/session", ".git", ".agents", ".naron"]:
+        check(name, False)
+    sys.exit(0)
+assert os.waitpid(pid, 0)[1] == 0
+`, { mode: 0o755 });
+  for (const mode of ['read-only', 'workspace-write']) {
+    const wrapper = await runCodexSandboxProbe(fake, mode, cwd, env, opts);
+    assert.equal(wrapper.bin, compiledBin);
+    execFileSync(wrapper.bin, [...wrapper.args, 'exec', mode], { cwd, env });
+    assert.equal(fs.readFileSync(path.join(state, 'session'), 'utf8'), 'saved');
+    for (const file of ['direct', 'command']) {
+      assert.equal(fs.existsSync(path.join(cwd, file)), mode === 'workspace-write');
+    }
+  }
+  await assert.rejects(runCodexSandboxProbe(fake, 'read-only', cwd,
+    { ...env, PROBE_ERROR: 'broken sandbox' }, opts), /broken sandbox/);
+  await assert.rejects(runCodexSandboxProbe(fake, 'read-only', cwd, env,
+    { ...opts, trueBin: '/usr/bin/false' }), /could not start the read-only sandbox/);
 });
 
 const hasCodex = spawnSync('which', ['codex'], { stdio: 'ignore' }).status === 0;

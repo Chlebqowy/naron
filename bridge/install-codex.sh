@@ -31,16 +31,22 @@ setup_termux_bwrap() {
   # Prefer bridge/bwrap alongside this script, or extract BUNDLED_BWRAP_SRC from server.mjs.
   if [ -d "$SCRIPT_DIR/bwrap" ] && [ -f "$SCRIPT_DIR/bwrap/main.c" ]; then
     src_dir="$SCRIPT_DIR/bwrap"
-  elif [ ! -f "$src_dir/main.c" ] && [ -f "$SCRIPT_DIR/server.mjs" ] && command -v node >/dev/null 2>&1; then
+  elif [ -f "$SCRIPT_DIR/server.mjs" ] && command -v node >/dev/null 2>&1; then
     node - "$SCRIPT_DIR/server.mjs" "$src_dir" <<'NODE' || true
 const fs = require('node:fs');
 const path = require('node:path');
 const [serverPath, outDir] = process.argv.slice(2);
 const text = fs.readFileSync(serverPath, 'utf8');
-const m = text.match(/const BUNDLED_BWRAP_SRC = (\{[\s\S]*?\});/);
+// Gradle emits one JSON line. C struct definitions also contain "};".
+const m = text.match(/^const BUNDLED_BWRAP_SRC = (\{.*\});$/m);
 if (!m) process.exit(0);
 const files = JSON.parse(m[1]);
 fs.mkdirSync(outDir, { recursive: true });
+for (const name of fs.readdirSync(outDir)) {
+  if (/^[a-z0-9_-]+\.[ch]$/.test(name) && !Object.hasOwn(files, name)) {
+    fs.unlinkSync(path.join(outDir, name));
+  }
+}
 for (const [name, content] of Object.entries(files)) {
   if (/^[a-z0-9_-]+\.[ch]$/.test(name)) {
     fs.writeFileSync(path.join(outDir, name), content, 'utf8');

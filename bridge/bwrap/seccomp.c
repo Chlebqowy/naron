@@ -56,7 +56,7 @@ int seccomp_install_network_filter(void) {
     return (int)syscall(SYS_seccomp, SECCOMP_SET_MODE_FILTER, 0, &prog);
 }
 
-int seccomp_install_fs_listener(void) {
+int seccomp_install_fs_listener(bool codex) {
     struct sock_filter insns[] = {
         LOAD_FIELD(arch),
         JEQ(NARON_AUDIT_ARCH, 1, 0),
@@ -131,6 +131,17 @@ int seccomp_install_fs_listener(void) {
         DENY_EPERM(SYS_removexattr),
         DENY_EPERM(SYS_lremovexattr),
         DENY_EPERM(SYS_fremovexattr),
+
+        /* Native Android Codex needs a network connection, its tools do not. */
+#define CODEX_NETWORK(nr) JEQ((nr), 0, 1), RET(codex ? SECCOMP_RET_USER_NOTIF : SECCOMP_RET_ALLOW)
+        CODEX_NETWORK(SYS_socket),
+        CODEX_NETWORK(SYS_connect),
+        CODEX_NETWORK(SYS_bind),
+        CODEX_NETWORK(SYS_listen),
+        CODEX_NETWORK(SYS_accept),
+        CODEX_NETWORK(SYS_accept4),
+        CODEX_NETWORK(SYS_socketpair),
+#undef CODEX_NETWORK
 
         /* Broker all opens and filesystem mutations in the supervisor. */
         NOTIFY(SYS_openat),
