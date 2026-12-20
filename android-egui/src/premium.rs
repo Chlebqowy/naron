@@ -1,10 +1,11 @@
 mod agent;
+mod aurora;
+pub(crate) mod backdrop;
 mod burst;
 mod draw;
 mod eclipse;
 mod gift;
 mod headline;
-mod sky;
 use crate::{
     fonts::{Weight, display},
     fx::Fx,
@@ -135,7 +136,7 @@ impl Preview {
         ctx.request_repaint();
     }
     pub fn show(&mut self, ui: &mut egui::Ui, safe: egui::Rect) {
-        let p = &sky::palette();
+        let p = &backdrop::palette();
         let ctx = ui.ctx().clone();
         style::apply_visuals(&ctx, p, false);
         crate::fonts::set_mode(&ctx, crate::settings::FontMode::default());
@@ -150,8 +151,9 @@ impl Preview {
         let ignited = active && since.is_none_or(|s| s >= 0.);
         let lit =
             ctx.animate_value_with_time(egui::Id::unique("premium lit"), ignited as u8 as f32, 0.6);
-        sky::paint(ui, burst::surge(since));
         let under = ctx.layer_painter(egui::LayerId::background());
+        let mood = backdrop::Mood::Hero;
+        backdrop::paint(&under, ctx.content_rect(), mood, burst::surge(since));
         let slot = under.add(egui::Shape::Noop);
         let mut hero = safe.center_top();
         ui.scope_builder(egui::UiBuilder::new().max_rect(safe.shrink(16.)), |ui| {

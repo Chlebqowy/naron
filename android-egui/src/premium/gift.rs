@@ -1,12 +1,13 @@
-//! A gift redeemed in chat celebrates over the conversation: the chat dims, a comet flies
-//! from the composer into a small eclipse that ignites, and the plan rises beneath it.
+//! A gift redeemed in chat celebrates over the conversation: the Premium backdrop fades in,
+//! a comet flies from the composer into a small eclipse that ignites, and the plan rises
+//! beneath it.
 use super::{
-    Preview, burst,
+    Preview, backdrop, burst,
     draw::smooth,
     eclipse::{self, Look},
-    headline, now, sky,
+    headline, now,
 };
-use crate::{fx::Fx, style::alpha, theme::hex};
+use crate::{fx::Fx, style::alpha};
 use egui::{Context, Id, LayerId, Order, Rect, vec2};
 
 /// The eclipse's size relative to the Premium screen's.
@@ -21,15 +22,16 @@ impl Preview {
         let fx = Fx::of(ctx);
         let Some(s) = b.since(fx) else { return };
         fx.animate(ctx);
-        let p = &sky::palette();
+        let p = &backdrop::palette();
         let screen = ctx.content_rect();
         let flight = burst::FLIGHT as f32;
         let leave = smooth((s - b.length() + 0.9) / 0.9);
         let shown = smooth((s + flight) / 0.5) * (1. - leave);
         let mut painter =
             ctx.layer_painter(LayerId::new(Order::Foreground, Id::unique("premium gift")));
-        painter.rect_filled(screen, 0., alpha(hex(0x070614), 0.92 * shown));
         painter.multiply_opacity(shown);
+        let mood = backdrop::Mood::Calm;
+        backdrop::paint(&painter, screen, mood, burst::surge(Some(s)));
         let c = screen.center() - vec2(0., screen.height() * 0.1);
         let grow = 0.55 + 0.45 * smooth((s + flight) / flight);
         let scale = SCALE * grow * (1. + 0.08 * leave);

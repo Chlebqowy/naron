@@ -8,3 +8,5 @@ Naron uses the deep-space palette established by its original interface. A low, 
 - Full effects use smooth palette transitions, shaded glass, and a slow selected-line shimmer. Fast effects apply colour changes immediately and keep decorative loops still. Give popovers stable labels and use the same rise and fade on entry.
 
 The native reference is `android-egui/src/theme.rs` for colours and tokens, `fonts.rs` for typography, `style.rs` for controls, and `fx.rs` for surfaces and motion.
+
+Premium-only screens use the Premium backdrop and palette instead (`android-egui/src/premium/backdrop.rs`): gold-edged aurora curtains and warm light from above, deliberately unlike the regular sky. Use `Mood::Calm` behind dense content.
