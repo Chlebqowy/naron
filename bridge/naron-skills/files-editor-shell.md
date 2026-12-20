@@ -15,7 +15,7 @@ All three of these tabs share one toolbar style:
 
 Filename colors in Files, Editor, chat attachments and changes follow the host’s `EZA_COLORS`, then its eza theme, then `LS_COLORS`. Reopen a folder to refresh the host’s theme.
 
-Files browses the folders of the **bridge** machine (Termux or the PC), not the phone's shared storage. To reach shared storage, go to `~/storage/shared` after `termux-setup-storage`.
+Files browses the folders of the **bridge** machine (Termux or the PC), not the phone's shared storage. To reach shared storage, go to `~/storage/shared` after `termux-setup-storage`. The same folder is also available in the drawer's **Files** side (`Alt+Shift+F` / `Alt+Shift+B`, or the **AI | Files** switch in the drawer header), with the same hardware keys.
 
 **Toolbar:**
 - "Home" goes to the bridge's home folder. "Up" goes to the parent folder.

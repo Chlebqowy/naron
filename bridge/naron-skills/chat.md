@@ -32,9 +32,11 @@ description: Naron's main screen - top bar, session drawer, workspace bar, chat 
 - In portrait, the chips sit on a row under the title.
 - In landscape or a short window (split screen), everything is one compact row. If that row is also narrow, the connection chip shows only while not connected.
 
-## Drawer (menu button, or `Ctrl+B`)
+## Drawer (menu button, `Ctrl+B` for AI, `Alt+Shift+F` / `Alt+Shift+B` for Files, `Alt+M` to switch)
 
-From top to bottom:
+The header has an **AI | Files** switch (remembered across restarts; not a Settings option). On narrow screens the two options show icons only.
+
+**AI side**, from top to bottom:
 1. **Bridge targets**: one segment per saved bridge, plus "Link" (opens Settings → Bridges).
 2. **Agent tiles**: each shows its model, or "Not linked" or "Needs setup" with a Setup badge. Tap a tile to switch agents.
 3. **Bridge address**: has an eye toggle to hide it.
@@ -51,7 +53,13 @@ From top to bottom:
    - Location pills appear if there are several locations. Tap a row to load that conversation.
    - A handle between Sessions and Cloud resizes the two sections.
    - In a short window everything above the footer scrolls as one list, without the handle.
-6. **Footer**: "Theme: <name>" (cycles), "Restart bridge" / "Start bridge", "Run Termux setup" (this phone only), "Apps" (Android, phone icon; same as `/apps`) and "Settings".
+
+**Files side**:
+- **Bridge targets** (hidden in a short window to leave height for the listing; pick the bridge on the AI side).
+- **Toolbar**: "Home", "Up", "+ File", "+ Folder", the current path and a refresh button. Shares the Files tab's current folder.
+- **Listing**: tap a folder to enter it; tap a file to open it in the Editor (or default app) and close a sliding drawer. Each file row has a **Link** button to add it to the chat draft (or a red check to confirm Trash when armed from a hardware keyboard).
+
+**Footer** (both sides): "Theme: <name>" (cycles), "Restart bridge" / "Start bridge", "Run Termux setup" (this phone only), "Apps" (Android, phone icon; same as `/apps`) and "Settings".
 
 ## Workspace bar
 

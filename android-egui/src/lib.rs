@@ -590,7 +590,9 @@ impl eframe::App for NaronApp {
             } else if self.sheet.is_some() {
                 self.close_sheet(&ctx);
             } else if !docked && self.drawer_open {
-                if !self.drawer.cancel_rename() {
+                if self.settings.drawer_files && self.editor.creating.is_some() {
+                    self.editor.start_creating(None);
+                } else if !self.drawer.cancel_rename() {
                     self.dismiss_drawer();
                 }
             } else if docked && self.drawer.cancel_rename() {

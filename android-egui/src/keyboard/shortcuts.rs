@@ -177,10 +177,11 @@ impl Scope {
     }
 
     fn overlaps(self, other: Self) -> bool {
-        const MODES: [Mode; 7] = [
+        const MODES: [Mode; 8] = [
             Mode::Composer,
             Mode::Conversation,
             Mode::Sidebar,
+            Mode::FileSidebar,
             Mode::Files,
             Mode::Editor,
             Mode::Terminal,
@@ -229,6 +230,7 @@ pub const BINDINGS: &[BindingDef] = &[
     BindingDef { group: Group::Navigation, label: "Composer", slash: "", default_key: "Ctrl+Shift+Space", scope: Scope::Always, cmd: Cmd::ComposerMode, editable: true },
     BindingDef { group: Group::Navigation, label: "Conversation", slash: "", default_key: "Ctrl+Shift+M", scope: Scope::Always, cmd: Cmd::ConversationMode, editable: true },
     BindingDef { group: Group::Navigation, label: "Sessions", slash: "", default_key: "Ctrl+B", scope: Scope::Always, cmd: Cmd::SidebarMode, editable: true },
+    BindingDef { group: Group::Navigation, label: "File sidebar", slash: "", default_key: "Alt+Shift+F", scope: Scope::Always, cmd: Cmd::FileSidebarMode, editable: true },
     BindingDef { group: Group::Navigation, label: "Files", slash: "/files", default_key: "Ctrl+Shift+F", scope: Scope::Always, cmd: Cmd::FilesMode, editable: true },
     BindingDef { group: Group::Navigation, label: "Editor", slash: "/editor", default_key: "Ctrl+Shift+E", scope: Scope::Always, cmd: Cmd::EditorMode, editable: true },
     BindingDef { group: Group::Navigation, label: "Terminal", slash: "/terminal", default_key: "Ctrl+Shift+J", scope: Scope::Always, cmd: Cmd::TerminalMode, editable: true },
@@ -236,6 +238,8 @@ pub const BINDINGS: &[BindingDef] = &[
     BindingDef { group: Group::Navigation, label: "Workspace", slash: "/cd", default_key: "Ctrl+Shift+O", scope: Scope::Always, cmd: Cmd::Workspace, editable: true },
     BindingDef { group: Group::Navigation, label: "Shell / Agent TUI", slash: "", default_key: "Alt+Shift+J", scope: Scope::Terminal, cmd: Cmd::ShellOrTui, editable: true },
     BindingDef { group: Group::Navigation, label: "Sessions (alt)", slash: "", default_key: "Ctrl+Shift+B", scope: Scope::Global, cmd: Cmd::SidebarMode, editable: true },
+    BindingDef { group: Group::Navigation, label: "File sidebar (alt)", slash: "", default_key: "Alt+Shift+B", scope: Scope::Global, cmd: Cmd::FileSidebarMode, editable: true },
+    BindingDef { group: Group::Navigation, label: "Sidebar: AI or files", slash: "", default_key: "Alt+M", scope: Scope::Global, cmd: Cmd::SwitchSidebar, editable: true },
     BindingDef { group: Group::Navigation, label: "Usage analytics", slash: "/usage", default_key: "F3", scope: Scope::Global, cmd: Cmd::Usage, editable: true },
     BindingDef { group: Group::Navigation, label: "Editor (alt)", slash: "", default_key: "F4", scope: Scope::Global, cmd: Cmd::EditorMode, editable: true },
     BindingDef { group: Group::Navigation, label: "Terminal (alt)", slash: "", default_key: "F5", scope: Scope::Global, cmd: Cmd::TerminalMode, editable: true },

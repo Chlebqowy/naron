@@ -197,6 +197,8 @@ pub struct EditorState {
     pub dir_error: String,
     pub creating: Option<CreateKind>,
     pub new_name: String,
+    /// The new item's name field takes the keyboard when it next shows.
+    focus_new_name: bool,
     browse_req: Option<u64>,
     create_req: Option<u64>,
     pub(crate) confirm_trash: Option<String>,
@@ -267,6 +269,7 @@ impl Default for EditorState {
             dir_error: String::new(),
             creating: None,
             new_name: String::new(),
+            focus_new_name: false,
             browse_req: None,
             create_req: None,
             confirm_trash: None,
@@ -432,6 +435,13 @@ impl EditorState {
                 entry("schema.sql", "src/db/schema.sql", EntryKind::File),
             ];
         }
+    }
+
+    /// Opens the name field for a new file or folder, or closes it.
+    pub(crate) fn start_creating(&mut self, kind: Option<CreateKind>) {
+        self.creating = kind;
+        self.focus_new_name = kind.is_some();
+        self.new_name.clear();
     }
 
     pub(crate) fn cancel_trash_confirmation(&mut self) {

@@ -4,6 +4,7 @@ use super::{CreateKind, EditorMode, FsEntry, has_syntax_highlighting, is_preview
 use crate::connection::Status;
 use crate::fonts::{Family, TextStyle, Weight};
 use crate::fx::{self, Fx};
+use crate::keyboard::Mode;
 use crate::style::{self, ButtonKind, Icon, Palette, button, field_box};
 use crate::terminal::{self, KeyLook, TuiKey};
 use crate::text_field::{FieldKind, TextFieldOptions, text_field};
@@ -14,6 +15,8 @@ use naron_proto::request;
 
 #[path = "file_manager/ls_colors.rs"]
 pub(super) mod ls_colors;
+#[path = "file_manager/sidebar.rs"]
+mod sidebar;
 
 impl NaronApp {
     pub(crate) fn browse_editor_dir(&mut self, target: Option<&str>) {
@@ -38,19 +41,22 @@ impl NaronApp {
         }
     }
 
+    /// Lists the session's folder the first time files are shown after connecting.
+    pub(crate) fn load_first_dir(&mut self) {
+        if self.conn.status() == Status::Connected && !self.editor.initialized_browser {
+            self.editor.initialized_browser = true;
+            let cwd = self.current_cwd();
+            self.browse_editor_dir((!cwd.is_empty()).then_some(cwd.as_str()));
+        }
+    }
+
     pub(crate) fn file_manager_view(
         &mut self,
         ui: &mut egui::Ui,
         pal: &Palette,
         show_native_fields: bool,
     ) {
-        let connected = self.conn.status() == Status::Connected;
-        if connected && !self.editor.initialized_browser {
-            self.editor.initialized_browser = true;
-            let cwd = self.current_cwd();
-            self.browse_editor_dir((!cwd.is_empty()).then_some(cwd.as_str()));
-        }
-
+        self.load_first_dir();
         let mut go_dir: Option<String> = None;
         let mut open_file: Option<String> = None;
         let mut preview_file: Option<String> = None;
@@ -92,8 +98,7 @@ impl NaronApp {
                         .show(ui, pal)
                         .clicked()
                     {
-                        self.editor.creating = (!selected).then_some(kind);
-                        self.editor.new_name.clear();
+                        self.editor.start_creating((!selected).then_some(kind));
                     }
                 }
                 if !self.editor.cwd.is_empty()
@@ -192,57 +197,7 @@ impl NaronApp {
                     }
                 });
 
-                // Inline new file / folder creator
-                if let Some(kind) = self.editor.creating {
-                    ui.horizontal(|ui| {
-                        let avail = (ui.available_width() - 134.0).max(80.0);
-                        let hint = if kind == CreateKind::File {
-                            "New file name"
-                        } else {
-                            "New folder name"
-                        };
-                        let mut submit = false;
-                        if show_native_fields {
-                            let opts = TextFieldOptions {
-                                hint,
-                                kind: FieldKind::Url,
-                                accent: pal.agent[1],
-                                font_size: 13.0,
-                                ..Default::default()
-                            };
-                            let out = ui
-                                .allocate_ui_with_layout(
-                                    vec2(avail, 34.0),
-                                    egui::Layout::left_to_right(egui::Align::Center),
-                                    |ui| {
-                                        field_box(ui, false, pal, |ui| {
-                                            text_field(
-                                                ui,
-                                                "files-new-item",
-                                                &mut self.editor.new_name,
-                                                &opts,
-                                            )
-                                        })
-                                    },
-                                )
-                                .inner;
-                            submit = out.submitted;
-                        } else {
-                            let _ = ui.allocate_exact_size(vec2(avail, 34.0), Sense::hover());
-                        }
-                        let can_create = !self.editor.new_name.trim().is_empty();
-                        if (button(ui, ButtonKind::Primary, None, "Create", pal, can_create)
-                            .clicked()
-                            || submit)
-                            && can_create
-                        {
-                            create_req = Some((kind, self.editor.new_name.trim().to_owned()));
-                        }
-                        if button(ui, ButtonKind::Ghost, None, "Cancel", pal, true).clicked() {
-                            self.editor.creating = None;
-                        }
-                    });
-                }
+                create_req = self.new_item_row(ui, show_native_fields, pal);
 
                 if !self.editor.dir_error.is_empty() {
                     ui.label(
@@ -291,8 +246,10 @@ impl NaronApp {
                             );
                             return;
                         }
-                        let cursor = self.keys.file;
-                        let mut reveal = std::mem::take(&mut self.keys.reveal);
+                        // The sidebar's files have the cursor while it has the keyboard.
+                        let mine = self.key_mode() == Mode::Files;
+                        let cursor = self.keys.file.filter(|_| mine);
+                        let mut reveal = mine && std::mem::take(&mut self.keys.reveal);
                         for (index, d) in self.editor.dirs.iter().enumerate() {
                             let on = cursor == Some(index);
                             let scroll = on && std::mem::take(&mut reveal);
@@ -408,23 +365,7 @@ impl NaronApp {
             self.editor.confirm_trash = None;
             self.open_editor_tab(&p, EditorMode::Visual);
         } else if let Some((kind, name)) = create_req {
-            let dir = if self.editor.cwd.is_empty() {
-                self.editor.path_input.clone()
-            } else {
-                self.editor.cwd.clone()
-            };
-            let base = self.current_cwd();
-            let k = if kind == CreateKind::File {
-                "file"
-            } else {
-                "dir"
-            };
-            self.editor.create_req = self.conn.send(request::fs_create(
-                &dir,
-                &name,
-                k,
-                (!base.is_empty()).then_some(base.as_str()),
-            ));
+            self.create_entry(kind, &name);
         } else if let Some(dir) = go_dir {
             self.browse_editor_dir(if dir.is_empty() {
                 None
@@ -432,6 +373,50 @@ impl NaronApp {
                 Some(dir.as_str())
             });
         }
+    }
+
+    /// The name field of the file or folder being created; the new item once confirmed.
+    fn new_item_row(&mut self, ui: &mut egui::Ui, native_field: bool, pal: &Palette) -> Option<(CreateKind, String)> {
+        let kind = self.editor.creating?;
+        let mut create = None;
+        ui.horizontal(|ui| {
+            let avail = (ui.available_width() - 134.0).max(80.0);
+            let mut submit = false;
+            if native_field {
+                let opts = TextFieldOptions {
+                    hint: if kind == CreateKind::File { "New file name" } else { "New folder name" },
+                    kind: FieldKind::Url,
+                    accent: pal.agent[1],
+                    font_size: 13.0,
+                    request_focus: std::mem::take(&mut self.editor.focus_new_name),
+                    ..Default::default()
+                };
+                let row = egui::Layout::left_to_right(egui::Align::Center);
+                let field = ui.allocate_ui_with_layout(vec2(avail, 34.0), row, |ui| {
+                    field_box(ui, false, pal, |ui| text_field(ui, "files-new-item", &mut self.editor.new_name, &opts))
+                });
+                submit = field.inner.submitted;
+            } else {
+                let _ = ui.allocate_exact_size(vec2(avail, 34.0), Sense::hover());
+            }
+            let name = self.editor.new_name.trim();
+            let can_create = !name.is_empty();
+            if (button(ui, ButtonKind::Primary, None, "Create", pal, can_create).clicked() || submit) && can_create {
+                create = Some((kind, name.to_owned()));
+            }
+            if button(ui, ButtonKind::Ghost, None, "Cancel", pal, true).clicked() {
+                self.editor.creating = None;
+            }
+        });
+        create
+    }
+
+    fn create_entry(&mut self, kind: CreateKind, name: &str) {
+        let dir = if self.editor.cwd.is_empty() { &self.editor.path_input } else { &self.editor.cwd };
+        let base = self.current_cwd();
+        let kind = if kind == CreateKind::File { "file" } else { "dir" };
+        self.editor.create_req =
+            self.conn.send(request::fs_create(dir, name, kind, (!base.is_empty()).then_some(base.as_str())));
     }
 
     pub(crate) fn trash_file(&mut self, path: String) {

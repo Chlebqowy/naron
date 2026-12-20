@@ -144,6 +144,8 @@ enum RowAction {
 #[derive(Default)]
 struct DrawerActions {
     close: bool,
+    /// Show files (true) or agents and sessions.
+    files: Option<bool>,
     target: Option<BridgeTarget>,
     link: bool,
     agent: Option<Backend>,
@@ -165,6 +167,17 @@ impl NaronApp {
     pub(crate) fn dismiss_drawer(&mut self) {
         self.drawer_open = false;
         self.drawer.reset_rows();
+        self.editor.cancel_trash_confirmation();
+    }
+
+    /// Turns the sidebar to files or to agents and sessions, and remembers it.
+    pub(crate) fn set_drawer_files(&mut self, files: bool) {
+        if self.settings.drawer_files != files {
+            self.settings.drawer_files = files;
+            self.drawer.reset_rows();
+            self.editor.cancel_trash_confirmation();
+            self.mark_dirty();
+        }
     }
 
     /// Whether the drawer or its scrim is still on screen (so native fields behind it stay unmounted).
@@ -878,6 +891,9 @@ impl NaronApp {
     }
 
     fn apply_drawer_actions(&mut self, a: DrawerActions, ctx: &egui::Context) {
+        if let Some(files) = a.files {
+            self.set_drawer_files(files);
+        }
         if let Some(target) = a.target {
             self.settings.active_target = target.id.clone();
             self.active_session = None;
@@ -1012,12 +1028,24 @@ impl NaronApp {
         let inset_t = (safe.top() - screen.top()).max(0.0);
         let head_pad = (12.0 - inset_t).max(0.0);
         let view = Rect::from_min_max(pos2(panel.left(), panel.top() + inset_t), pos2(right, foot_top));
+        // ---- .drawer-section.drawer-sessions: border-top, padding 10 16 0, gap 8 ----
+        let section_at = |y: f32| Rect::from_min_max(pos2(left + PAD, y + 1.0 + 10.0), pos2(right - PAD, foot_top));
+        if self.settings.drawer_files {
+            let y = self.drawer_head(ui, left, right, view.top() + head_pad, docked, pal, &mut act);
+            // A short window keeps its height for the files; the bridge is picked on the AI side.
+            let y = if crate::layout::is_short(ui.ctx()) {
+                y
+            } else {
+                self.target_switch(ui, left + PAD, right - PAD, y, pal, &mut act) + 10.0
+            };
+            painter.hline(left..=right, y + 0.5, Stroke::new(1.0, pal.border));
+            act.close |= self.file_sidebar(ui, section_at(y), docked, pal);
+            return act;
+        }
         // A rename keeps its place when the keyboard takes the height
         if self.drawer.rename.is_none() {
             self.drawer.scrolls = view.height() - self.drawer.controls_h < MIN_SESSIONS_H;
         }
-        // ---- .drawer-section.drawer-sessions: border-top, padding 10 16 0, gap 8 ----
-        let section_at = |y: f32| Rect::from_min_max(pos2(left + PAD, y + 1.0 + 10.0), pos2(right - PAD, foot_top));
         if self.drawer.scrolls {
             let resized = (view.height() - self.drawer.view_h).abs() > 0.5;
             self.drawer.view_h = view.height();
@@ -1046,6 +1074,58 @@ impl NaronApp {
         act
     }
 
+    /// The brand row with the AI / Files switch, from `head_top` down. Returns where the
+    /// controls below it start.
+    #[allow(clippy::too_many_arguments)]
+    fn drawer_head(
+        &mut self,
+        ui: &mut Ui,
+        left: f32,
+        right: f32,
+        head_top: f32,
+        docked: bool,
+        pal: &Palette,
+        act: &mut DrawerActions,
+    ) -> f32 {
+        let painter = ui.painter().clone();
+        let short = crate::layout::is_short(ui.ctx());
+        let head = Rect::from_min_max(
+            pos2(left + PAD, head_top),
+            pos2(right - PAD, head_top + if short { 36.0 } else { 44.0 }),
+        );
+        paint_naron_mark(
+            &painter,
+            pos2(head.left() + 16.0, head.center().y),
+            32.0,
+            pal,
+        );
+        let brand = TextStyle::web(Family::Display, Weight::W700, 20.0).tracking(-0.02);
+        let g = brand.galley(ui, "Naron", Color32::WHITE);
+        let pos = pos2(
+            head.left() + 32.0 + 12.0,
+            head.center().y - g.size().y / 2.0,
+        );
+        let brand_right = pos.x + g.size().x;
+        // light themes: `background: var(--fill-grad)` text, else `--agent-grad`
+        let grad = if pal.light {
+            &pal.fill_grad
+        } else {
+            &pal.agent_grad
+        };
+        gradient_text(&painter, pos, g, grad);
+        let switch_right = if docked { head.right() } else { head.right() - 48.0 };
+        act.files = side_switch(ui, brand_right + 8.0, switch_right, head.y_range(), self.settings.drawer_files, pal);
+        if !docked {
+            let close = Rect::from_min_max(pos2(head.right() - 44.0, head.top()), head.max);
+            if icon_button(ui, close, "Close navigation", Icon::Close, 18.0, true, pal).clicked() {
+                act.close = true;
+            }
+        }
+
+        // Leave less space between the fixed-size header buttons and the first controls.
+        head.bottom() + if short { 8.0 } else { 12.0 }
+    }
+
     /// The brand row, target switch, agent tiles and bridge address, from `head_top` down.
     /// Returns the bottom.
     #[allow(clippy::too_many_arguments)]
@@ -1063,38 +1143,7 @@ impl NaronApp {
         // Tighter in a short window, so the sessions start higher up
         let short = crate::layout::is_short(ui.ctx());
         let tile_h = if short { 40.0 } else { 48.0 };
-        let head = Rect::from_min_max(
-            pos2(left + PAD, head_top),
-            pos2(right - PAD, head_top + if short { 36.0 } else { 44.0 }),
-        );
-        paint_naron_mark(
-            &painter,
-            pos2(head.left() + 16.0, head.center().y),
-            32.0,
-            pal,
-        );
-        let brand = TextStyle::web(Family::Display, Weight::W700, 20.0).tracking(-0.02);
-        let g = brand.galley(ui, "Naron", Color32::WHITE);
-        let pos = pos2(
-            head.left() + 32.0 + 12.0,
-            head.center().y - g.size().y / 2.0,
-        );
-        // light themes: `background: var(--fill-grad)` text, else `--agent-grad`
-        let grad = if pal.light {
-            &pal.fill_grad
-        } else {
-            &pal.agent_grad
-        };
-        gradient_text(&painter, pos, g, grad);
-        if !docked {
-            let close = Rect::from_min_max(pos2(head.right() - 44.0, head.top()), head.max);
-            if icon_button(ui, close, "Close navigation", Icon::Close, 18.0, true, pal).clicked() {
-                act.close = true;
-            }
-        }
-
-        // Leave less space between the fixed-size header buttons and the first controls.
-        let mut y = head.bottom() + if short { 8.0 } else { 12.0 };
+        let mut y = self.drawer_head(ui, left, right, head_top, docked, pal, act);
         let (sl, sr) = (left + PAD, right - PAD);
         y = self.target_switch(ui, sl, sr, y, pal, act) + 6.0;
         let agents: &[Backend] = if self.settings.active().kind == TargetKind::Pc {
@@ -2288,6 +2337,45 @@ enum Btn {
     Ghost,
 }
 
+/// AI | Files: which side the sidebar shows, like the top bar's view switch, between `left` and
+/// `right` (icons only when the labels don't fit). Returns the side tapped.
+fn side_switch(ui: &Ui, left: f32, right: f32, row: egui::Rangef, files: bool, pal: &Palette) -> Option<bool> {
+    let labelled = right - left >= 112.0;
+    let widths = if labelled { [45.0, 62.0] } else { [34.0, 34.0] };
+    let track = Rect::from_min_max(
+        pos2(right - widths[0] - widths[1] - 5.0, row.center() - 17.0),
+        pos2(right, row.center() + 17.0),
+    );
+    let p = ui.painter();
+    p.rect(track, 12.0, pal.surface, Stroke::new(1.0, pal.border), StrokeKind::Inside);
+    let mut x = track.left() + 2.0;
+    let mut picked = None;
+    let sides = [(false, Icon::Spark, "AI", "Agents and sessions"), (true, Icon::Folder, "Files", "Files sidebar")];
+    for ((side, icon, label, tip), width) in sides.into_iter().zip(widths) {
+        let button = Rect::from_min_max(pos2(x, track.top() + 2.0), pos2(x + width, track.bottom() - 2.0));
+        x += width + 1.0;
+        // The full row height takes the touch.
+        let hit = Rect::from_x_y_ranges(button.x_range(), row);
+        let on = side == files;
+        let r = interact(ui, hit, ("drawer-side", side), tip, true, Some(on));
+        let fg = if on {
+            theme_gradient(p, button, 10.0, &pal.fill_grad);
+            pal.on_fill
+        } else if r.hovered() {
+            p.rect_filled(button, 10.0, pal.surface_hover);
+            pal.text
+        } else {
+            pal.text_muted
+        };
+        let style = TextStyle::web(Family::Sans, Weight::W600, 12.0);
+        icon_label(ui, button, Some((icon, 13.0)), if labelled { label } else { "" }, style, if labelled { 4.0 } else { 0.0 }, fg);
+        if r.clicked() && !on {
+            picked = Some(side);
+        }
+    }
+    picked
+}
+
 /// A click target with its accessibility label (`selected` for radio-like buttons).
 fn interact(
     ui: &Ui,
@@ -2639,7 +2727,7 @@ fn session_initials(title: &str) -> String {
 }
 
 /// Preserve the end of the workspace path when the row runs out of space.
-fn fit_session_path(ui: &Ui, style: TextStyle, path: &str, colour: Color32, width: f32) -> Arc<Galley> {
+pub(crate) fn fit_session_path(ui: &Ui, style: TextStyle, path: &str, colour: Color32, width: f32) -> Arc<Galley> {
     let full = style.galley(ui, path, colour);
     if full.size().x <= width {
         return full;
@@ -2760,6 +2848,30 @@ mod tests {
 
         assert!(harness.state().settings.session_split < 0.5);
         assert!(harness.get_by_label("Save").rect().top() < save);
+    }
+
+    #[cfg(not(target_os = "android"))]
+    #[test]
+    fn the_sidebar_turns_to_files_and_a_tap_links_one() {
+        use egui_kittest::{Harness, kittest::Queryable};
+
+        let mut harness = Harness::builder()
+            .with_size(vec2(360.0, 640.0))
+            .with_accessibility_check(false)
+            .allow_missing_glyphs()
+            .build_eframe(|cc| NaronApp::with_demo(cc, crate::DemoOptions::from_hash("state=populated&open=drawer&effects=fast").unwrap()));
+        harness.state_mut().editor.initialized_browser_demo();
+        harness.run_steps(20);
+        assert!(harness.query_by_label("Cargo.toml").is_none());
+        harness.get_by_label("Files sidebar").click();
+        harness.run_steps(5);
+        assert!(harness.state().settings.drawer_files);
+        assert!(harness.state().drawer_open, "switching sides keeps it open");
+        assert!(harness.query_by_label("Resize local and cloud sessions").is_none());
+        harness.get_by_label("Link Cargo.toml to chat").click();
+        harness.run_steps(5);
+        assert!(harness.state().composer.draft.contains("Cargo.toml"));
+        assert!(!harness.state().drawer_open);
     }
 
     #[cfg(not(target_os = "android"))]
