@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Naron: coding agents in your pocket</title>
-  <meta name="description" content="Naron is an Android app for running Claude Code, Codex and Antigravity CLIs on your phone or your PC, with chat, approvals, a shell, an editor and files.">
+  <meta name="description" content="Naron is an Android app for running the Claude Code, Codex, Antigravity and Kimi CLIs on your phone or your PC, with chat, approvals, a shell, an editor and files.">
   <meta name="theme-color" content="#0b0d1c">
   <link rel="icon" href="naron-icon.svg" type="image/svg+xml">
   <style>
@@ -65,7 +65,7 @@
     main { max-width: 720px; margin: 0 auto; padding: var(--space-7) var(--space-5) var(--space-6); }
     header { text-align: center; }
     .icon { width: 88px; height: 88px; border-radius: 22px; box-shadow: 0 10px 40px rgba(247, 76, 0, 0.22); margin-top: var(--space-5); }
-    h1 { font: 700 clamp(40px, 9vw, 56px)/1.05 var(--font-display); margin: var(--space-5); var(--space-3); letter-spacing: -0.01em; }
+    h1 { font: 700 clamp(40px, 9vw, 56px)/1.05 var(--font-display); margin: var(--space-5) 0 var(--space-3); letter-spacing: -0.01em; }
     h1 span { background: linear-gradient(120deg, var(--agent-ink), var(--agent-2) 60%, var(--agent-3)); -webkit-background-clip: text; background-clip: text; color: transparent; }
     .lede { font-size: 18px; color: var(--text-secondary); margin: 0 auto; max-width: 34em; }
     .actions { display: flex; flex-wrap: wrap; gap: var(--space-3); justify-content: center; margin: var(--space-6) 0 var(--space-3); }
@@ -136,15 +136,14 @@
   <main>
     <header>
       <div class="card centered">
-	  	<b class="blue-text">NOTE</b>: This project has been created using AI
+        <span><b class="blue-text">NOTE</b>: This project has been created using AI</span>
       </div>
-      <!-- TODO redeploy with this-->
       <img class="icon" src="naron-icon.svg" alt="" width="88" height="88">
       <h1><span>Naron</span></h1>
-      <p class="lede">Run Claude Code, Codex and Antigravity from your Android phone, on the phone itself or on your PC.</p>
+      <p class="lede">Run Claude Code, Codex, Antigravity and Kimi from your Android phone, on the phone itself or on your PC.</p>
       <div class="actions">
-        <!-- APK_URL: the release asset this page links to -->
-        <a class="btn btn-primary" href="https://github.com/Chlebqowy/naron/releases/latest/download/naron.apk">
+        <!-- APK_URL: the release asset this page links to; releases still name it orbit.apk -->
+        <a class="btn btn-primary" href="https://github.com/Chlebqowy/naron/releases/latest/download/orbit.apk">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/></svg>
           Download APK
         </a>
@@ -154,24 +153,24 @@
         </a>
       </div>
       <p class="meta">Android 8 or newer · arm64 and x86_64 · free and open source (MIT)</p>
+      <p class="meta">Naron was called <b>Orbit</b> until version 3.2. <a href="#from-orbit">Moving from Orbit</a></p>
     </header>
 
     <h2>What it does</h2>
     <div class="card">
       <ul class="features">
         <li><b>One app for the whole job.</b> Chat, a file manager, a code editor and a terminal, all with the same look.</li>
-        <li><b>Several agents.</b> Switch between Claude Code, Codex and Antigravity, or Ollama on a PC bridge. Each agent has its own colours and home scene.</li>
+        <li><b>Several agents.</b> Switch between Claude Code, Codex, Antigravity and Kimi, or Ollama on a PC bridge. Each agent has its own colours and home scene.</li>
         <li><b>Stay in control.</b> Approve or deny each action, answer the agent's questions, or let it work on its own.</li>
         <li><b>Your accounts, your machines.</b> Each agent's official command-line tool runs with your own sign-in. Naron never sees your credentials.</li>
       </ul>
     </div>
-    
 
     <h2>A look inside</h2>
     <ul class="shots">
       <li><figure><img src="shots/chat.webp" width="824" height="1830" alt="Chat tab: a question about SQLite, the agent's answer with a highlighted Rust code block, collapsed thinking, tool calls and a sub-agent, and the message box with mode, effort, model and usage chips."><figcaption><b>Chat</b> with code and tools</figcaption></figure></li>
       <li><figure><img src="shots/approve.webp" width="824" height="1830" alt="An approval card asking to run cargo test, with Allow once, Always allow and Deny buttons."><figcaption><b>Approve</b> each action</figcaption></figure></li>
-      <li><figure><img src="shots/sessions.webp" width="824" height="1830" alt="The side drawer: Phone, PC and Link targets, the agy, Claude and Codex agents, and a list of saved sessions." loading="lazy"><figcaption><b>Sessions</b>, agents and machines</figcaption></figure></li>
+      <li><figure><img src="shots/sessions.webp" width="824" height="1830" alt="The side drawer: Phone, PC and Link targets, the agy, Claude, Codex and Kimi agents, and a list of saved sessions." loading="lazy"><figcaption><b>Sessions</b>, agents and machines</figcaption></figure></li>
       <li><figure><img src="shots/files.webp" width="824" height="1830" alt="Files tab: a project folder with folders and files, each with open, insert, edit and delete buttons." loading="lazy"><figcaption><b>Files</b> on the bridge</figcaption></figure></li>
       <li><figure><img src="shots/editor.webp" width="824" height="1830" alt="Editor tab: a Rust file with line numbers and a toolbar with undo, find, indent and wrap." loading="lazy"><figcaption><b>Editor</b> with find and undo</figcaption></figure></li>
       <li><figure><img src="shots/shell.webp" width="824" height="1830" alt="Shell tab: a terminal with a styled prompt and touch keys such as Ctrl, Esc, arrows and Tab." loading="lazy"><figcaption><b>Shell</b> with touch keys</figcaption></figure></li>
@@ -220,6 +219,9 @@
         <li>Sign in to each agent with your own account, and start chatting.</li>
       </ol>
     </div>
+    <div class="card" id="from-orbit">
+      <b>Moving from Orbit?</b> Naron is the same app under a new name, but Android treats it as a separate one: it installs next to Orbit 3.1 or older instead of updating it, and starts with its own settings. Set up Naron and check that it works, then uninstall Orbit. The download is still called <code>orbit.apk</code>.
+    </div>
     <div class="card">
       <b>Using a PC instead?</b> Install Node.js 20 or newer, get the <code>bridge</code> folder from the source, and start it:
       <pre><code># Windows
@@ -244,7 +246,7 @@ node server.mjs --lan --token &lt;a long random token&gt;</code></pre>
 
     <footer>
       <p>Naron is mostly written with AI coding agents. It's used and tested daily, but not every line has been read by a person. <a href="https://github.com/Chlebqowy/naron">Source</a> under the MIT License.</p>
-      <p>Naron is not affiliated with Anthropic, OpenAI or Google. Claude is a trademark of Anthropic, Codex and ChatGPT of OpenAI, and Antigravity and Gemini of Google. You need your own account for each agent.</p>
+      <p>Naron is not affiliated with Anthropic, OpenAI, Google or Moonshot AI. Claude is a trademark of Anthropic, Codex and ChatGPT of OpenAI, Antigravity and Gemini of Google, and Kimi of Moonshot AI. You need your own account for each agent.</p>
       <p>Fonts: Inter and Space Grotesk, <a href="fonts/INTER_OFL.txt">SIL Open Font License</a>.</p>
     </footer>
   </main>
