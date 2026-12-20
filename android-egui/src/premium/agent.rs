@@ -81,8 +81,13 @@ fn capture_redemptions() {
             });
         let ctx = context.unwrap();
         harness.run_steps(8);
-        let state = &mut harness.state_mut().premium;
         let name = if chat { "chat" } else { "manual" };
+        harness
+            .render()
+            .unwrap()
+            .save(dir.join(format!("{name}-idle.png")))
+            .unwrap();
+        let state = &mut harness.state_mut().premium;
         if chat {
             state.closed = true;
             let prompt = state
@@ -102,7 +107,7 @@ fn capture_redemptions() {
         }
         assert_eq!(state.message, "Gift activated");
         assert!(state.activated.is_some());
-        for i in 0..96 {
+        for i in 0..120 {
             harness.step();
             harness
                 .render()

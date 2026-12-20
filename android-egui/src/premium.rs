@@ -1,8 +1,12 @@
 mod agent;
+mod burst;
+mod draw;
 mod eclipse;
+mod headline;
 mod sky;
 use crate::{
     fonts::{Weight, display},
+    fx::Fx,
     style::Icon,
     style::{self, ButtonKind},
     text_field::{self, FieldKind, TextFieldOptions},
@@ -48,7 +52,7 @@ pub struct Preview {
     pub closed: bool,
     pending: Option<agent::Request>,
     expanded: bool,
-    activated: Option<f64>,
+    activated: Option<burst::Burst>,
     file: Option<PathBuf>,
     input: String,
     until: u64,
@@ -107,10 +111,12 @@ impl Preview {
         self.message = match self.redeem(PUBLIC) {
             Ok(()) => {
                 self.expanded = false;
-                let fx = crate::fx::Fx::of(ctx);
-                self.activated = fx
-                    .full()
-                    .then_some(fx.deco() + if chat { sky::FLIGHT } else { 0. });
+                let fx = Fx::of(ctx);
+                let lead = if chat { burst::FLIGHT } else { burst::GATHER };
+                self.activated = fx.full().then_some(burst::Burst {
+                    start: fx.deco() + lead,
+                    chat,
+                });
                 "Gift activated"
             }
             Err(e) => e,
@@ -119,33 +125,43 @@ impl Preview {
     }
     pub fn show(&mut self, ui: &mut egui::Ui, safe: egui::Rect) {
         let p = &sky::palette();
-        style::apply_visuals(ui.ctx(), p, false);
-        crate::fonts::set_mode(ui.ctx(), crate::settings::FontMode::default());
+        let ctx = ui.ctx().clone();
+        style::apply_visuals(&ctx, p, false);
+        crate::fonts::set_mode(&ctx, crate::settings::FontMode::default());
         ui.reset_style();
-        sky::paint(ui, self.activated);
+        let t = now();
+        let active = self.until > t;
+        let lit =
+            ctx.animate_value_with_time(egui::Id::unique("premium lit"), active as u8 as f32, 0.8);
+        let since = self.activated.and_then(|b| b.since(Fx::of(&ctx)));
+        sky::paint(ui, burst::surge(since));
+        let under = ctx.layer_painter(egui::LayerId::background());
+        let slot = under.add(egui::Shape::Noop);
+        let reveal = burst::reveal(self.activated, since);
+        let mut hero = safe.center_top();
         ui.scope_builder(egui::UiBuilder::new().max_rect(safe.shrink(16.)), |ui| {
+            ui.multiply_opacity(reveal);
             egui::ScrollArea::vertical().show(ui, |ui| {
                 let top = ui.cursor().min;
-                eclipse::paint(ui, p, self.activated);
+                ui.add_space(18. * (1. - reveal));
+                hero = eclipse::paint(ui, p, lit, burst::flare(since));
                 ui.vertical_centered(|ui| {
-                    ui.label(
-                        egui::RichText::new("Naron Premium")
-                            .font(display(Weight::W700, 28.))
-                            .color(p.text),
-                    );
-                    let t = now();
-                    ui.label(match self.until {
-                        0 => "Preview · No active plan".into(),
-                        u64::MAX => "Lifetime access".into(),
-                        end if end <= t => "Gift expired".into(),
+                    let sweep = since.filter(|s| (0.0..1.4).contains(s)).map(|s| s / 1.4);
+                    headline::title(ui, "Naron Premium", p, sweep);
+                    ui.add_space(6.);
+                    let status = match self.until {
+                        0 => "PREVIEW · NO ACTIVE PLAN".into(),
+                        u64::MAX => "LIFETIME ACCESS".into(),
+                        end if end <= t => "GIFT EXPIRED".into(),
                         end => {
                             ui.ctx()
                                 .request_repaint_after(std::time::Duration::from_secs(
                                     (end - t).min(60),
                                 ));
-                            format!("Gift active · {} days left", (end - t).div_ceil(86400))
+                            format!("GIFT ACTIVE · {} DAYS LEFT", (end - t).div_ceil(86400))
                         }
-                    });
+                    };
+                    headline::status(ui, p, &status, active);
                 });
                 ui.add_space(16.);
                 style::card(ui, p, None, |ui| {
@@ -175,42 +191,55 @@ impl Preview {
                         .enumerate()
                         {
                             let ui = &mut cols[idx];
-                            let fx = crate::fx::Fx::of(ui.ctx());
-                            let tint = if idx == 1 {
-                                Some(crate::fx::mix(
-                                    p.agent[0],
-                                    p.agent[2],
-                                    0.5 + 0.5 * (fx.deco() as f32).sin(),
-                                ))
-                            } else {
-                                None
-                            };
-                            style::card(ui, p, tint, |ui| {
-                                ui.vertical_centered(|ui| {
-                                    style::field_label(ui, title);
-                                    ui.label(
-                                        egui::RichText::new(price)
-                                            .font(display(Weight::W700, 27.))
-                                            .color(p.text),
-                                    );
-                                    ui.label(if idx == 0 { "Per month" } else { "Pay once" });
-                                    let link = url
-                                        .filter(|u| u.starts_with("https://buy.stripe.com/test_"));
-                                    if let Some(url) = link
-                                        && style::button(
-                                            ui,
-                                            ButtonKind::Secondary,
-                                            None,
-                                            "Select",
-                                            p,
-                                            true,
-                                        )
-                                        .clicked()
-                                    {
-                                        crate::platform::open_url(ui.ctx(), url);
-                                    }
-                                });
+                            let best = idx == 1;
+                            let card = ui.scope(|ui| {
+                                style::card(ui, p, best.then_some(p.agent[1]), |ui| {
+                                    ui.vertical_centered(|ui| {
+                                        style::field_label(ui, title);
+                                        ui.label(
+                                            egui::RichText::new(price)
+                                                .font(display(Weight::W700, 27.))
+                                                .color(p.text),
+                                        );
+                                        ui.label(if idx == 0 { "Per month" } else { "Pay once" });
+                                        let link = url.filter(|u| {
+                                            u.starts_with("https://buy.stripe.com/test_")
+                                        });
+                                        if let Some(url) = link
+                                            && style::button(
+                                                ui,
+                                                if best {
+                                                    ButtonKind::Primary
+                                                } else {
+                                                    ButtonKind::Secondary
+                                                },
+                                                None,
+                                                "Select",
+                                                p,
+                                                true,
+                                            )
+                                            .clicked()
+                                        {
+                                            crate::platform::open_url(ui.ctx(), url);
+                                        }
+                                    });
+                                })
                             });
+                            if best {
+                                let spin = Fx::of(ui.ctx()).deco() as f32 * 40.;
+                                crate::fx::gradient_border(
+                                    ui.painter(),
+                                    card.response.rect,
+                                    p.corners.card,
+                                    1.5,
+                                    spin,
+                                    &[
+                                        (0., p.agent[1]),
+                                        (0.45, crate::style::alpha(p.agent[2], 0.35)),
+                                        (1., p.agent[0]),
+                                    ],
+                                );
+                            }
                         }
                     });
                     ui.add_space(6.);
@@ -278,13 +307,27 @@ impl Preview {
                         });
                     }
                 }
-                if !self.message.is_empty() {
-                    ui.label(self.message);
-                }
-                self.closed =
-                    style::button(ui, ButtonKind::Ghost, None, "Close preview", p, true).clicked();
+                ui.add_space(12.);
+                ui.vertical_centered(|ui| {
+                    if !self.message.is_empty() {
+                        let ok = self.message == "Gift activated";
+                        ui.label(egui::RichText::new(self.message).color(if ok {
+                            p.ink
+                        } else {
+                            p.danger
+                        }));
+                        ui.add_space(4.);
+                    }
+                    self.closed =
+                        style::button(ui, ButtonKind::Ghost, None, "Close preview", p, true)
+                            .clicked();
+                });
             });
         });
+        if let (Some(b), Some(s)) = (self.activated, since) {
+            under.set(slot, egui::Shape::Vec(burst::behind(&ctx, p, hero, s)));
+            burst::above(&ctx, p, hero, b, s);
+        }
     }
 }
 

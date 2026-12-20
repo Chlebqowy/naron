@@ -1,9 +1,10 @@
+use super::draw;
 use crate::{
     fx::Fx,
     style::{Palette, alpha},
     theme::hex,
 };
-use egui::{Mesh, Stroke, Ui, vec2};
+use egui::{Mesh, Ui, vec2};
 pub(super) fn palette() -> Palette {
     let colors = [
         0xffe6a3, 0xffb557, 0xb390ff, 0xffdc98, 0x834bc2, 0x653ebb, 0x542879, 0x120e2c, 0x100b23,
@@ -11,7 +12,8 @@ pub(super) fn palette() -> Palette {
     ];
     Palette::from_tokens(|i| hex(colors[i]))
 }
-pub(super) fn paint(ui: &Ui, start: Option<f64>) {
+/// The fixed aurora sky; `surge` (0..1) brightens it during a celebration.
+pub(super) fn paint(ui: &Ui, surge: f32) {
     let ctx = ui.ctx();
     let fx = Fx::of(ctx);
     fx.animate(ctx);
@@ -58,7 +60,10 @@ pub(super) fn paint(ui: &Ui, start: Option<f64>) {
             .into_iter()
             .enumerate()
             {
-                mesh.colored_vertex(r.min + vec2(x, y + offset * width), alpha(hex(color), a));
+                mesh.colored_vertex(
+                    r.min + vec2(x, y + offset * width * (1. + 0.4 * surge)),
+                    alpha(hex(color), (a * (1. + 1.3 * surge)).min(1.)),
+                );
                 if i > 0 && k > 0 {
                     let n = i * 6 + k as u32;
                     mesh.add_triangle(n - 7, n - 6, n);
@@ -82,69 +87,15 @@ pub(super) fn paint(ui: &Ui, start: Option<f64>) {
     let phase = (t * 0.2).fract() * 6.;
     if fx.full() && phase < 1. {
         let head = r.min + vec2(w * (1. - phase), phase * h * 0.32);
-        for i in 0..20 {
-            let d = vec2(4., -1.6);
-            p.line_segment(
-                [head + d * i as f32, head + d * (i + 1) as f32],
-                Stroke::new(1., alpha(hex(0xffdc99), 0.8 - i as f32 * 0.04)),
-            );
-        }
-    }
-    if let Some(start) = start
-        && fx.full()
-    {
-        if fx.deco() < start {
-            trail(ctx, (1. - (start - fx.deco()) / FLIGHT) as f32);
-        }
-        let q = ((fx.deco() - start) / 2.4) as f32;
-        if (0.0..1.0).contains(&q) {
-            let c = r.center_top() + vec2(0., 85.);
-            let fade = (1. - q).powi(2);
-            let radius = h * (1. - (1. - q).powi(3));
-            for i in 0..18 {
-                p.circle_stroke(
-                    c,
-                    radius + i as f32 * 2.,
-                    Stroke::new(2., alpha(hex(0xffcf77), fade * 0.5 / (i + 1) as f32)),
-                );
-            }
-            for i in 0..115 {
-                let a = i as f32 * 2.4;
-                let dir = vec2(a.cos(), a.sin());
-                let pos = c
-                    + dir * (32. + radius * (0.1 + (i % 13) as f32 * 0.066))
-                    + vec2(0., q * q * 235.);
-                p.line_segment(
-                    [pos, pos + dir * (2. + 10. * fade)],
-                    Stroke::new(
-                        1.6,
-                        alpha(hex(if i % 3 == 0 { 0xd399ff } else { 0xffd989 }), 1. - q),
-                    ),
-                );
-            }
-        }
-    }
-}
-
-pub(super) const FLIGHT: f64 = 0.92;
-fn trail(ctx: &egui::Context, progress: f32) {
-    let r = ctx.content_rect();
-    let p = ctx.layer_painter(egui::LayerId::new(
-        egui::Order::Foreground,
-        egui::Id::unique("gift flight"),
-    ));
-    let from = r.center_bottom() - vec2(0., 54.);
-    let to = r.center_top() + vec2(0., 85.);
-    for i in (0..45).rev() {
-        let u = (progress - i as f32 * 0.006).clamp(0., 1.);
-        let pos = from
-            + (to - from) * (u * u * (3. - 2. * u))
-            + vec2((u * std::f32::consts::TAU).sin() * r.width() * 0.22, 0.);
-        let f = 1. - i as f32 / 45.;
-        p.circle_filled(pos, 12. * f, alpha(hex(0xffaa44), 0.065 * f));
-        p.circle_filled(pos, 3.8 * f, alpha(hex(0xffe6a3), f));
-        if i == 0 {
-            p.circle_filled(pos, 4., hex(0xffffff));
-        }
+        let fade = (1. - phase) * phase.min(0.15) / 0.15;
+        let points: Vec<_> = (0..24)
+            .map(|i| head + vec2(4., -1.6) * i as f32 * 3.)
+            .collect();
+        let mut mesh = Mesh::default();
+        draw::ribbon(&mut mesh, &points, |u| {
+            (2.2 * (1. - u), alpha(hex(0xffdc99), fade * (1. - u)))
+        });
+        draw::flare(&mut mesh, head, 10., alpha(hex(0xffffff), fade));
+        p.add(mesh);
     }
 }

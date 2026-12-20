@@ -195,7 +195,10 @@ build-time public key and persists the signed grant separately from settings.
 Stripe test links open externally and do not change access. No features are gated.
 See [issuer and sandbox setup](tools/premium/README.md).
 
-The preview has its own fixed palette and procedural sky. For explicit chat
+The preview has its own fixed palette and procedural sky (`premium/sky.rs`),
+eclipse hero (`eclipse.rs`), title and status pill (`headline.rs`) and gift
+celebration (`burst.rs`), all built from the mesh primitives in `draw.rs`.
+Run the ignored `capture_redemptions` test to render both redemptions. For explicit chat
 redemption, `premium/agent.rs` holds the verified gift in memory and sends
 a random challenge through the existing composer. A matching final reply
 in the requesting session triggers the same local redemption as the form.
