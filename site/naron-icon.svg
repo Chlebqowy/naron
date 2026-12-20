@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="14 14 80 80" width="512" height="512">
-  <!-- Naron's launcher icon (android/app/src/native/res/drawable/ic_launcher_egui_*.xml), cropped to the
-       adaptive icon's visible area. Keep the two in sync. -->
+  <!-- Naron's Antigravity-blue launcher icon (android/app/src/main/res/drawable/ic_launcher_*.xml), cropped to the
+       adaptive icon's visible area. Keep the two in sync. The app's own default is the orange one. -->
   <defs>
     <linearGradient id="bg" gradientUnits="userSpaceOnUse" x1="12" y1="8" x2="96" y2="100">
       <stop offset="0" stop-color="#191B24"/>
@@ -8,14 +8,14 @@
       <stop offset="1" stop-color="#161A2E"/>
     </linearGradient>
     <radialGradient id="glow" gradientUnits="userSpaceOnUse" cx="54" cy="54" r="42">
-      <stop offset="0" stop-color="#F74C00" stop-opacity="0.25"/>
-      <stop offset="0.65" stop-color="#6A2A24" stop-opacity="0.094"/>
+      <stop offset="0" stop-color="#2887ED" stop-opacity="0.25"/>
+      <stop offset="0.65" stop-color="#24236A" stop-opacity="0.094"/>
       <stop offset="1" stop-color="#1F2023" stop-opacity="0"/>
     </radialGradient>
     <linearGradient id="ring" gradientUnits="userSpaceOnUse" x1="24" y1="46" x2="84" y2="62">
-      <stop offset="0" stop-color="#FFB347"/>
-      <stop offset="0.5" stop-color="#F74C00"/>
-      <stop offset="1" stop-color="#CE422B"/>
+      <stop offset="0" stop-color="#36BDD8"/>
+      <stop offset="0.5" stop-color="#2887ED"/>
+      <stop offset="1" stop-color="#5E5BF5"/>
     </linearGradient>
   </defs>
   <rect width="108" height="108" fill="url(#bg)"/>
@@ -23,6 +23,6 @@
   <ellipse cx="54" cy="54" rx="30" ry="13" transform="rotate(-28 54 54)" fill="none" stroke="url(#ring)" stroke-width="3.2"/>
   <circle cx="54" cy="54" r="18" fill="#232632" stroke="#3A4258" stroke-width="1.2"/>
   <path d="M46 45.5 56.5 54 46 62.5" fill="none" stroke="#E2E9FF" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M58 61.5h6.5" fill="none" stroke="#FFB347" stroke-width="3.4" stroke-linecap="round"/>
+  <path d="M58 61.5h6.5" fill="none" stroke="#36BDD8" stroke-width="3.4" stroke-linecap="round"/>
   <circle cx="78.5" cy="39.5" r="3.6" fill="#E2E9FF"/>
 </svg>
