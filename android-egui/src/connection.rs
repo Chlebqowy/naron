@@ -24,6 +24,8 @@ pub enum Status {
     Connecting,
     Connected,
     Offline,
+    /// No bridge was chosen yet (first-time setup) or wanted (only an API key).
+    NotSetUp,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -71,6 +73,8 @@ pub struct Connection {
     last_error: Option<String>,
     session_request: Option<(u64, Instant)>,
     pub session_result: Option<Result<SessionChange, String>>,
+    /// Nothing connects or starts by itself until the user sets up a bridge (`Settings::no_bridge`).
+    held: bool,
     /// demo: fixed status, no socket (`demo.rs`)
     demo: Option<Status>,
 }
@@ -105,9 +109,40 @@ impl Connection {
         }
     }
 
+    /// Whether automatic connections are off because no bridge is set up.
+    pub(crate) fn held(&self) -> bool {
+        self.held
+    }
+
+    /// Closes any connection and stops connecting by itself, until [`Self::release`].
+    pub(crate) fn hold(&mut self) {
+        self.held = true;
+        self.client = None;
+        self.key = None;
+        self.hello = None;
+        self.state = None;
+        self.last_error = None;
+        self.termux_sent = None;
+        self.interrupt_session_request();
+    }
+
+    /// The user set up or picked a bridge. Every connection they ask for also does this.
+    pub(crate) fn release(&mut self) {
+        self.held = false;
+    }
+
+    /// First-time Termux setup with the bundled bridge; opens Termux.
+    pub(crate) fn bootstrap_termux(&mut self) -> bool {
+        let ok = platform::bootstrap_termux();
+        if ok {
+            self.release();
+        }
+        ok
+    }
+
     /// Connects to `target` unless already connected (or connecting) to exactly that.
     pub fn ensure(&mut self, target: &BridgeTarget, ctx: &egui::Context) {
-        if self.demo.is_some() {
+        if self.demo.is_some() || self.held {
             return; // demo
         }
         let key = (target.id.clone(), target.ws_target());
@@ -126,6 +161,7 @@ impl Connection {
     }
 
     fn connect_socket(&mut self, target: &BridgeTarget, ctx: &egui::Context, termux_sent: bool) {
+        self.release();
         let key = (target.id.clone(), target.ws_target());
         let target_changed = self.key.as_ref() != Some(&key);
         self.interrupt_session_request();
@@ -347,6 +383,9 @@ impl Connection {
         if let Some(s) = self.demo {
             return s; // demo
         }
+        if self.held {
+            return Status::NotSetUp;
+        }
         match &self.state {
             Some(ConnState::Connected) => Status::Connected,
             None => Status::Offline,
@@ -447,6 +486,21 @@ mod tests {
         ed.sync_host(&conn);
         assert!(ed.on_host(&conn));
         assert!(ed.is_dirty());
+    }
+
+    #[test]
+    fn nothing_connects_before_a_bridge_is_set_up() {
+        let ctx = egui::Context::default();
+        let mut conn = Connection::default();
+        conn.hold();
+        conn.ensure(&BridgeTarget::phone(), &ctx);
+        assert!(conn.client.is_none());
+        assert_eq!(conn.status(), Status::NotSetUp);
+        // Asking for a connection is the user's choice, and lasts.
+        conn.connect(&BridgeTarget::phone(), &ctx);
+        assert!(conn.client.is_some() && !conn.held());
+        conn.hold();
+        assert!(conn.client.is_none() && conn.error_text().is_none());
     }
 
     #[test]

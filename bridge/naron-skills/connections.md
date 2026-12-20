@@ -7,7 +7,7 @@ description: How Naron connects - Termux bridge on the phone, PC bridge, pairing
 
 Naron is a client app. The agents (agy, claude, codex, kimi, local models) run on a **bridge**, a Node server (`bridge/server.mjs`) running in one of two places:
 - **This phone, in Termux.**
-  - Naron asks for permission to run Termux commands on a fresh launch when the permission is available and still needed. Without Termux, there is no such prompt.
+  - When this phone's bridge is in use, Naron asks for permission to run Termux commands at launch if it is still needed. Without Termux, or during first-time setup, there is no such prompt.
   - The bridge lives in `~/.naron/bridge`.
   - It listens on `127.0.0.1:8787`.
   - Encrypted peer links use port `8788`.
@@ -16,6 +16,17 @@ Naron is a client app. The agents (agy, claude, codex, kimi, local models) run o
   - It prints a token and a pairing link.
 
 The bridge's state (sessions, logs, these skills) lives in the XDG state folder `naron` (Local AppData on Windows).
+
+## First launch
+
+A new install opens "Welcome to Naron" and asks "Where do you want to run AI?". Nothing connects before the user chooses.
+- **"On my computer"** opens Settings → Bridges, where the pairing link goes into "Quick pair".
+- **"On this phone"** lists the Termux steps, with "Allow Termux access", "Set up Termux" and "Open Termux".
+- **"With an API key"** picks a provider, tests the key, picks a model and opens a chat. Chat only.
+
+"Back" returns to the choice, and the place is kept if the app closes. To see it again: Settings → Bridges → "Guided setup". That changes nothing until something new is set up. Installs that already have settings skip it.
+
+If nothing is set up yet, the chat shows "Not set up" with a button that opens the same pages.
 
 ## First-time phone setup
 
@@ -34,7 +45,7 @@ The bridge's state (sessions, logs, these skills) lives in the XDG state folder 
 1. Run the bridge on the PC.
 2. On the phone, go to Settings → Bridges → "A PC bridge".
 3. Either:
-   - paste the PC's pairing link into "Quick pair" and tap "Apply", then confirm the same six-digit code on both devices, or
+   - paste the PC's pairing link into "Quick pair" and tap "Apply". A link from Acrux or Meissa then shows the same six-digit code on both devices to confirm. A link printed by `server.mjs --lan --print-pairing` or `start-pc.ps1` has no code: tap "Save settings" to connect, or
    - type the "Bridge URL" and "Auth token" by hand.
 
 **Remote access.** Connections other than localhost use HTTPS/WSS with a pinned certificate. For access away from home, a Tailscale address works as the Bridge URL.
@@ -60,7 +71,9 @@ Two ways to use it:
 
 Settings → Accounts → "Direct APIs": pick Gemini, Anthropic, OpenAI, Kimi or a Custom OpenAI-compatible URL, enter a key, then tap "Test & fetch models".
 - It gives chat only: no tools, files or shell.
-- Keys stay on the device.
+- Keys stay on the device, encrypted with Android's key store. If that fails, the key is not saved and Naron says so.
+- "Test & fetch models" says whether the key was rejected, the service couldn't be reached, or it took too long (20 s).
+- With only an API key set up, Naron never contacts a bridge or Termux. The status chip shows "Direct API".
 
 ## Cloud conversations
 

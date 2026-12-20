@@ -1,48 +1,41 @@
 //! Terms of Service consent modal and AI accuracy/safety notice shown before installing
 //! an agent CLI or enabling a Direct API provider.
 
-use super::*;
+use crate::fonts::{Family, Weight};
+use crate::fx::{self, Floating};
+use crate::settings::DirectApiEntry;
+use crate::style::{Icon, Palette, paint_icon};
+use crate::theme::{Tone, fade};
 use crate::tos::{AI_WARNING_BODY, AI_WARNING_TITLE, TosAction, TosSubject};
+use crate::widgets::*;
+use crate::{NaronApp, platform};
+use egui::{Id, Rect, Sense, Stroke, Ui, UiBuilder, vec2};
+use naron_proto::{Backend, request};
 
 const MODAL_W: f32 = 380.0;
 const MODAL_PAD: f32 = 16.0;
 
+/// What waits for the user's agreement.
 #[derive(Debug, Clone)]
-pub(super) struct PendingTos {
+pub(crate) struct PendingTos {
     pub subject: TosSubject,
     pub action: TosAction,
     pub agreed: bool,
 }
 
 impl NaronApp {
-    /// Opens the TOS consent modal for `subject`. If already accepted and not `ReviewOnly`,
-    /// runs `action` immediately without prompting again.
-    pub(super) fn request_tos_or_run(
-        &mut self,
-        s: &mut SettingsSheet,
-        subject: TosSubject,
-        action: TosAction,
-    ) {
-        let already = self.settings.has_accepted_tos(subject.key());
-        if already && action != TosAction::ReviewOnly {
-            self.execute_tos_action(s, action);
-            return;
-        }
-        s.tos_modal = Some(PendingTos {
-            subject,
-            action,
-            agreed: already,
-        });
+    /// Asks for consent to `subject`'s terms, then runs `action`. Terms accepted earlier are not
+    /// asked for again, except to review them.
+    pub(crate) fn request_tos(&mut self, subject: TosSubject, action: TosAction) {
+        let agreed = self.settings.has_accepted_tos(subject.key());
+        self.tos_modal = Some(PendingTos { subject, action, agreed });
     }
 
     pub(crate) fn close_tos_modal(&mut self) -> bool {
-        self.sheet
-            .as_mut()
-            .and_then(|s| s.tos_modal.take())
-            .is_some()
+        self.tos_modal.take().is_some()
     }
 
-    pub(super) fn execute_tos_action(&mut self, s: &mut SettingsSheet, action: TosAction) {
+    fn execute_tos_action(&mut self, action: TosAction) {
         match action {
             TosAction::InstallCli { backend, update } => {
                 let name = match backend {
@@ -62,27 +55,39 @@ impl NaronApp {
                     request::setup_install(backend)
                 });
             }
-            TosAction::EnableApi { provider } => {
-                let draft = s.direct_api.entry_mut(provider);
-                draft.enabled = true;
-                *self.settings.direct_api.entry_mut(provider) = draft.clone();
+            TosAction::EnableApi { provider, open_chat } => {
+                let Some(entry) = self.api_draft.take() else { return };
+                if let Some(sheet) = self.sheet.as_mut() {
+                    sheet.direct_api.entry_mut(provider).enabled = true;
+                }
+                *self.settings.direct_api.entry_mut(provider) = DirectApiEntry { enabled: true, ..entry };
                 self.mark_dirty();
-                self.toast(format!("{} enabled", provider.label()));
+                if open_chat {
+                    self.finish_api_setup(provider);
+                } else {
+                    self.toast(format!("{} enabled", provider.label()));
+                }
             }
             TosAction::ReviewOnly => {}
         }
     }
 
-    pub(super) fn tos_modal(
-        &mut self,
-        ctx: &egui::Context,
-        safe: Rect,
-        s: &mut SettingsSheet,
-        env: &fx::Env<'_>,
-        pal: &Palette,
-    ) {
-        let Some(mut pending) = s.tos_modal.clone() else {
+    /// The consent modal over whatever asked (Settings, first-time setup), while one is pending.
+    pub(crate) fn tos_modal(&mut self, ctx: &egui::Context, safe: Rect, pal: &Palette) {
+        let Some(mut pending) = self.tos_modal.take() else {
             return;
+        };
+        if pending.action != TosAction::ReviewOnly && self.settings.has_accepted_tos(pending.subject.key()) {
+            self.execute_tos_action(pending.action);
+            return;
+        }
+        let tokens = fx::Tokens::resolve(self.settings.theme, pal, None);
+        let env = &fx::Env {
+            t: &tokens,
+            frost: None,
+            busy: false,
+            launching: false,
+            fx: fx::Fx::of(ctx),
         };
         let subject = pending.subject;
         let mut cancel = false;
@@ -164,15 +169,12 @@ impl NaronApp {
             });
         });
 
-        if cancel || dismissed {
-            s.tos_modal = None;
-        } else if confirm {
-            s.tos_modal = None;
+        if confirm {
             self.settings.accept_tos(subject.key());
             self.mark_dirty();
-            self.execute_tos_action(s, pending.action);
-        } else {
-            s.tos_modal = Some(pending);
+            self.execute_tos_action(pending.action);
+        } else if !cancel && !dismissed {
+            self.tos_modal = Some(pending);
         }
     }
 
@@ -259,9 +261,12 @@ fn notice_modal(
     let opening = !ctx.memory(|m| m.areas().visible_last_frame(&area.layer()));
     egui::Modal::new(id)
         .area(area)
-        .backdrop_color(pal.scrim)
+        .backdrop_color(egui::Color32::TRANSPARENT)
         .frame(egui::Frame::NONE)
         .show(ctx, |ui| {
+            // egui's own backdrop leaves the status bar strip bright.
+            let full = ctx.viewport_rect();
+            ui.painter().with_clip_rect(full).rect_filled(full, 0.0, pal.scrim);
             let outer = Rect::from_min_size(ui.cursor().min, vec2(width, max_height));
             let pad = MODAL_PAD.min(width.min(max_height) * 0.25);
             let inner = outer.shrink(pad);
@@ -322,7 +327,7 @@ fn update_notice_stays_centered_and_fits_after_resize() {
         .build_eframe(|cc| {
             let demo = crate::DemoOptions::from_hash("state=populated&open=settings&effects=fast").unwrap();
             let mut app = NaronApp::with_demo(cc, demo);
-            app.sheet.as_mut().unwrap().tos_modal = Some(PendingTos {
+            app.tos_modal = Some(PendingTos {
                 subject,
                 action: TosAction::InstallCli { backend: Backend::Codex, update: true },
                 agreed: false,

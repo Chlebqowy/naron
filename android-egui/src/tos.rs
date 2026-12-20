@@ -33,7 +33,8 @@ pub enum TosSubject {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TosAction {
     InstallCli { backend: Backend, update: bool },
-    EnableApi { provider: ApiProvider },
+    /// Saves `NaronApp::api_draft` as the provider's settings; `open_chat` ends first-time setup there.
+    EnableApi { provider: ApiProvider, open_chat: bool },
     ReviewOnly,
 }
 

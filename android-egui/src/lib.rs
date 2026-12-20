@@ -20,6 +20,7 @@ pub mod chat_subagents;
 mod composer;
 pub mod config_host;
 pub mod connection;
+mod consent;
 mod crash;
 mod demo;
 mod diff_text;
@@ -31,6 +32,8 @@ mod external_open;
 pub mod fonts;
 pub mod fx;
 mod guide;
+mod onboarding;
+mod pairing;
 pub mod icons;
 mod images;
 mod keep_running;
@@ -56,6 +59,7 @@ pub mod theme;
 pub mod tos;
 pub mod usage;
 mod version;
+mod widgets;
 mod workspace;
 
 use backdrop::{Agent, Backdrop};
@@ -171,6 +175,14 @@ pub struct NaronApp {
     sheet: Option<SettingsSheet>,
     /// One-time confirmation modal before switching into `auto` (bypass permissions) mode.
     auto_mode_prompt: Option<bool>,
+    /// First-time setup on the screen (`onboarding.rs`).
+    onboarding: Option<onboarding::Onboarding>,
+    /// Terms waiting for the user's agreement, over whatever asked.
+    tos_modal: Option<consent::PendingTos>,
+    /// The API settings to save once its provider's terms are accepted.
+    api_draft: Option<settings::DirectApiEntry>,
+    /// The automatic Termux permission request happened in this run.
+    termux_permission_asked: bool,
     settings_live: SettingsLive,
     termux_status_queried: bool,
     bridge_update_pushed: bool,
@@ -219,7 +231,9 @@ impl NaronApp {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         let store = platform::data_dir();
         let settings = store.as_deref().map(Settings::load).unwrap_or_default();
-        Self::with_settings(cc, settings, store)
+        let mut app = Self::with_settings(cc, settings, store);
+        app.resume_setup();
+        app
     }
 
     /// The app with given settings, saved to `store` when it changes (`None`: never saved).
@@ -243,13 +257,17 @@ impl NaronApp {
         composer.effort_pref = settings.agents.effective_effort(&initial_model).to_owned();
         let initial_fallback = composer.mode_pref.clone();
         composer.mode_pref = settings.agents.effective_mode(settings.agent, &initial_fallback).to_owned();
+        let mut conn = Connection::default();
+        if settings.no_bridge {
+            conn.hold();
+        }
         Self {
             started: Instant::now(),
             demo_clock: None,
             settings,
             store,
             dirty_since: None,
-            conn: Connection::default(),
+            conn,
             direct_chat,
             active_tab: ViewTab::Chat,
             previous_tab: ViewTab::Chat,
@@ -278,6 +296,10 @@ impl NaronApp {
             backdrop,
             sheet: None,
             auto_mode_prompt: None,
+            onboarding: None,
+            tos_modal: None,
+            api_draft: None,
+            termux_permission_asked: false,
             settings_live: SettingsLive::default(),
             termux_status_queried: false,
             bridge_update_pushed: false,
@@ -315,8 +337,12 @@ impl NaronApp {
         }
     }
 
+    /// The user's effects, with decorative loops parked on a phone that has animations off.
     fn effects(&self) -> Effects {
-        self.settings.effects()
+        match self.settings.effects() {
+            Effects::Full if platform::reduced_motion() => Effects::Fast,
+            effects => effects,
+        }
     }
 
     fn mark_dirty(&mut self) {
@@ -328,14 +354,22 @@ impl NaronApp {
         let Some(since) = self.dirty_since else { return };
         let wait = Duration::from_millis(400);
         if force || since.elapsed() >= wait {
-            self.dirty_since = None;
-            if let Some(dir) = &self.store
-                && let Err(e) = self.settings.save(dir)
-            {
-                log::warn!("saving settings: {e}");
-            }
+            self.save_now();
         } else {
             ctx.request_repaint_after(wait - since.elapsed());
+        }
+    }
+
+    /// Writes the settings to disk now.
+    fn save_now(&mut self) {
+        self.dirty_since = None;
+        if let Some(dir) = &self.store
+            && let Err(e) = self.settings.save(dir)
+        {
+            log::warn!("saving settings: {e}");
+        }
+        if platform::take_key_store_failure() {
+            self.toast("This phone couldn't encrypt your API key, so it wasn't saved");
         }
     }
 
@@ -415,6 +449,12 @@ impl eframe::App for NaronApp {
             self.keyboard_hint_until = Some(Instant::now() + Duration::from_secs(8));
         }
 
+        self.track_setup();
+        // Only once this phone's Termux is in use, not for a computer or an API key.
+        if !self.termux_permission_asked && !self.conn.held() && self.settings.active().is_this_phone() {
+            self.termux_permission_asked = true;
+            platform::request_termux_permission(true);
+        }
         // Connection: events in, and (re)connect unless the user is editing targets.
         if self.sheet.is_none() {
             let previous_origin = self.conn.origin;
@@ -431,8 +471,11 @@ impl eframe::App for NaronApp {
             }
         }
         events.extend(self.direct_chat.poll());
-        self.poll_external_open(&ctx);
-        self.poll_home_button(&ctx);
+        if self.onboarding.is_none() {
+            // What other apps asked for waits until setup is closed.
+            self.poll_external_open(&ctx);
+            self.poll_home_button(&ctx);
+        }
         self.handle_session_result();
         self.ingest_skills(&events, &ctx);
         self.ingest_usage_analytics(&events, &ctx);
@@ -589,6 +632,10 @@ impl eframe::App for NaronApp {
                 // The menu over Settings closes before the sheet.
             } else if self.sheet.is_some() {
                 self.close_sheet(&ctx);
+            } else if self.onboarding.is_some() {
+                if !platform::hide_keyboard() && !self.setup_back() && browser_back {
+                    platform::move_task_to_back();
+                }
             } else if !docked && self.drawer_open {
                 if !self.drawer.cancel_rename() {
                     self.dismiss_drawer();
@@ -610,7 +657,12 @@ impl eframe::App for NaronApp {
         let main_screen = Rect::from_min_max(pos2(screen.left() + drawer_w, screen.top()), screen.max);
         let main_safe = Rect::from_min_max(pos2(safe.left().max(main_screen.left()), safe.top()), safe.max);
 
+        let setup = self.onboarding.is_some();
         egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| {
+            if setup {
+                self.setup_screen(ui, safe, &pal);
+                return;
+            }
             if docked {
                 self.docked_drawer(ui, drawer_rect, safe, screen, &pal);
             }
@@ -633,7 +685,8 @@ impl eframe::App for NaronApp {
         });
         if self.sheet.is_some() {
             self.settings_sheet(&ctx, screen, safe, &pal);
-        } else if !self.workspace_modal(&ctx, main_screen, main_safe, &pal)
+        } else if !setup
+            && !self.workspace_modal(&ctx, main_screen, main_safe, &pal)
             && !self.analytics_modal(&ctx, main_screen, main_safe, &pal)
             && !self.changes_modal(&ctx, main_screen, main_safe, &pal)
             && !self.apps_modal(&ctx, main_screen, main_safe, &pal)
@@ -641,6 +694,7 @@ impl eframe::App for NaronApp {
         {
             self.sessions_drawer(&ctx, screen, safe, &pal);
         }
+        self.tos_modal(&ctx, safe, &pal);
         self.auto_mode_modal(&ctx, safe, &pal);
         self.paint_toast(&ctx, safe, &pal);
         self.paint_keyboard_hint(&ctx, safe, &pal);
@@ -1018,6 +1072,13 @@ impl NaronApp {
             Status::StartingTermux => ("Starting", "…", "Termux", pal.info),
             Status::Connecting => ("Connecting", "…", target.label.as_str(), pal.info),
             Status::Offline => ("Offline", "!", target.label.as_str(), pal.danger),
+            Status::NotSetUp => {
+                let chip = Chip { icon: Some(Icon::Plus), dot: None, text: "Set up", fg: pal.text_secondary, bg: pal.surface, border: pal.border, max_width };
+                if chip.show(ui).on_hover_text("Set up a connection").clicked() {
+                    self.revisit_setup(onboarding::Page::Welcome);
+                }
+                return;
+            }
         };
         let text = if compact { format!("{label} {glyph}") } else { format!("{state} · {label}") };
         let icon = if target.kind == TargetKind::Phone { Icon::Phone } else { Icon::Laptop };
@@ -1120,6 +1181,7 @@ impl NaronApp {
                             Status::StartingTermux => Some("Starting Termux bridge…"),
                             Status::Connecting => Some("Connecting to bridge…"),
                             Status::Offline => Some("Connect to a bridge or add an API key…"),
+                            Status::NotSetUp => Some("Set up a connection first…"),
                         }
                     };
                     let available_models = if direct_ready {
@@ -1242,6 +1304,7 @@ impl NaronApp {
                                     pal,
                                     "Starting Termux bridge…",
                                     "Launching ~/.naron/start-bridge.sh in Termux.",
+                                    None,
                                 );
                             }
                             Status::Connecting => {
@@ -1251,8 +1314,10 @@ impl NaronApp {
                                     pal,
                                     &format!("Connecting to {label} bridge…"),
                                     "Waiting for WebSocket handshake with the Naron bridge.",
+                                    None,
                                 );
                             }
+                            Status::NotSetUp => self.not_set_up(ui, pal),
                             Status::Offline => {
                                 self.offline_banner(ui, pal);
                                 if self.chat.has_messages() {
@@ -1832,6 +1897,7 @@ impl NaronApp {
                     self.toast("Usage: /effort low|medium|high|max");
                 }
             }
+            "/reconnect" if self.conn.held() => self.revisit_setup(onboarding::Page::Welcome),
             "/reconnect" => {
                 let target = self.settings.active().clone();
                 if self.conn.status() == Status::Connected {
@@ -1964,8 +2030,9 @@ impl NaronApp {
     }
 
     /// Web `.state-center` loading screen (`NaronScene small` + `.state-title` + `.state-body`).
-    fn loading_state(&self, ui: &mut egui::Ui, pal: &Palette, title: &str, body: &str) {
+    fn loading_state(&self, ui: &mut egui::Ui, pal: &Palette, title: &str, body: &str, action: Option<&str>) -> bool {
         let agent = self.settings.agent;
+        let mut clicked = false;
         let size = ui.available_height().mul_add(0.40, -16.0).clamp(72.0, planet::SMALL);
         let group_h = size + 96.0;
         let top_pad = ((ui.available_height() - group_h) * 0.42).max(16.0);
@@ -1987,9 +2054,23 @@ impl NaronApp {
                     .galley_wrapped(ui, body, pal.text_secondary, (ui.available_width() - 32.0).clamp(120.0, 340.0));
                 let (br, _) = ui.allocate_exact_size(bg.size(), egui::Sense::hover());
                 ui.painter().galley(br.min, bg, pal.text_secondary);
+                if let Some(action) = action {
+                    ui.add_space(4.0);
+                    clicked = button(ui, ButtonKind::Primary, None, action, pal, true).clicked();
+                }
             });
             ui.add_space(24.0);
         });
+        clicked
+    }
+
+    /// No bridge is set up (API key only, or setup was closed): an invitation, not an error.
+    fn not_set_up(&mut self, ui: &mut egui::Ui, pal: &Palette) {
+        let name = chat::agent_author(self.settings.agent);
+        let body = "Connect a computer or set up this phone to use it, or add an API key to chat.";
+        if self.loading_state(ui, pal, &format!("{name} isn't set up"), body, Some("Set up a connection")) {
+            self.revisit_setup(onboarding::Page::Welcome);
+        }
     }
 
     /// Web `.state-center.state-hero`: animated `NaronScene`, hero heading + `.state-agent-model`
@@ -2162,6 +2243,13 @@ impl NaronApp {
                     });
                 } else {
                     // .suggest-grid (max-width 400px, centered wrapping pill cards)
+                    // With only an API key there are no files or tools to work with.
+                    const CHAT_SUGGESTIONS: [(&str, &str, theme::Tone, Icon); 4] = [
+                        ("Explain a concept", "Explain how Git branches work, with a short example.", theme::Tone::Read, Icon::File),
+                        ("Write a script", "Write a small Python script that renames all photos in a folder by the date they were taken.", theme::Tone::Exec, Icon::Code),
+                        ("Compare options", "Compare SQLite and PostgreSQL for a small web app. Which would you pick, and why?", theme::Tone::Search, Icon::Search),
+                        ("Plan a project", "Help me plan a small programming project step by step. Ask me what I want to build first.", theme::Tone::Edit, Icon::Pencil),
+                    ];
                     const SUGGESTIONS: [(&str, &str, theme::Tone, Icon); 4] = [
                         (
                             "Map this repo",
@@ -2189,11 +2277,17 @@ impl NaronApp {
                         ),
                     ];
 
+                    if direct_ready {
+                        let g = fonts::TextStyle::web(fonts::Family::Sans, fonts::Weight::W400, theme::TEXT_XS)
+                            .galley_wrapped(ui, "Chat only: no files or commands", pal.text_muted, (ui.available_width() - 32.0).max(120.0));
+                        let (r, _) = ui.allocate_exact_size(g.size(), egui::Sense::hover());
+                        ui.painter().galley(r.min, g, pal.text_muted);
+                    }
                     ui.add_space(4.0);
                     let grid_w = (ui.available_width() - 24.0).clamp(160.0, 400.0);
                     let card_style = fonts::TextStyle::web(fonts::Family::Sans, fonts::Weight::W600, theme::TEXT_SM);
                     // Measure each card to pack into centered rows like CSS flex-wrap: wrap; justify-content: center
-                    let items: Vec<_> = SUGGESTIONS
+                    let items: Vec<_> = if direct_ready { CHAT_SUGGESTIONS } else { SUGGESTIONS }
                         .iter()
                         .map(|&(title, prompt, tone, icon)| {
                             let g = card_style.galley(ui, title, pal.text);
@@ -2390,74 +2484,7 @@ impl NaronApp {
 
                             // `.termux-req-box` (parity with ChatView.tsx + styles.css)
                             if target.kind == TargetKind::Phone {
-                                let edit_tone = pal.tone(theme::Tone::Edit);
-                                let req_bg = theme::mix(edit_tone, 0.08, pal.surface);
-                                let req_border = theme::mix(edit_tone, 0.35, pal.border);
-                                let code_fmt = fonts::TextStyle::web(fonts::Family::Mono, fonts::Weight::W400, 11.0)
-                                    .line_height(1.45)
-                                    .format(pal.text);
-
-                                egui::Frame::new()
-                                    .fill(req_bg)
-                                    .stroke(egui::Stroke::new(1.0, req_border))
-                                    .corner_radius(pal.corners.control as u8)
-                                    .inner_margin(egui::Margin::symmetric(12, 10))
-                                    .show(ui, |ui| {
-                                        ui.set_width(req_inner_w);
-                                        ui.set_max_width(req_inner_w);
-                                        ui.spacing_mut().item_spacing.y = 6.0;
-                                        ui.label(
-                                            fonts::TextStyle::web(fonts::Family::Sans, fonts::Weight::W600, theme::TEXT_XS)
-                                                .rich("First time on this phone? Set up Termux once:")
-                                                .color(pal.text),
-                                        );
-
-                                        use guide::Span::*;
-                                        guide::step_list(ui, pal, req_inner_w, 1, &[
-                                            &[Text("Install "), Strong("Termux from F-Droid"), Text(" or its GitHub releases (not Google Play) and open it once.")],
-                                            &[Text("In Termux, paste this to let Naron run its setup there:")],
-                                        ]);
-                                        // Indented code block + compact Copy button
-                                        let code_box_w = (req_inner_w - 16.0).max(80.0);
-                                        let code_text_w = (code_box_w - 16.0).max(60.0);
-                                        ui.horizontal(|ui| {
-                                            ui.add_space(16.0);
-                                            ui.vertical(|ui| {
-                                                ui.set_width(code_box_w);
-                                                ui.set_max_width(code_box_w);
-                                                ui.spacing_mut().item_spacing.y = 6.0;
-                                                egui::Frame::new()
-                                                    .fill(pal.code_bg)
-                                                    .stroke(egui::Stroke::new(1.0, pal.border))
-                                                    .corner_radius(6)
-                                                    .inner_margin(egui::Margin::symmetric(8, 5))
-                                                    .show(ui, |ui| {
-                                                        ui.set_width(code_text_w);
-                                                        ui.set_max_width(code_text_w);
-                                                        let mut job = egui::text::LayoutJob::single_section(
-                                                            TERMUX_ALLOW_CMD.to_owned(),
-                                                            code_fmt.clone(),
-                                                        );
-                                                        job.wrap.max_width = code_text_w;
-                                                        job.wrap.break_anywhere = true;
-                                                        ui.label(job);
-                                                    });
-                                                if button(ui, ButtonKind::Secondary, Some(Icon::Copy), "Copy", pal, true).clicked() {
-                                                    copy = true;
-                                                }
-                                            });
-                                        });
-                                        let step3: &[guide::Span] = if this_phone {
-                                            &[Text("Tap "), Strong("Set up Termux"), Text(". Termux opens and installs the bridge (a few minutes), then come back and tap "), Strong("Retry"), Text(". Later Naron updates sync it automatically.")]
-                                        } else {
-                                            &[Text("Copy Naron's "), Code("bridge/"), Text(" folder to the phone and run "), Code("bash termux-setup.sh"), Text(" from it in Termux.")]
-                                        };
-                                        guide::step_list(ui, pal, req_inner_w, 3, &[
-                                            step3,
-                                            &[Text("The setup also asks once for access to your files, so agents can reach them (you can deny).")],
-                                            &[Text(guide::KEEP_RUNNING_TIP)],
-                                        ]);
-                                    });
+                                copy = guide::termux_setup_steps(ui, pal, card_inner_w, this_phone);
                             } else {
                                 egui::Frame::new()
                                     .fill(theme::mix(pal.tone(theme::Tone::Read), 0.08, pal.surface))
@@ -2510,7 +2537,7 @@ impl NaronApp {
             self.toast("Copied Termux command");
         }
         if setup {
-            let ok = platform::bootstrap_termux();
+            let ok = self.conn.bootstrap_termux();
             self.toast(if ok { "Setting up Termux: watch it in Termux, then come back and tap Retry" } else { "Could not start the Termux setup" });
         }
         if start {
@@ -2529,7 +2556,8 @@ impl NaronApp {
             return;
         };
         let left = until.saturating_duration_since(Instant::now());
-        if left.is_zero() {
+        // First-time setup has no quick actions to replace, and the hint would cover its heading.
+        if left.is_zero() || self.onboarding.is_some() {
             self.keyboard_hint_until = None;
             return;
         }

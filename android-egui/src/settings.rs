@@ -48,6 +48,12 @@ pub const PC_ID: &str = "pc";
 const TERMUX_HOME: &str = "/data/data/com.termux/files/home";
 
 impl BridgeTarget {
+    /// The built-in PC entry before anyone set it up: its address is only an example.
+    pub fn is_placeholder(&self) -> bool {
+        let example = Self::pc();
+        self.kind == TargetKind::Pc && self.url == example.url && self.token.trim().is_empty() && self.fingerprint.is_none()
+    }
+
     pub fn phone() -> Self {
         Self {
             id: PHONE_ID.into(),
@@ -600,6 +606,33 @@ impl AgentDefaults {
     }
 }
 
+/// How far first-time setup got, so it goes on after a restart. An unknown word (from a newer
+/// Naron) starts over rather than making the whole file unreadable.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase", from = "String")]
+pub enum SetupStep {
+    /// Finished, or never needed: settings files from before first-time setup have no step.
+    #[default]
+    Done,
+    /// Choosing where agents run.
+    Welcome,
+    Computer,
+    Phone,
+    Api,
+}
+
+impl From<String> for SetupStep {
+    fn from(word: String) -> Self {
+        match word.as_str() {
+            "done" => Self::Done,
+            "computer" => Self::Computer,
+            "phone" => Self::Phone,
+            "api" => Self::Api,
+            _ => Self::Welcome,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
@@ -661,6 +694,11 @@ pub struct Settings {
     /// Continue a turn an interruption cut off (the bridge restarting, its agent process exiting), as
     /// Acrux's Autoresume. Off by default. The host does it (`flow:options`), so it holds with the app closed.
     pub autoresume: bool,
+    /// Where first-time setup is; `Done` on every installation that already had settings.
+    pub setup_step: SetupStep,
+    /// No bridge was set up (yet, or at all with only an API key): Naron neither connects to nor
+    /// starts one until the user asks for it.
+    pub no_bridge: bool,
 }
 
 impl Default for Settings {
@@ -697,6 +735,8 @@ impl Default for Settings {
             config_host: crate::config_host::AppConfigSync::default(),
             notifications_enabled: true,
             autoresume: false,
+            setup_step: SetupStep::Done,
+            no_bridge: false,
         }
     }
 }
@@ -706,8 +746,19 @@ impl Settings {
 
     /// Reads `settings.json` from `dir`; defaults when it's missing or unreadable.
     pub fn load(dir: &Path) -> Self {
-        let parsed = std::fs::read_to_string(dir.join(Self::FILE)).ok().and_then(|s| serde_json::from_str::<Settings>(&s).ok());
-        let mut s = parsed.unwrap_or_default();
+        Self::load_with(dir, cfg!(target_os = "android"))
+    }
+
+    /// `first_run_setup`: a missing file starts first-time setup. Only a missing one: Naron writes
+    /// the file on its first launch, so a damaged file still means an installation in use.
+    fn load_with(dir: &Path, first_run_setup: bool) -> Self {
+        let read = std::fs::read_to_string(dir.join(Self::FILE));
+        let fresh = first_run_setup && matches!(&read, Err(e) if e.kind() == std::io::ErrorKind::NotFound);
+        let mut s = read.ok().and_then(|s| serde_json::from_str::<Settings>(&s).ok()).unwrap_or_default();
+        if fresh {
+            s.setup_step = SetupStep::Welcome;
+            s.no_bridge = true;
+        }
         for p in ApiProvider::ALL {
             let entry = s.direct_api.entry_mut(p);
             if !entry.api_key.is_empty() {
@@ -715,7 +766,7 @@ impl Settings {
             }
         }
         s.repair();
-        if s.ensure_phone_token() {
+        if s.ensure_phone_token() || fresh {
             // A failed write only means a new token next launch; Termux gets that one then.
             let _ = s.save(dir);
         }
@@ -744,7 +795,8 @@ impl Settings {
     }
 
     /// Writes `settings.json` (to a temp file first, so a crash never leaves half a file).
-    /// Direct API keys are encrypted with `AndroidKeyStore` on Android before writing.
+    /// Direct API keys are encrypted with `AndroidKeyStore` on Android before writing. A key it
+    /// cannot encrypt is left out (and [`crate::platform::take_key_store_failure`] says so).
     pub fn save(&self, dir: &Path) -> std::io::Result<()> {
         self.share_phone_token();
         std::fs::create_dir_all(dir)?;
@@ -752,7 +804,7 @@ impl Settings {
         for p in ApiProvider::ALL {
             let entry = to_save.direct_api.entry_mut(p);
             if !entry.api_key.is_empty() {
-                entry.api_key = crate::platform::encrypt_secret(&entry.api_key);
+                entry.api_key = crate::platform::seal_secret(&entry.api_key);
             }
         }
         let tmp: PathBuf = dir.join(format!("{}.tmp", Self::FILE));
@@ -852,6 +904,24 @@ impl Settings {
             token: init.token.unwrap_or_default(),
             default_workspace: if kind == TargetKind::Phone { TERMUX_HOME.into() } else { String::new() },
         });
+        id
+    }
+
+    /// Adds a device that just accepted this one, or renews its token and certificate if it is
+    /// known already. Returns its target id.
+    pub fn adopt_paired(&mut self, mut paired: Pairing) -> String {
+        let kind = paired.kind.unwrap_or(TargetKind::Pc);
+        let known = self.targets.iter_mut().find(|t| t.kind == kind && Some(&t.url) == paired.url.as_ref());
+        let id = if let Some(t) = known {
+            t.token = paired.token.take().unwrap_or_default();
+            t.fingerprint = paired.fingerprint.take();
+            t.id.clone()
+        } else {
+            self.add_peer(kind, Some(paired))
+        };
+        if let Some(t) = self.target_mut(&id) {
+            t.deck_paired = true;
+        }
         id
     }
 
@@ -1222,6 +1292,47 @@ mod tests {
         assert!(!back.follow_agent);
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(Settings::load(&dir), Settings::default(), "missing file = defaults");
+    }
+
+    #[test]
+    fn only_a_missing_file_starts_first_time_setup() {
+        let dir = std::env::temp_dir().join(format!("naron-first-run-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let first = Settings::load_with(&dir, true);
+        assert_eq!((first.setup_step, first.no_bridge), (SetupStep::Welcome, true));
+        // The step is on disk at once, so a killed app goes on with setup.
+        assert_eq!(Settings::load_with(&dir, true).setup_step, SetupStep::Welcome);
+        // Settings from before this version, and damaged ones, belong to installations in use.
+        for text in [r#"{"activeTarget":"pc"}"#, "not json"] {
+            std::fs::write(dir.join(Settings::FILE), text).unwrap();
+            let old = Settings::load_with(&dir, true);
+            assert_eq!((old.setup_step, old.no_bridge), (SetupStep::Done, false), "{text}");
+        }
+        // A step this version doesn't know starts over and keeps the rest.
+        std::fs::write(dir.join(Settings::FILE), r#"{"setupStep":"later","activeTarget":"pc"}"#).unwrap();
+        let newer = Settings::load_with(&dir, true);
+        assert_eq!((newer.setup_step, newer.active_target.as_str()), (SetupStep::Welcome, PC_ID));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn pairing_again_renews_the_same_device() {
+        let link = |token: &str| Pairing { url: Some("https://10.0.0.5:8787".into()), token: Some(token.into()), ..Default::default() };
+        let mut s = Settings::default();
+        let id = s.adopt_paired(link("one"));
+        assert_eq!(s.adopt_paired(link("two")), id);
+        let t = s.target(&id).unwrap();
+        assert!(t.deck_paired && t.token == "two");
+        assert_eq!(s.targets.len(), 3);
+    }
+
+    #[test]
+    fn the_example_pc_is_not_a_configured_one() {
+        assert!(BridgeTarget::pc().is_placeholder());
+        assert!(!BridgeTarget::phone().is_placeholder());
+        let mut pc = BridgeTarget::pc();
+        pc.token = "t".into();
+        assert!(!pc.is_placeholder());
     }
 
     #[test]

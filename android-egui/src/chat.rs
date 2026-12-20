@@ -563,7 +563,7 @@ impl HistoryState {
 }
 
 /// Full display author name matching `AGENTS[who].author` in `web/src/agents.tsx`.
-fn agent_author(backend: Backend) -> &'static str {
+pub(crate) fn agent_author(backend: Backend) -> &'static str {
     match backend {
         Backend::Agy => "Antigravity",
         Backend::Claude => "Claude Code",

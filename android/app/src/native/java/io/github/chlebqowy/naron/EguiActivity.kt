@@ -49,6 +49,7 @@ import android.view.inputmethod.InputMethodManager
 import android.webkit.MimeTypeMap
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -90,6 +91,7 @@ class EguiActivity : GameActivity() {
         @JvmStatic external fun nativeOpenApps()
         @JvmStatic external fun nativeImagePicked(name: String, bytes: ByteArray)
         @JvmStatic external fun nativeOnForeground(foreground: Boolean)
+        @JvmStatic external fun nativeOnReducedMotion(reduced: Boolean)
 
         /** Rust (`android-egui/src/platform.rs`): safe-area insets in physical pixels. */
         @JvmStatic external fun nativeOnInsets(left: Int, top: Int, right: Int, bottom: Int, imeBottom: Int)
@@ -171,7 +173,7 @@ class EguiActivity : GameActivity() {
         fieldLayer.isFocusableInTouchMode = true
         addContentView(fieldLayer, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         nativeOnHardwareKeyboard(resources.configuration.keyboard == Configuration.KEYBOARD_QWERTY)
-        if (savedInstanceState == null) requestTermuxPermission()
+        recreated = savedInstanceState != null
         ensureNotificationChannel()
     }
 
@@ -203,19 +205,31 @@ class EguiActivity : GameActivity() {
         return true
     }
 
-    private fun requestTermuxPermission() {
-        if (hasTermuxPermission()) return
+    /** Android recreated the activity: the user didn't just open the app. */
+    private var recreated = false
+
+    /**
+     * Rust: asks to run Termux commands, once Naron is to use this phone's Termux. [atLaunch] is the
+     * automatic request, skipped on recreation. False if there is nothing to ask (no Termux, or granted).
+     */
+    @Suppress("unused") // called through JNI
+    fun requestTermuxPermission(atLaunch: Boolean): Boolean {
+        if (hasTermuxPermission() || (atLaunch && recreated)) return false
         // Without Termux, Android would open a permission activity for a grant it cannot give.
         try {
             packageManager.getPermissionInfo(Termux.PERMISSION_RUN, 0)
         } catch (_: PackageManager.NameNotFoundException) {
-            return
+            return false
         }
-        ActivityCompat.requestPermissions(this, arrayOf(Termux.PERMISSION_RUN), 1001)
+        runOnUiThread { ActivityCompat.requestPermissions(this, arrayOf(Termux.PERMISSION_RUN), 1001) }
+        return true
     }
 
     override fun onResume() {
         super.onResume()
+        // "Remove animations" in Android's accessibility settings; may change while Naron is away.
+        val animator = android.provider.Settings.Global.ANIMATOR_DURATION_SCALE
+        nativeOnReducedMotion(android.provider.Settings.Global.getFloat(contentResolver, animator, 1f) == 0f)
         nativeOnForeground(true)
         runCatching { getSystemService(NotificationManager::class.java)?.cancelAll() }
     }
@@ -475,8 +489,8 @@ class EguiActivity : GameActivity() {
     /** Rust (PLAN E2): dismiss focused native EditText / soft keyboard; true if one was active. */
     @Suppress("unused") // called through JNI
     fun hideSoftKeyboard(): Boolean {
-        val focused = fields.values.firstOrNull { it.hasFocus() } ?: currentFocus
-        if (focused == null) return false
+        // Only a text view counts: the empty field layer keeps the focus afterwards, and Back must then go on.
+        val focused = fields.values.firstOrNull { it.hasFocus() } ?: currentFocus as? TextView ?: return false
         runOnUiThread {
             getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(focused.windowToken, 0)
             focused.clearFocus()
@@ -1111,9 +1125,9 @@ class EguiActivity : GameActivity() {
         textOverlay?.remove()
     }
 
-    /** Rust: encrypt an API key with AndroidKeyStore AES-256-GCM before saving settings.json. */
+    /** Rust: encrypt an API key with AndroidKeyStore AES-256-GCM before saving settings.json; null if that fails. */
     @Suppress("unused") // called through JNI
-    fun encryptSecret(plain: String): String = KeystoreCrypto.encrypt(plain)
+    fun encryptSecret(plain: String): String? = KeystoreCrypto.encrypt(plain)
 
     /** Rust: decrypt an API key read from settings.json (legacy plaintext passes through). */
     @Suppress("unused") // called through JNI

@@ -17,6 +17,7 @@ const INDEX: &[(SettingsTab, &str, &str)] = &[
     (SettingsTab::Agents, "Default models", "model agy claude codex kimi local"),
     (SettingsTab::Agents, "Local LLM (Ollama server)", "ollama url address local"),
     (SettingsTab::Bridges, "Where agents run", "phone termux pc bridge target"),
+    (SettingsTab::Bridges, "Guided setup", "onboarding welcome first time start wizard connect computer phone api key"),
     (SettingsTab::Bridges, "Peers & Quick pair", "pair qr link token url workspace address hide"),
     (SettingsTab::Bridges, "Share this device (LAN)", "lan host qr forget phones revoke"),
     (SettingsTab::Bridges, "Termux controls", "restart setup battery developer options"),

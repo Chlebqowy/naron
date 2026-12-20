@@ -107,6 +107,9 @@ impl NaronApp {
 
     /// Typed text outside a field. True if the app used it up.
     fn text(&mut self, text: &str) -> bool {
+        if self.setup_covers() {
+            return false;
+        }
         match self.key_mode() {
             Mode::Composer => {
                 // Typing goes to the prompt even when the field lost the focus.
@@ -124,6 +127,9 @@ impl NaronApp {
     }
 
     fn key(&mut self, ctx: &Context, key: Key, m: Modifiers, in_field: bool, text: &str) -> bool {
+        if self.setup_covers() {
+            return false;
+        }
         let mode = self.key_mode();
         if in_field && !takes_from_field(self.field_context(), key, m) {
             return false;

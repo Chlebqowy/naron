@@ -1,7 +1,7 @@
 //! Numbered setup steps (the Termux card, the PC bridge guide) in one shared style.
 
 use crate::fonts::{Family, TextStyle, Weight};
-use crate::style::Palette;
+use crate::style::{ButtonKind, Icon, Palette, button};
 use crate::theme;
 
 /// One run of text in a step.
@@ -47,9 +47,9 @@ pub(crate) fn step_list(ui: &mut egui::Ui, pal: &Palette, width: f32, first: u32
 pub(crate) fn pc_bridge_steps(ui: &mut egui::Ui, pal: &Palette, width: f32, in_settings: bool) {
     use Span::*;
     let where_: &[Span] = if in_settings {
-        &[Text("It prints the PC's address and token. Enter them under "), Strong("PC"), Text(" below as Bridge URL and Auth token, then tap "), Strong("Save"), Text(".")]
+        &[Text("It prints a pairing link. Copy it to this phone, paste it into "), Strong("Quick pair"), Text(" below and tap "), Strong("Apply"), Text(", then "), Strong("Save settings"), Text(".")]
     } else {
-        &[Text("It prints the PC's address and token. Enter them in "), Strong("Bridge settings"), Text(" (PC: Bridge URL and Auth token) and tap "), Strong("Save"), Text(".")]
+        &[Text("It prints a pairing link. Copy it to this phone, paste it into "), Strong("Quick pair"), Text(" in "), Strong("Bridge settings"), Text(" and tap "), Strong("Apply"), Text(", then "), Strong("Save settings"), Text(".")]
     };
     step_list(
         ui,
@@ -69,7 +69,7 @@ pub(crate) fn pc_bridge_steps(ui: &mut egui::Ui, pal: &Palette, width: f32, in_s
                 Text(". Linux or macOS: run "),
                 Code("npm install"),
                 Text(", then "),
-                Code("node server.mjs --lan --token <a long random token>"),
+                Code("node server.mjs --lan --print-pairing --token <a long random token>"),
                 Text("."),
             ],
             where_,
@@ -79,4 +79,65 @@ pub(crate) fn pc_bridge_steps(ui: &mut egui::Ui, pal: &Palette, width: f32, in_s
             ],
         ],
     );
+}
+
+/// The manual Termux steps with the command to paste, in a box `width` wide. `this_phone`: Naron
+/// can run the setup itself. Returns whether Copy was tapped.
+pub(crate) fn termux_setup_steps(ui: &mut egui::Ui, pal: &Palette, width: f32, this_phone: bool) -> bool {
+    use Span::*;
+    let tone = pal.tone(theme::Tone::Edit);
+    let inner_w = (width - 24.0).max(120.0);
+    let mut copy = false;
+    egui::Frame::new()
+        .fill(theme::mix(tone, 0.08, pal.surface))
+        .stroke(egui::Stroke::new(1.0, theme::mix(tone, 0.35, pal.border)))
+        .corner_radius(pal.corners.control as u8)
+        .inner_margin(egui::Margin::symmetric(12, 10))
+        .show(ui, |ui| {
+            ui.set_width(inner_w);
+            ui.set_max_width(inner_w);
+            ui.spacing_mut().item_spacing.y = 6.0;
+            ui.label(TextStyle::web(Family::Sans, Weight::W600, theme::TEXT_XS).rich("First time on this phone? Set up Termux once:").color(pal.text));
+            step_list(ui, pal, inner_w, 1, &[
+                &[Text("Install "), Strong("Termux from F-Droid"), Text(" or its GitHub releases (not Google Play) and open it once.")],
+                &[Text("In Termux, paste this to let Naron run its setup there:")],
+            ]);
+            // Indented code block + compact Copy button
+            let code_box_w = (inner_w - 16.0).max(80.0);
+            let code_text_w = (code_box_w - 16.0).max(60.0);
+            ui.horizontal(|ui| {
+                ui.add_space(16.0);
+                ui.vertical(|ui| {
+                    ui.set_width(code_box_w);
+                    ui.set_max_width(code_box_w);
+                    ui.spacing_mut().item_spacing.y = 6.0;
+                    egui::Frame::new()
+                        .fill(pal.code_bg)
+                        .stroke(egui::Stroke::new(1.0, pal.border))
+                        .corner_radius(6)
+                        .inner_margin(egui::Margin::symmetric(8, 5))
+                        .show(ui, |ui| {
+                            ui.set_width(code_text_w);
+                            ui.set_max_width(code_text_w);
+                            let code = TextStyle::web(Family::Mono, Weight::W400, 11.0).line_height(1.45).format(pal.text);
+                            let mut job = egui::text::LayoutJob::single_section(crate::TERMUX_ALLOW_CMD.to_owned(), code);
+                            job.wrap.max_width = code_text_w;
+                            job.wrap.break_anywhere = true;
+                            ui.label(job);
+                        });
+                    copy = button(ui, ButtonKind::Secondary, Some(Icon::Copy), "Copy", pal, true).clicked();
+                });
+            });
+            let step3: &[Span] = if this_phone {
+                &[Text("Tap "), Strong("Set up Termux"), Text(". Termux opens and installs the bridge (a few minutes), then come back. Later Naron updates sync it automatically.")]
+            } else {
+                &[Text("Copy Naron's "), Code("bridge/"), Text(" folder to the phone and run "), Code("bash termux-setup.sh"), Text(" from it in Termux.")]
+            };
+            step_list(ui, pal, inner_w, 3, &[
+                step3,
+                &[Text("The setup also asks once for access to your files, so agents can reach them (you can deny).")],
+                &[Text(KEEP_RUNNING_TIP)],
+            ]);
+        });
+    copy
 }

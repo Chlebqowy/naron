@@ -15,7 +15,9 @@ impl NaronApp {
         }
         if let Some(path) = platform::take_external_open() {
             let phone = self.settings.target(settings::PHONE_ID).filter(|t| t.is_this_phone()).cloned();
-            if self.editor.protected() {
+            if self.conn.held() {
+                self.toast("Set up this phone first to open Termux files");
+            } else if self.editor.protected() {
                 self.toast("Save the current file before opening another one");
             } else if let Some(phone) = phone {
                 if self.settings.active_target != phone.id {

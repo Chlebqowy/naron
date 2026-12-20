@@ -35,13 +35,7 @@ impl NaronApp {
                 for provider in ApiProvider::ALL {
                     let active = s.direct_api_tab == provider;
                     let enabled = self.settings.direct_api.entry(provider).is_ready(provider);
-                    let short = match provider {
-                        ApiProvider::Gemini => "Gemini",
-                        ApiProvider::Anthropic => "Anthropic",
-                        ApiProvider::OpenAi => "OpenAI",
-                        ApiProvider::Kimi => "Kimi",
-                        ApiProvider::Custom => "Custom",
-                    };
+                    let short = short_name(provider);
                     let label = if enabled {
                         format!("{short} ●")
                     } else {
@@ -87,8 +81,8 @@ impl NaronApp {
                         self.toast(format!("Connected · {count} models loaded"));
                     }
                     Err(err) => {
-                        s.api_probe_status = Some((probe_prov, Err(err.clone())));
-                        self.toast(err);
+                        self.toast(err.message.clone());
+                        s.api_probe_status = Some((probe_prov, Err(err.message)));
                     }
                 }
             }
@@ -288,11 +282,8 @@ impl NaronApp {
                 s.api_probe_status = None;
                 s.api_probe = Some((provider, DirectApiProbe::start(provider, key, url, move || wake.request_repaint())));
             } else if action_enable {
-                self.request_tos_or_run(
-                    s,
-                    TosSubject::Api(provider),
-                    TosAction::EnableApi { provider },
-                );
+                self.api_draft = Some(s.direct_api.entry(provider).clone());
+                self.request_tos(TosSubject::Api(provider), TosAction::EnableApi { provider, open_chat: false });
             } else if action_disable {
                 let draft = s.direct_api.entry_mut(provider);
                 draft.enabled = false;
@@ -300,13 +291,23 @@ impl NaronApp {
                 self.mark_dirty();
                 self.toast(format!("Disabled {}", provider.label()));
             } else if action_review {
-                self.request_tos_or_run(s, TosSubject::Api(provider), TosAction::ReviewOnly);
+                self.request_tos(TosSubject::Api(provider), TosAction::ReviewOnly);
             }
         });
     }
 }
 
-fn validate_api_url(url: &str) -> Result<(), String> {
+pub(crate) fn short_name(provider: ApiProvider) -> &'static str {
+    match provider {
+        ApiProvider::Gemini => "Gemini",
+        ApiProvider::Anthropic => "Anthropic",
+        ApiProvider::OpenAi => "OpenAI",
+        ApiProvider::Kimi => "Kimi",
+        ApiProvider::Custom => "Custom",
+    }
+}
+
+pub(crate) fn validate_api_url(url: &str) -> Result<(), String> {
     let trimmed = url.trim();
     if trimmed.starts_with("https://") {
         return Ok(());

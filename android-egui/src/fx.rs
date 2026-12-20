@@ -88,6 +88,8 @@ use egui::{Color32, Context, Id, Mesh, Painter, Pos2, Rect, Shape, Stroke, Textu
 pub struct Fx {
     pub time: f64,
     pub effects: Effects,
+    /// The phone asks for no animations: transitions snap and decoration stays parked.
+    pub still: bool,
 }
 
 /// Whether `Effects::None` (flat mode: solid fills, no gradients or decorative effects) is active.
@@ -95,10 +97,16 @@ pub fn flat(ctx: &Context) -> bool {
     Fx::of(ctx).effects == Effects::None
 }
 
+/// Whether transitions snap to their end: flat mode, or a phone with animations off.
+fn snaps(ctx: &Context) -> bool {
+    let fx = Fx::of(ctx);
+    fx.none() || fx.still
+}
+
 impl Fx {
     /// `ctx.input(|i| i.time)` and the user's mode.
     pub fn new(ctx: &Context, effects: Effects) -> Self {
-        Self { time: ctx.input(|i| i.time), effects }
+        Self { time: ctx.input(|i| i.time), effects, still: false }
     }
     /// This frame's clock as installed by the app ([`Fx::install`]): use this in every surface,
     /// so the Full/Fast/None mode and the (screenshot-fixable) clock are the same everywhere.
@@ -108,12 +116,13 @@ impl Fx {
     }
     /// Called by the app once per frame; `time` overrides the context clock (demo screenshots).
     pub fn install(ctx: &Context, effects: Effects, time: Option<f64>) {
-        let fx = Self { time: time.unwrap_or_else(|| ctx.input(|i| i.time)), effects };
+        let still = crate::platform::reduced_motion();
+        let fx = Self { time: time.unwrap_or_else(|| ctx.input(|i| i.time)), effects, still };
         ctx.data_mut(|d| d.insert_temp(egui::Id::unique("naron-fx-frame"), fx));
     }
     /// A fixed time (screenshots, tests).
     pub fn at(time: f64, effects: Effects) -> Self {
-        Self { time, effects }
+        Self { time, effects, still: false }
     }
     pub fn full(self) -> bool {
         self.effects == Effects::Full
@@ -1487,7 +1496,7 @@ pub struct Presence {
 }
 
 impl Presence {
-    const SHOWN: Presence = Presence { mounted: true, opacity: 1.0, offset: Vec2::ZERO, scale: 1.0, animating: false, exiting: false };
+    pub const SHOWN: Presence = Presence { mounted: true, opacity: 1.0, offset: Vec2::ZERO, scale: 1.0, animating: false, exiting: false };
     /// The layer transform for a popup whose box is `rect` (`ctx.set_transform_layer`).
     pub fn transform(&self, rect: Rect) -> TSTransform {
         let c = rect.center().to_vec2();
@@ -1512,7 +1521,7 @@ struct PresenceMem {
 /// for 220 ms (`PRESENCE_EXIT_MS`). Reopening during the exit snaps back (the entry animation
 /// doesn't replay, like the web). Plays in Fast too.
 pub fn presence(ctx: &Context, id: Id, open: bool, motion: Motion) -> Presence {
-    if flat(ctx) {
+    if snaps(ctx) {
         return Presence { mounted: open, animating: false, exiting: false, ..Presence::SHOWN };
     }
     let now = ctx.input(|i| i.time);
@@ -1604,7 +1613,7 @@ struct TweenMem {
 /// A CSS `transition: <prop> <dur> <ease>` of one number keyed by `id`: changing `target` starts
 /// from the current value (retargetable, no cooldown). Starts at `target` the first time.
 pub fn tween(ctx: &Context, id: Id, target: f32, dur: f32, ease: Ease) -> f32 {
-    if flat(ctx) {
+    if snaps(ctx) {
         return target;
     }
     let now = ctx.input(|i| i.time);

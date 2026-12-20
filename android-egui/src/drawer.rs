@@ -878,6 +878,18 @@ impl NaronApp {
     }
 
     fn apply_drawer_actions(&mut self, a: DrawerActions, ctx: &egui::Context) {
+        // Without a bridge, its controls lead to setting one up instead of to a failing connection.
+        let to_phone = a.target.as_ref().is_some_and(BridgeTarget::is_this_phone) || a.bridge;
+        if self.conn.held() && to_phone {
+            self.dismiss_drawer();
+            self.revisit_setup(crate::onboarding::Page::Phone);
+            return;
+        }
+        if self.conn.held() && a.target.as_ref().is_some_and(BridgeTarget::is_placeholder) {
+            self.dismiss_drawer();
+            self.revisit_setup(crate::onboarding::Page::Welcome);
+            return;
+        }
         if let Some(target) = a.target {
             self.settings.active_target = target.id.clone();
             self.active_session = None;
@@ -942,7 +954,7 @@ impl NaronApp {
         }
         if a.termux_setup {
             if platform::can_start_termux() {
-                let ok = platform::bootstrap_termux();
+                let ok = self.conn.bootstrap_termux();
                 self.toast(if ok {
                     "Setting up the bridge in Termux"
                 } else {

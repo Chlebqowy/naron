@@ -4,7 +4,8 @@
 //! The data is fed through the same types a bridge would send (`ServerEvent`s into
 //! `naron_proto::ChatModel`, a `Hello` into the connection), so rendering uses the normal paths.
 //! Hash keys (same as the web): `state=populated|empty|loading|error|permission|question|
-//! launching|shell|files|editor-home|visual|limit|warn`, `agent=`, `target=phone|pc`,
+//! launching|shell|files|editor-home|visual|limit|warn|setup|setup-phone|setup-api|setup-api-testing|
+//! setup-api-failed|setup-api-ready|not-set-up`, `agent=`, `target=phone|pc`,
 //! `open=drawer|settings|skills|changes|apps`, `theme=`, `font=`, `effects=`, `unavailable=a,b`, `perf=stream`.
 //! Native-only extras: `settings-tab=accounts|bridges|look|diagnostics`, `time=<secs>`.
 
@@ -287,6 +288,13 @@ fn build(state: &str, now: f64) -> Snapshot {
             s.active_session = None;
             s.chat.clear();
         }
+        "setup" | "setup-phone" | "setup-api" | "setup-api-testing" | "setup-api-failed" | "setup-api-ready" | "not-set-up" => {
+            s.status = Status::NotSetUp;
+            s.backend = Some(Backend::Claude);
+            s.sessions.clear();
+            s.active_session = None;
+            s.chat.clear();
+        }
         "loading" => {
             s.status = Status::StartingTermux;
             s.chat.clear();
@@ -531,6 +539,9 @@ impl NaronApp {
                 }
             }
         }
+        if snap.status == Status::NotSetUp {
+            app.demo_setup(&opts.state);
+        }
         if opts.acrux && let Some(sheet) = app.sheet.as_mut() {
             sheet.acrux_checked = true;
             sheet.acrux_available = true;
@@ -557,9 +568,9 @@ mod tests {
 
     #[test]
     fn every_state_builds() {
-        for s in ["populated", "empty", "loading", "error", "permission", "question", "launching", "shell", "files", "editor-home", "visual", "limit", "warn"] {
+        for s in ["populated", "empty", "loading", "error", "permission", "question", "launching", "shell", "files", "editor-home", "visual", "limit", "warn", "setup", "setup-api-ready", "not-set-up"] {
             let snap = build(s, 1.0e12);
-            assert_eq!(snap.sessions.is_empty(), s == "empty", "{s}");
+            assert_eq!(snap.sessions.is_empty(), s == "empty" || snap.status == Status::NotSetUp, "{s}");
         }
     }
 }

@@ -62,7 +62,7 @@ A bridge on this phone prefers the auto link. A PC bridge prefers the manual lin
 
 This tab controls where agents run and how devices link up. See the `connections` skill for step-by-step flows.
 
-- **"Where agents run"**: "This phone (Termux)" (default) or "A PC bridge".
+- **"Where agents run"**: "This phone (Termux)" (default) or "A PC bridge". "Guided setup" opens the first-launch pages again (computer, this phone or an API key).
 - **Peer pills**: Phone, PC and any saved peers. "+ PC" and "+ Phone" add more.
 - **"Link type"**:
   - "Naron bridge" shows "Quick pair": paste an `orbit://pair?...` link and tap "Apply". Both devices then show a code to confirm.

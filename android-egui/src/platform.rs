@@ -44,6 +44,13 @@ static HARDWARE_KEYBOARD: std::sync::atomic::AtomicBool = std::sync::atomic::Ato
 static HARDWARE_NOTICED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static FOREGROUND: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 
+static REDUCED_MOTION: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The phone's animations are switched off: nothing should move that doesn't report progress.
+pub fn reduced_motion() -> bool {
+    REDUCED_MOTION.load(Ordering::Relaxed)
+}
+
 pub fn is_foreground() -> bool {
     FOREGROUND.load(Ordering::Relaxed)
 }
@@ -232,6 +239,9 @@ mod desktop {
     pub fn has_termux_permission() -> bool {
         false
     }
+    pub fn request_termux_permission(_at_launch: bool) -> bool {
+        false
+    }
     /// Whether this platform can start a bridge itself (Termux).
     pub fn can_start_termux() -> bool {
         false
@@ -311,8 +321,8 @@ mod desktop {
     pub fn bundled_bridge_json() -> Option<String> {
         None
     }
-    pub fn encrypt_secret(plain: &str) -> String {
-        plain.to_owned()
+    pub fn encrypt_secret(plain: &str) -> Option<String> {
+        Some(plain.to_owned())
     }
     pub fn decrypt_secret(value: &str) -> String {
         value.to_owned()
@@ -425,11 +435,12 @@ mod android {
         })
     }
 
-    pub fn encrypt_secret(plain: &str) -> String {
+    /// `None` if the key store failed; never write the secret in the clear instead.
+    pub fn encrypt_secret(plain: &str) -> Option<String> {
         if plain.is_empty() {
-            return String::new();
+            return Some(String::new());
         }
-        call_string_transform("encryptSecret", plain).unwrap_or_else(|| plain.to_owned())
+        call_string_transform("encryptSecret", plain).filter(|s| !s.is_empty())
     }
 
     pub fn decrypt_secret(value: &str) -> String {
@@ -447,6 +458,12 @@ mod android {
     /// First-time Termux setup with the bundled bridge; opens Termux.
     pub fn bootstrap_termux() -> bool {
         call_with_phone_token("bootstrapTermux", "(Ljava/lang/String;)Z", None)
+    }
+
+    /// Asks for the RUN_COMMAND permission. `at_launch`: the automatic request, which a recreated
+    /// activity skips. False if there was nothing to ask (Termux missing, or already granted).
+    pub fn request_termux_permission(at_launch: bool) -> bool {
+        call_bool("requestTermuxPermission", "(Z)Z", &[JValue::Bool(at_launch.into())])
     }
 
     pub fn open_termux() -> bool {
@@ -789,6 +806,12 @@ mod android {
         foreground: jboolean,
     ) {
         super::set_foreground(foreground != 0);
+        wake();
+    }
+
+    #[unsafe(no_mangle)]
+    extern "system" fn Java_io_github_chlebqowy_naron_EguiActivity_nativeOnReducedMotion(_env: JNIEnv, _class: JClass, reduced: jboolean) {
+        super::REDUCED_MOTION.store(reduced != 0, std::sync::atomic::Ordering::Relaxed);
     }
 
     #[unsafe(no_mangle)]
@@ -890,6 +913,21 @@ mod android {
             wake();
         }
     }
+}
+
+/// A key the key store couldn't encrypt was left out of a save since the last check.
+static KEY_STORE_FAILED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// [`encrypt_secret`] for writing to disk: empty, and noted for the user, when the key store fails.
+pub(crate) fn seal_secret(plain: &str) -> String {
+    encrypt_secret(plain).unwrap_or_else(|| {
+        KEY_STORE_FAILED.store(true, Ordering::Relaxed);
+        String::new()
+    })
+}
+
+pub(crate) fn take_key_store_failure() -> bool {
+    KEY_STORE_FAILED.swap(false, Ordering::Relaxed)
 }
 
 /// The bridge token of this phone's own Termux, handed to Termux with every start.

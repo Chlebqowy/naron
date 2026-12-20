@@ -17,6 +17,7 @@ description: Naron's main screen - top bar, session drawer, workspace bar, chat 
 **Status chip**
 - Shows "Connected · <bridge>", "Connecting · …", "Starting · Termux" or "Offline · …".
 - With only an API key it shows "Direct API".
+- Before anything is set up it shows "Set up". Tap it to open the guided setup.
 - Tap it to open Settings → Bridges (or Accounts in Direct API mode).
 
 **Agent chip**

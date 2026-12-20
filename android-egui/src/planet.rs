@@ -192,14 +192,14 @@ struct Item {
 
 /// Paints the scene centred on `centre`, `size` wide (`LARGE` / `SMALL`; `small` picks the small
 /// moons). Colours follow the frame's palette (`--agent-*`); the planet keeps its fixed per-agent
-/// hex colours like the web. Always animates (as on the web).
+/// hex colours like the web. Animates unless effects are off or the phone asks for no animations.
 pub fn paint(painter: &Painter, centre: Pos2, size: f32, small: bool, backend: Backend, pal: &Palette, fx: Fx) {
-    if fx.none() {
+    if fx.none() || fx.still {
         paint_at(painter, centre, size, small, backend, pal, STILL_ANGLES);
         return;
     }
     // The web keeps the scene spinning in Fast too (`[data-effects='fast']` doesn't touch
-    // `.orbit-carrier*`); only prefers-reduced-motion parks it, which Android doesn't signal here.
+    // `.orbit-carrier*`); only prefers-reduced-motion parks it (`Fx::still`, above).
     paint_at(painter, centre, size, small, backend, pal, carrier_angles(fx.time));
     painter.ctx().request_repaint();
 }

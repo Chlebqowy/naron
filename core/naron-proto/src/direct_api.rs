@@ -9,6 +9,7 @@ use rustls::pki_types::ServerName;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::sync::mpsc::{self, Receiver, Sender};
+use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader};
 use tokio::net::TcpStream;
 use tokio::sync::oneshot;
@@ -245,9 +246,51 @@ impl Drop for DirectApiStream {
     }
 }
 
+/// The longest a key test may take, from looking up the host to the last byte.
+const PROBE_TIMEOUT: Duration = Duration::from_secs(20);
+
+/// What went wrong in a key test, so the UI can say what to do about it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProbeFailure {
+    /// The provider refused the key.
+    KeyRejected,
+    /// The provider could not be reached.
+    Unreachable,
+    TimedOut,
+    Other,
+}
+
+/// A failed key test: its kind and the technical message (never the key).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProbeError {
+    pub kind: ProbeFailure,
+    pub message: String,
+}
+
+impl ProbeError {
+    fn new(kind: ProbeFailure, message: impl Into<String>) -> Self {
+        Self { kind, message: message.into() }
+    }
+
+    /// A reply with an error status. Gemini answers a bad key with 400, not 401.
+    fn from_status(status: u16, body: &str) -> Self {
+        let message = extract_api_error(status, body);
+        let rejected = matches!(status, 401 | 403) || (status == 400 && message.to_ascii_lowercase().contains("api key"));
+        Self::new(if rejected { ProbeFailure::KeyRejected } else { ProbeFailure::Other }, message)
+    }
+}
+
+impl From<String> for ProbeError {
+    fn from(message: String) -> Self {
+        Self::new(ProbeFailure::Other, message)
+    }
+}
+
+pub type ProbeResult = Result<Vec<ModelInfo>, ProbeError>;
+
 /// Non-blocking probe that verifies an API key/endpoint and fetches its available models.
 pub struct DirectApiProbe {
-    rx: Receiver<Result<Vec<ModelInfo>, String>>,
+    rx: Receiver<ProbeResult>,
 }
 
 impl DirectApiProbe {
@@ -263,8 +306,13 @@ impl DirectApiProbe {
                     .enable_all()
                     .build()
                 {
-                    Ok(rt) => rt.block_on(run_models_probe(provider, &api_key, &base_url)),
-                    Err(e) => Err(format!("Failed to start runtime: {e}")),
+                    Ok(rt) => {
+                        let res = rt.block_on(probe_within(PROBE_TIMEOUT, provider, &api_key, &base_url));
+                        // A stuck DNS lookup would otherwise hold the result back.
+                        rt.shutdown_background();
+                        res
+                    }
+                    Err(e) => Err(format!("Failed to start runtime: {e}").into()),
                 };
                 let _ = tx.send(res);
                 wake();
@@ -273,7 +321,12 @@ impl DirectApiProbe {
         Self { rx }
     }
 
-    pub fn poll(&self) -> Option<Result<Vec<ModelInfo>, String>> {
+    /// demo: a test that never finishes, without a network.
+    pub fn demo() -> Self {
+        Self { rx: mpsc::channel().1 }
+    }
+
+    pub fn poll(&self) -> Option<ProbeResult> {
         self.rx.try_recv().ok()
     }
 }
@@ -325,16 +378,18 @@ fn build_models_url_and_headers(
     }
 }
 
-async fn run_models_probe(
-    provider: ApiProvider,
-    api_key: &str,
-    base_url: &str,
-) -> Result<Vec<ModelInfo>, String> {
+async fn probe_within(limit: Duration, provider: ApiProvider, api_key: &str, base_url: &str) -> ProbeResult {
+    tokio::time::timeout(limit, run_models_probe(provider, api_key, base_url))
+        .await
+        .unwrap_or_else(|_| Err(ProbeError::new(ProbeFailure::TimedOut, format!("No answer within {} seconds.", limit.as_secs()))))
+}
+
+async fn run_models_probe(provider: ApiProvider, api_key: &str, base_url: &str) -> ProbeResult {
     let (url, headers) = build_models_url_and_headers(provider, api_key, base_url)?;
     let parsed = parse_url(&url)?;
     let tcp = TcpStream::connect((parsed.host.as_str(), parsed.port))
         .await
-        .map_err(|e| format!("Could not connect to {}: {e}", parsed.host))?;
+        .map_err(|e| ProbeError::new(ProbeFailure::Unreachable, format!("Could not connect to {}: {e}", parsed.host)))?;
 
     let (status, body) = if parsed.https {
         let cfg = tls::client_config(None).map_err(|e| format!("TLS setup failed: {e}"))?;
@@ -344,19 +399,19 @@ async fn run_models_probe(
         let tls_stream = connector
             .connect(server_name, tcp)
             .await
-            .map_err(|e| format!("TLS handshake failed: {e}"))?;
+            .map_err(|e| ProbeError::new(ProbeFailure::Unreachable, format!("TLS handshake failed: {e}")))?;
         execute_get(tls_stream, &parsed, &headers).await?
     } else {
         if !tcp.peer_addr().is_ok_and(|a| a.ip().is_loopback()) {
-            return Err("Plaintext HTTP is only allowed on loopback.".into());
+            return Err("Plaintext HTTP is only allowed on loopback.".to_owned().into());
         }
         execute_get(tcp, &parsed, &headers).await?
     };
 
     if !(200..300).contains(&status) {
-        return Err(extract_api_error(status, &body));
+        return Err(ProbeError::from_status(status, &body));
     }
-    parse_models_json(provider, &body)
+    Ok(parse_models_json(provider, &body)?)
 }
 
 async fn execute_get<S>(
@@ -1223,5 +1278,47 @@ mod tests {
             ApiProvider::Anthropic.preset_models()[0].id,
             "claude-sonnet-5-5"
         );
+    }
+
+    #[test]
+    fn probe_failures_tell_a_bad_key_from_other_errors() {
+        let kind = |status, body| ProbeError::from_status(status, body).kind;
+        assert_eq!(kind(401, r#"{"error":{"message":"invalid x-api-key"}}"#), ProbeFailure::KeyRejected);
+        assert_eq!(kind(403, ""), ProbeFailure::KeyRejected);
+        assert_eq!(kind(400, r#"{"error":{"message":"API key not valid. Please pass a valid API key."}}"#), ProbeFailure::KeyRejected);
+        assert_eq!(kind(400, r#"{"error":{"message":"bad page size"}}"#), ProbeFailure::Other);
+        assert_eq!(kind(429, ""), ProbeFailure::Other);
+    }
+
+    /// Runs a key test against a local server that answers `reply` (or never does).
+    fn probe_local(reply: Option<&'static str>) -> ProbeResult {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/v1", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let _ = stream.read(&mut [0; 4096]);
+            match reply {
+                Some(reply) => stream.write_all(reply.as_bytes()).unwrap(),
+                None => std::thread::sleep(Duration::from_millis(400)),
+            }
+        });
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let result = rt.block_on(probe_within(Duration::from_millis(200), ApiProvider::Custom, "k", &url));
+        server.join().unwrap();
+        result
+    }
+
+    #[test]
+    fn probe_reports_models_rejections_and_silence() {
+        let ok = probe_local(Some("HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{\"data\":[{\"id\":\"m1\"}]}")).unwrap();
+        assert_eq!(ok[0].id, "m1");
+        let bad = probe_local(Some("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n{}")).unwrap_err();
+        assert_eq!(bad.kind, ProbeFailure::KeyRejected);
+        assert_eq!(probe_local(None).unwrap_err().kind, ProbeFailure::TimedOut);
+        let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let gone = rt.block_on(probe_within(Duration::from_secs(5), ApiProvider::Custom, "", &format!("http://127.0.0.1:{port}/v1")));
+        assert_eq!(gone.unwrap_err().kind, ProbeFailure::Unreachable);
     }
 }

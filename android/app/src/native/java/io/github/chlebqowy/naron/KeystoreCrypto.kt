@@ -40,7 +40,8 @@ object KeystoreCrypto {
             .generateKey()
     }
 
-    fun encrypt(plain: String): String {
+    /** Null when the key store fails: the caller must not write the key in the clear instead. */
+    fun encrypt(plain: String): String? {
         if (plain.isEmpty() || plain.startsWith(PREFIX)) return plain
         return runCatching {
             val cipher = Cipher.getInstance(TRANSFORMATION)
@@ -48,7 +49,7 @@ object KeystoreCrypto {
             val iv = Base64.encodeToString(cipher.iv, Base64.NO_WRAP)
             val ct = Base64.encodeToString(cipher.doFinal(plain.toByteArray(Charsets.UTF_8)), Base64.NO_WRAP)
             "$PREFIX$iv:$ct"
-        }.getOrElse { plain }
+        }.getOrNull()
     }
 
     fun decrypt(value: String): String {
