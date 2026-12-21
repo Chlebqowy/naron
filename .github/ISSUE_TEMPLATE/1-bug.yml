@@ -1,0 +1,91 @@
+name: Bug report
+description: Something in Naron is broken or behaves unexpectedly
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: Please check the [existing issues](https://github.com/Chlebqowy/naron/issues?q=is%3Aissue) first. Issues are public. Leave out private paths, API keys, pairing links and conversation content.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: Include the exact error message, if there was one.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |-
+        1. Open …
+        2. Tap …
+        3. See …
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect instead?
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Naron version
+      description: Shown in Settings → About.
+      placeholder: 3.3+1
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device and Android version
+      placeholder: Pixel 9, Android 16
+    validations:
+      required: true
+  - type: dropdown
+    id: connection
+    attributes:
+      label: How is Naron connected?
+      options:
+        - Termux on this phone
+        - PC bridge
+        - Acrux
+        - Another phone
+        - Direct API only
+        - Not connected yet
+    validations:
+      required: true
+  - type: dropdown
+    id: agent
+    attributes:
+      label: Agent
+      description: If it matters.
+      options:
+        - Claude Code
+        - Codex
+        - Antigravity
+        - Kimi Code
+        - Local LLM
+        - Direct API
+      multiple: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Chat
+        - Files
+        - Editor
+        - Shell
+        - Settings
+        - Setup or pairing
+        - Usage and limits
+        - Themes or visuals
+        - Other
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or screenshots
+      description: Settings → About → Diagnostics has the event and crash logs. Remove anything private before pasting.
