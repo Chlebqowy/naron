@@ -67,6 +67,8 @@ pub struct Connection {
     local_termux: bool,
     revive: Revive,
     pub(crate) drop_notice: DropNotice,
+    /// What the host's CLIs announce (`bridge:news`).
+    pub(crate) news: Vec<crate::news::News>,
     /// Why the last attempt failed; cleared on connect. Kept while the client retries.
     last_error: Option<String>,
     session_request: Option<(u64, Instant)>,
@@ -222,6 +224,7 @@ impl Connection {
                                 hello.available.insert(Backend::Local, detected);
                             }
                             self.hello = Some(hello);
+                            self.news.clear();
                         }
                         ServerEvent::Other { kind, value } if kind == "flow:state" => {
                             if let Some(hello) = self.hello.as_mut() {
@@ -229,6 +232,7 @@ impl Connection {
                                 hello.flow_autoresume = value.get("autoresume").and_then(serde_json::Value::as_bool).unwrap_or(hello.flow_autoresume);
                             }
                         }
+                        ServerEvent::Other { kind, value } if kind == "bridge:news" => self.news = crate::news::parse(value),
                         ServerEvent::Other { kind, value } if kind == "local:status" => {
                             if let (Some(hello), Some(available)) = (self.hello.as_mut(), value.get("available").and_then(serde_json::Value::as_bool)) {
                                 hello.available.insert(Backend::Local, available);

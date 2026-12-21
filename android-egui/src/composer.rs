@@ -159,19 +159,25 @@ pub fn fallback_models_for(backend: Backend) -> &'static [FallbackModel] {
         Backend::Agy => &[
             FallbackModel {
                 id: "gemini-4-neon",
-                label: "Gemini 4 Neon",
+                label: "Gemini Neon",
                 mode: None,
                 via: None,
             },
             FallbackModel {
-                id: "gemini-3-pro",
-                label: "Gemini 3 Pro",
+                id: "gemini-4-carbon",
+                label: "Gemini Carbon",
                 mode: None,
                 via: None,
             },
             FallbackModel {
-                id: "gemini-3-flash",
-                label: "Gemini 3 Flash",
+                id: "gemini-helium",
+                label: "Gemini Helium",
+                mode: None,
+                via: None,
+            },
+            FallbackModel {
+                id: "gemini-4-hydrogen",
+                label: "Gemini Hydrogen",
                 mode: None,
                 via: None,
             },
@@ -190,13 +196,13 @@ pub fn fallback_models_for(backend: Backend) -> &'static [FallbackModel] {
         ],
         Backend::Claude => &[
             FallbackModel {
-                id: "claude-sonnet-5-5",
+                id: "claude-sonnet-5-6",
                 label: "Sonnet (latest)",
                 mode: None,
                 via: None,
             },
             FallbackModel {
-                id: "claude-opus-5-5",
+                id: "claude-opus-5-6",
                 label: "Opus (latest)",
                 mode: None,
                 via: None,
@@ -220,6 +226,18 @@ pub fn fallback_models_for(backend: Backend) -> &'static [FallbackModel] {
                 via: None,
             },
             // Older models that are still available (the bridge's CLAUDE_OLDER_MODELS)
+            FallbackModel {
+                id: "claude-opus-5-5",
+                label: "Opus 5.5",
+                mode: None,
+                via: None,
+            },
+            FallbackModel {
+                id: "claude-sonnet-5-5",
+                label: "Sonnet 5.5",
+                mode: None,
+                via: None,
+            },
             FallbackModel {
                 id: "claude-fable-5-1",
                 label: "Fable 5.1",
@@ -370,6 +388,8 @@ pub const SLASH_COMMANDS: &[SlashCommand] = &[
     SlashCommand { name: "/changes", description: "Summarize skills, tools and modified files", hint: None },
     SlashCommand { name: "/apps", description: "Launch an app on this phone", hint: Some("/apps maps") },
     SlashCommand { name: "/usage", description: "Token and cost usage analytics", hint: None },
+    SlashCommand { name: "/letter", description: "Open the letter from the Claude Code team", hint: None },
+    SlashCommand { name: "/recap", description: "Watch your Codex Recap", hint: None },
     SlashCommand { name: "/rename", description: "Rename the current session", hint: Some("/rename My session title") },
     SlashCommand { name: "/cd", description: "Change working directory", hint: Some("/cd ~/projects") },
     SlashCommand { name: "/clear", description: "Clear chat stream", hint: None },
@@ -469,7 +489,8 @@ pub fn parse_variant(id: &str, label: &str) -> Option<EffortVariant> {
         return None;
     }
     let effort: String = inside.trim().to_ascii_lowercase().chars().filter(|c| !c.is_whitespace()).collect();
-    if effort.is_empty() {
+    // Only real effort levels: agy also names "Orchestrator (Neon)" (`...-orchestrator-neon`).
+    if !EFFORT_ORDER.contains(&effort.as_str()) {
         return None;
     }
     let suffix = format!("-{effort}");
@@ -713,6 +734,10 @@ impl ComposerState {
             return m;
         }
         self.model_prefs.get(&backend).map(String::as_str).filter(|s| !s.is_empty()).unwrap_or_else(|| default_model_for(backend, None))
+    }
+
+    pub fn model_pref(&self, backend: Backend) -> Option<&str> {
+        self.model_prefs.get(&backend).map(String::as_str)
     }
 
     pub fn set_model_pref(&mut self, backend: Backend, model_id: &str) {
@@ -1917,9 +1942,11 @@ mod tests {
     fn default_models_are_up_to_date() {
         assert_eq!(default_model_for(Backend::Agy, None), "gemini-4-neon");
         assert_eq!(default_model_for(Backend::Codex, None), "gpt-6.3-astra");
-        assert_eq!(default_model_for(Backend::Claude, None), "claude-sonnet-5-5");
+        assert_eq!(default_model_for(Backend::Claude, None), "claude-sonnet-5-6");
         let claude = fallback_models_for(Backend::Claude);
         for expected in [
+            "claude-sonnet-5-6",
+            "claude-opus-5-6",
             "claude-sonnet-5-5",
             "claude-opus-5-5",
             "claude-haiku-5-5",
@@ -1946,9 +1973,9 @@ mod tests {
     #[test]
     fn groups_effort_variants_and_picks_closest() {
         let raw = vec![
-            ModelOption { id: "gemini-4-neon-high".into(), label: "Gemini 4 Neon (High)".into(), desc: None, efforts: vec![], restricted: false },
-            ModelOption { id: "gemini-4-neon-low".into(), label: "Gemini 4 Neon (Low)".into(), desc: None, efforts: vec![], restricted: false },
-            ModelOption { id: "gemini-4-neon-medium".into(), label: "Gemini 4 Neon (Medium)".into(), desc: None, efforts: vec![], restricted: false },
+            ModelOption { id: "gemini-4-neon-high".into(), label: "Gemini Neon (High)".into(), desc: None, efforts: vec![], restricted: false },
+            ModelOption { id: "gemini-4-neon-low".into(), label: "Gemini Neon (Low)".into(), desc: None, efforts: vec![], restricted: false },
+            ModelOption { id: "gemini-4-neon-medium".into(), label: "Gemini Neon (Medium)".into(), desc: None, efforts: vec![], restricted: false },
             ModelOption { id: "claude-sonnet-5-5".into(), label: "Sonnet (latest)".into(), desc: None, efforts: vec![], restricted: false },
         ];
         let grouped = group_by_effort(&raw);
@@ -1958,6 +1985,37 @@ mod tests {
         assert_eq!(order, ["low", "medium", "high"]);
         assert_eq!(pick_variant(g, "high"), "gemini-4-neon-high");
         assert_eq!(pick_variant(g, "max"), "gemini-4-neon-medium", "falls back to medium");
+    }
+
+    #[test]
+    fn agys_current_list_groups_like_its_own_picker() {
+        let list = [
+            ("gemini-4-neon-high", "Gemini Neon (High)"),
+            ("gemini-4-neon-xhigh", "Gemini Neon (XHigh)"),
+            ("gemini-helium-low", "Gemini Helium (Low)"),
+            ("gemini-helium-medium", "Gemini Helium (Medium)"),
+            ("gemini-helium-high", "Gemini Helium (High)"),
+            ("gemini-helium-xhigh", "Gemini Helium (XHigh)"),
+            ("gemini-pro-orchestrator-neon", "Orchestrator (Neon)"),
+            ("gemini-pro-orchestrator", "Orchestrator (Carbon)"),
+        ];
+        let raw: Vec<_> = list
+            .iter()
+            .map(|(id, label)| ModelOption { id: (*id).into(), label: (*label).into(), desc: None, efforts: vec![], restricted: false })
+            .collect();
+        let grouped = group_by_effort(&raw);
+        let rows: Vec<_> = grouped.options.iter().map(|o| (o.id.as_str(), o.label.as_str())).collect();
+        assert_eq!(
+            rows,
+            [
+                ("gemini-4-neon", "Gemini Neon"),
+                ("gemini-helium", "Gemini Helium"),
+                ("gemini-pro-orchestrator-neon", "Orchestrator (Neon)"),
+                ("gemini-pro-orchestrator", "Orchestrator (Carbon)"),
+            ]
+        );
+        assert_eq!(pick_variant(&grouped.groups["gemini-helium"], "xhigh"), "gemini-helium-xhigh");
+        assert_eq!(grouped.groups["gemini-helium"].variants.len(), 4);
     }
 
     #[test]

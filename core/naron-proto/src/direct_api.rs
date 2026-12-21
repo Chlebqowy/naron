@@ -92,7 +92,7 @@ impl ApiProvider {
     pub fn default_model(self) -> &'static str {
         match self {
             Self::Gemini => "gemini-4-neon",
-            Self::Anthropic => "claude-sonnet-5-5",
+            Self::Anthropic => "claude-sonnet-5-6",
             Self::OpenAi => "gpt-6.2-sol",
             Self::Kimi => "kimi-k2.5",
             Self::Custom => "",
@@ -103,19 +103,22 @@ impl ApiProvider {
     pub fn preset_models(self) -> Vec<ModelInfo> {
         let pairs: &[(&str, &str)] = match self {
             Self::Gemini => &[
-                ("gemini-4-neon", "Gemini 4 Neon"),
+                ("gemini-4-neon", "Gemini Neon"),
+                ("gemini-helium", "Gemini Helium"),
                 ("gemini-3-pro", "Gemini 3 Pro"),
                 ("gemini-3-flash", "Gemini 3 Flash"),
             ],
             Self::Anthropic => &[
-                ("claude-sonnet-5-5", "Claude Sonnet 5.5"),
-                ("claude-opus-5-5", "Claude Opus 5.5"),
+                ("claude-sonnet-5-6", "Claude Sonnet 5.6"),
+                ("claude-opus-5-6", "Claude Opus 5.6"),
                 ("claude-haiku-5-5", "Claude Haiku 5.5"),
                 ("claude-fable-5-2", "Claude Fable 5.2"),
                 (
                     "claude-mythos-5-2",
                     "Claude Mythos 5.2 (verified organizations only)",
                 ),
+                ("claude-opus-5-5", "Claude Opus 5.5"),
+                ("claude-sonnet-5-5", "Claude Sonnet 5.5"),
                 ("claude-fable-5-1", "Claude Fable 5.1"),
                 ("claude-fable-5", "Claude Fable 5"),
                 ("claude-opus-5", "Claude Opus 5"),
@@ -1122,7 +1125,8 @@ fn parse_sse_json(
                     usage.input_tokens = i;
                 }
                 if let Some(o) = u.get("candidatesTokenCount").and_then(Value::as_u64) {
-                    usage.output_tokens = o;
+                    // Thinking is counted apart but billed as output.
+                    usage.output_tokens = o + u.get("thoughtsTokenCount").and_then(Value::as_u64).unwrap_or(0);
                 }
             }
         }
@@ -1172,7 +1176,7 @@ mod tests {
         let mut g_usage = Usage::default();
         let evs = parse_sse_json(
             ApiProvider::Gemini,
-            &json!({"candidates": [{"content": {"parts": [{"text": "hmm", "thought": true}, {"text": "Hi"}]}}], "usageMetadata": {"promptTokenCount": 7, "candidatesTokenCount": 2}}),
+            &json!({"candidates": [{"content": {"parts": [{"text": "hmm", "thought": true}, {"text": "Hi"}]}}], "usageMetadata": {"promptTokenCount": 7, "candidatesTokenCount": 2, "thoughtsTokenCount": 30}}),
             &mut g_usage,
         )
         .unwrap();
@@ -1180,7 +1184,7 @@ mod tests {
         assert!(matches!(&evs[0], ApiEvent::ThoughtChunk(t) if t == "hmm"));
         assert!(matches!(&evs[1], ApiEvent::AgentChunk(t) if t == "Hi"));
         assert_eq!(g_usage.input_tokens, 7);
-        assert_eq!(g_usage.output_tokens, 2);
+        assert_eq!(g_usage.output_tokens, 32);
     }
 
     #[test]
@@ -1218,10 +1222,10 @@ mod tests {
         assert_eq!(ApiProvider::Gemini.preset_models()[0].id, "gemini-4-neon");
         assert_eq!(ApiProvider::OpenAi.default_model(), "gpt-6.2-sol");
         assert_eq!(ApiProvider::OpenAi.preset_models()[0].id, "gpt-6.2-sol");
-        assert_eq!(ApiProvider::Anthropic.default_model(), "claude-sonnet-5-5");
+        assert_eq!(ApiProvider::Anthropic.default_model(), "claude-sonnet-5-6");
         assert_eq!(
             ApiProvider::Anthropic.preset_models()[0].id,
-            "claude-sonnet-5-5"
+            "claude-sonnet-5-6"
         );
     }
 }

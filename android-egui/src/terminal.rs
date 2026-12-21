@@ -541,6 +541,7 @@ pub enum TerminalAction {
     /// The editor mode control picked another editor.
     SwitchEditor(EditorMode),
     CloseEditor,
+    CloseNews,
     /// The editor badge: "Tap to change preferred terminal editor in Settings".
     OpenEditorSettings,
 }
@@ -963,6 +964,16 @@ impl TerminalSession {
                             action = Some(TerminalAction::OpenEditorSettings);
                         }
                     }
+                    PtyKind::News { .. } => {
+                        if TuiKey::new("Close", KeyLook::Agent)
+                            .icon(Icon::Close, 13.0)
+                            .show(ui, pal)
+                            .on_hover_text("Close this tab")
+                            .clicked()
+                        {
+                            action = Some(TerminalAction::CloseNews);
+                        }
+                    }
                     PtyKind::Agent => {
                         let label = format!("{} TUI", crate::agent_short(backend));
                         if TuiKey::new(&label, KeyLook::Agent)
@@ -1341,6 +1352,8 @@ impl TerminalSession {
                         name
                     }
                 )
+            } else if matches!(kind, PtyKind::News { .. }) {
+                "Starting…".to_owned()
             } else if is_shell {
                 "Starting shell…".to_owned()
             } else {

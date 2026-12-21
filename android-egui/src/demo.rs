@@ -50,6 +50,8 @@ pub struct DemoOptions {
     pub editor_bar: String,
     /// Fixed animation clock in seconds (reproducible animated shots).
     pub time: Option<f32>,
+    /// The open letter at this many seconds into its animation; negative = playing.
+    pub letter: Option<f32>,
 }
 
 impl DemoOptions {
@@ -72,6 +74,7 @@ impl DemoOptions {
             editor_hex: false,
             editor_bar: String::new(),
             time: None,
+            letter: None,
         };
         let mut have_state = false;
         for part in hash.split('&') {
@@ -119,11 +122,44 @@ impl DemoOptions {
                 "editor" => o.editor_hex = v == "hex",
                 "bar" => o.editor_bar = v,
                 "time" => o.time = v.parse().ok(),
+                "letter" => o.letter = v.parse().ok(),
                 _ => {}
             }
         }
         have_state.then_some(o)
     }
+}
+
+/// `agy models` as of 1.6.1, shortened.
+fn sample_agy_models() -> Vec<naron_proto::types::ModelInfo> {
+    serde_json::from_value(json!([
+        {"id": "gemini-4-neon-high", "name": "Gemini Neon (High)"},
+        {"id": "gemini-4-neon-xhigh", "name": "Gemini Neon (XHigh)"},
+        {"id": "gemini-4-carbon-low", "name": "Gemini Carbon (Low)"},
+        {"id": "gemini-4-carbon-medium", "name": "Gemini Carbon (Medium)"},
+        {"id": "gemini-4-carbon-high", "name": "Gemini Carbon (High)"},
+        {"id": "gemini-helium-low", "name": "Gemini Helium (Low)"},
+        {"id": "gemini-helium-medium", "name": "Gemini Helium (Medium)"},
+        {"id": "gemini-helium-high", "name": "Gemini Helium (High)"},
+        {"id": "gemini-helium-xhigh", "name": "Gemini Helium (XHigh)"},
+        {"id": "gemini-pro-orchestrator-neon", "name": "Orchestrator (Neon)"},
+        {"id": "gemini-pro-orchestrator", "name": "Orchestrator (Carbon)"},
+        {"id": "claude-opus-5-5-medium", "name": "Claude Opus 5.5 (Medium)"},
+        {"id": "claude-sonnet-5-5-medium", "name": "Claude Sonnet 5.5 (Medium)"},
+    ]))
+    .unwrap_or_default()
+}
+
+/// Announcements with made-up words.
+fn sample_news() -> Vec<crate::news::News> {
+    crate::news::parse(&json!({"news": [
+        {"id": "letter:demo", "agent": "claude", "title": "You've got mail", "body": "A letter from the Claude Code team", "action": "Open letter",
+            "letter": {
+                "front": "Dear Sam,\n\nThis is where the letter goes.\nIt has a few lines of its own, written\none after the other.\n\nAnd another thought after that.\n\nThe Claude Code team",
+                "back": "Something is attached until\nthe third of January: [example.com/more](https://example.com/more)\n\n---\n\nP.S. There are stickers.\n\nTerms: [example.com/terms](https://example.com/terms)",
+                "claim": "Claim your stickers"}},
+        {"id": "recap:2026", "agent": "codex", "title": "Your 2026 Codex Recap", "body": "Your year in Codex", "action": "Watch now"},
+    ]}))
 }
 
 fn now_ms() -> f64 {
@@ -366,7 +402,7 @@ fn build(state: &str, now: f64) -> Snapshot {
             let hit = state == "limit";
             s.backend = Some(Backend::Claude);
             s.sessions[0]["backend"] = json!("claude");
-            s.sessions[0]["model"] = json!("claude-opus-5-5");
+            s.sessions[0]["model"] = json!("claude-opus-5-6");
             s.sessions[0]["usage"] = json!({
                 "inputTokens": 48210, "outputTokens": 2210, "cacheReadTokens": 40100, "contextWindow": 200000,
                 "totalInputTokens": 61200, "totalOutputTokens": 9400, "totalCacheReadTokens": 310000, "turns": 7});
@@ -457,11 +493,11 @@ impl NaronApp {
             host: String::new(),
             multiple_shells: true,
             prompt_queue: true,
-            features: vec!["images".into()],
+            features: vec!["images".into(), "news".into()],
             sessions: sessions.clone(),
             pending_permissions: Vec::new(),
             limits,
-            models: HashMap::new(),
+            models: HashMap::from([(Backend::Agy, sample_agy_models())]),
             available,
             auth_status: HashMap::new(),
             version_info: Some(version_info(snap.target)),
@@ -471,6 +507,13 @@ impl NaronApp {
         };
         let target = app.settings.active().clone();
         app.conn.demo_set(snap.status, hello.clone(), snap.error.clone(), &target);
+        app.conn.news = sample_news();
+        if let Some(seconds) = opts.letter {
+            app.open_letter(&cc.egui_ctx);
+            if let Some(view) = &mut app.letter {
+                view.frozen = Some(seconds).filter(|s| *s >= 0.0);
+            }
+        }
         let events = [ClientEvent::Event { event: ServerEvent::Hello(Box::new(hello)), req_id: None }];
         app.settings_live.ingest(&events);
         app.editor.ingest(&events);

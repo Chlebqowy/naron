@@ -102,6 +102,8 @@ icons! {
     External => "external", 16;
     /// Picture frame (attach and show images). Native only.
     Image => "image", 16;
+    /// Envelope (the letter). Native only.
+    Mail => "mail", 16;
 }
 
 impl Icon {

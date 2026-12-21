@@ -1,0 +1,143 @@
+// Tests bridge/news.mjs: what it announces from the CLIs' own state, that the bridge ships it, and a
+// real bridge with fake CLIs: `bridge:news` and the terminal that shows an announcement.
+//   node tools/news-test.mjs
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import net from 'node:net';
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { newsArgs, newsLetter, newsRecap, newsVersionAtLeast } from '../bridge/news.mjs';
+
+const home = fs.mkdtempSync(path.join(os.tmpdir(), 'naron-news-'));
+const now = Date.parse('2026-12-22T12:00:00Z');
+const at = (over = {}) => ({ env: {}, home, now, ...over });
+const flag = {
+  id: 'holiday-test', name: 'letter', from: '2026-12-21T11:15:00-08:00', until: '2027-01-03T16:00:00-08:00',
+  pages: 'Dear {name|friend},\n\nThank you.\n\nThe team',
+  details: ' \nMore usage.\n\n```\n{claude|╌╌ ✻ ╌╌}\n```\n\nP.S. **Stickers**.',
+  footer: 'Terms: [example.com/t](https://example.com/t)   \n \n',
+  link: { label: 'Claim your stickers' },
+  ifHeld: { id: 'grant-1', words: { details: 'A reset: [example.com/r](https://example.com/r)' } },
+};
+const write = (state) => fs.writeFileSync(path.join(home, '.claude.json'), JSON.stringify(state));
+let server;
+
+async function realBridge() {
+  write({ cachedGrowthBookFeatures: { tengu_x: { ...flag, from: '2020-01-01T00:00:00Z', until: '2099-01-01T00:00:00Z' } } });
+  const fake = (name, version) => {
+    const bin = path.join(home, name);
+    fs.writeFileSync(bin, `#!/bin/sh\n[ "$1" = --version ] && { echo '${version}'; exit 0; }\necho "${name} ran with <$*>"\nsleep 5\n`, { mode: 0o755 });
+    return bin;
+  };
+  const port = await new Promise((resolve) => {
+    const probe = net.createServer().listen(0, '127.0.0.1', () => { const { port: p } = probe.address(); probe.close(() => resolve(p)); });
+  });
+  const env = { ...process.env };
+  for (const key of ['CODEX_HOME', 'CLAUDE_CONFIG_DIR', 'PREFIX', 'TERMUX_VERSION']) delete env[key];
+  const bridge = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'bridge');
+  server = spawn(process.execPath, [path.join(bridge, 'server.mjs'), '--host', '127.0.0.1', '--port', String(port), '--workspace', home], {
+    cwd: bridge,
+    env: {
+      ...env,
+      HOME: home,
+      XDG_CONFIG_HOME: path.join(home, '.config'),
+      XDG_DATA_HOME: path.join(home, '.local', 'share'),
+      XDG_STATE_HOME: path.join(home, '.local', 'state'),
+      AGY_BIN: path.join(home, 'missing'),
+      KIMI_BIN: path.join(home, 'missing'),
+      CLAUDE_BIN: fake('claude', '2.1.354 (Claude Code)'),
+      CODEX_BIN: fake('codex', 'codex-cli 0.1.0'),
+    },
+    stdio: 'ignore',
+  });
+  for (let i = 0; ; i += 1) {
+    try { if ((await fetch(`http://127.0.0.1:${port}/health`)).ok) break; } catch {}
+    if (i === 100) throw new Error('bridge did not start');
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  // Resolves with the first message `pick` returns something for; a refused socket gives its code.
+  const listen = (url, pick) => new Promise((resolve, reject) => {
+    const ws = new WebSocket(`ws://127.0.0.1:${port}${url}`);
+    const timer = setTimeout(() => { ws.close(); reject(new Error(`nothing from ${url}`)); }, 10_000);
+    const end = (value) => { clearTimeout(timer); ws.close(); resolve(value); };
+    ws.addEventListener('message', ({ data }) => { const hit = pick(JSON.parse(data)); if (hit) end(hit); });
+    ws.addEventListener('close', ({ code }) => end({ code }));
+  });
+  const news = await listen('/ws', (m) => m.type === 'bridge:news' && m.news.length && m.news);
+  assert.deepEqual(news.map((n) => n.id), ['letter:holiday-test']);
+  let screen = '';
+  const shown = (m) => {
+    if (m.type === 'tui:output') screen += Buffer.from(m.data, 'base64');
+    return screen.includes('ran with') && screen;
+  };
+  assert.ok((await listen('/ws/tui?cmd=news&news=letter&backend=codex', shown)).includes('claude ran with </letter>'));
+  screen = '';
+  assert.ok((await listen('/ws/tui?cmd=news&news=recap', shown)).includes('codex ran with <>'));
+  assert.deepEqual(await listen('/ws/tui?cmd=news&news=other', () => null), { code: 1008 });
+}
+
+try {
+  assert.ok(newsVersionAtLeast('2.1.352 (Claude Code)', [2, 1, 352]));
+  assert.ok(newsVersionAtLeast('codex-cli 0.180.0', [0, 179, 0]));
+  assert.ok(!newsVersionAtLeast('2.1.112 (Claude Code)', [2, 1, 352]));
+  assert.ok(!newsVersionAtLeast('', [0, 0, 1]));
+
+  assert.equal(newsLetter('2.1.354', at()), null, 'no state file');
+  write({ cachedGrowthBookFeatures: { tengu_x: flag } });
+  const letter = newsLetter('2.1.354', at());
+  assert.equal(letter.id, 'letter:holiday-test');
+  assert.equal(letter.seen, false);
+  assert.equal(letter.letter.front, 'Dear friend,\n\nThank you.\n\nThe team');
+  assert.equal(letter.letter.back, 'More usage.\n\n---\n\nP.S. Stickers.\n\nTerms: [example.com/t](https://example.com/t)');
+  assert.equal(letter.letter.claim, 'Claim your stickers');
+  assert.equal(newsLetter('2.1.351', at()), null, 'a Claude Code without /letter');
+  assert.equal(newsLetter('2.1.354', at({ now: Date.parse(flag.from) - 1 })), null);
+  assert.equal(newsLetter('2.1.354', at({ now: Date.parse(flag.until) })), null);
+  write({
+    seenVividSundaeId: 'holiday-test', oauthAccount: { displayName: 'Sam' },
+    cachedFeatureFlags: { a: flag, b: { grantId: 'grant-1' } },
+  });
+  const seen = newsLetter('2.1.354', at());
+  assert.equal(seen.seen, true);
+  assert.ok(seen.letter.front.startsWith('Dear Sam,'));
+  assert.ok(seen.letter.back.startsWith('A reset: ['), 'the words for a held grant');
+  write([]);
+  assert.equal(newsLetter('2.1.354', at()), null);
+
+  const codex = path.join(home, '.codex');
+  const rollout = (day, n) => {
+    const dir = path.join(codex, 'sessions', '2026', '11', day);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, `rollout-2026-11-${day}T10-00-0${n}-x.jsonl`), '');
+  };
+  for (const day of ['01', '02', '03', '04']) for (const n of [1, 2, 3]) rollout(day, n);
+  assert.equal(newsRecap('codex-cli 0.179.0', at()), null, 'four days are not enough');
+  rollout('05', 1);
+  assert.equal(newsRecap('codex-cli 0.179.0', at()).id, 'recap:2026');
+  assert.equal(newsRecap('codex-cli 0.179.0', at()).seen, false);
+  assert.equal(newsRecap('codex-cli 0.178.9', at()), null);
+  assert.equal(newsRecap('codex-cli 0.179.0', at({ now: Date.parse('2027-02-02T12:00:00Z') })), null);
+  assert.equal(newsRecap('codex-cli 0.179.0', at({ now: Date.parse('2027-12-22T12:00:00Z') })), null);
+  fs.writeFileSync(path.join(codex, 'config.toml'), '[tui]\nrecap_2026_seen = true\n');
+  assert.equal(newsRecap('codex-cli 0.179.0', at()).seen, true);
+
+  assert.deepEqual(newsArgs('letter'), { backend: 'claude', args: ['/letter'] });
+  assert.equal(newsArgs('letter; rm -rf ~'), null);
+
+  const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const read = (...parts) => fs.readFileSync(path.join(root, ...parts), 'utf8');
+  assert.ok(read('android', 'app', 'build.gradle.kts').includes('src.resolve("news.mjs")'));
+  assert.ok(read('bridge', 'termux-setup.sh').includes(' news.mjs '));
+  assert.ok(read('bridge', 'server.mjs').includes("'news.mjs',"));
+  if (process.platform !== 'win32') await realBridge();
+  console.log('news-test: ok');
+} finally {
+  if (server) {
+    const gone = new Promise((resolve) => { server.once('exit', resolve); });
+    server.kill();
+    await gone;
+  }
+  fs.rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+}

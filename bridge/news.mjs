@@ -1,0 +1,122 @@
+// What the agents' own CLIs announce at start, for the app to announce too: the letter from the
+// Claude Code team (`/letter`) and the yearly Codex Recap. Only this machine's CLI state is read;
+// nothing is fetched and nothing is written. The letter's words come from Claude Code's cached
+// feature flags, so its window and text are always Anthropic's. `tools/news-test.mjs` tests it.
+// APK build: server.mjs inlines this file, so keep every top-level name unique (`news…`).
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+/** First versions with `/letter` and with the recap. */
+const NEWS_LETTER_VERSION = [2, 1, 352];
+const NEWS_RECAP_VERSION = [0, 179, 0];
+const NEWS_TEXT_MAX = 4000;
+
+/** Whether `--version` output names at least `min`. */
+export function newsVersionAtLeast(output, min) {
+  const m = /(\d+)\.(\d+)\.(\d+)/.exec(String(output || ''));
+  if (!m) return false;
+  for (let i = 0; i < 3; i += 1) {
+    if (Number(m[i + 1]) !== min[i]) return Number(m[i + 1]) > min[i];
+  }
+  return true;
+}
+
+function newsReadJson(file) {
+  try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; }
+}
+
+/**
+ * Claude Code's letter markup as plain lines: `{claude|text}` styling dropped, a fenced ornament
+ * becomes `---`, `**bold**` loses its stars. `[label](https://…)` links stay for the app.
+ */
+function newsLetterText(raw, name) {
+  return String(raw || '')
+    .slice(0, NEWS_TEXT_MAX)
+    .replace(/```[^\n]*\n[\s\S]*?```/g, '---')
+    .replace(/\{name\|([^{}]*)\}/g, (_, fallback) => name || fallback)
+    .replace(/\{[a-z]+\|([^{}]*)\}/g, '$1')
+    .replace(/\*\*([^*\n]+)\*\*/g, '$1')
+    .split('\n').map((line) => line.trim()).join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+/** The letter Claude Code is showing now, or null. `version` is `claude --version`'s output. */
+export function newsLetter(version, { env = process.env, home = os.homedir(), now = Date.now() } = {}) {
+  if (!newsVersionAtLeast(version, NEWS_LETTER_VERSION)) return null;
+  const state = newsReadJson(path.join(env.CLAUDE_CONFIG_DIR || home, '.claude.json'));
+  if (!state || typeof state !== 'object') return null;
+  const flags = { ...state.cachedFeatureFlags, ...state.cachedGrowthBookFeatures };
+  const values = Object.values(flags).filter((f) => f && typeof f === 'object');
+  // Found by its command name: the flag's own name is a random code name.
+  const letter = values.find((f) => f.name === 'letter' && typeof f.pages === 'string'
+    && now >= Date.parse(f.from) && now < Date.parse(f.until));
+  if (!letter) return null;
+  const id = String(letter.id || 'letter').slice(0, 80);
+  // Some of the words are only for accounts that hold a grant.
+  const held = letter.ifHeld?.id && values.some((f) => f.grantId === letter.ifHeld.id) ? letter.ifHeld.words : null;
+  const name = String(state.oauthAccount?.displayName || '').trim().slice(0, 60);
+  const back = [held?.details ?? letter.details, held?.footer ?? letter.footer]
+    .map((part) => newsLetterText(part, name)).filter(Boolean).join('\n\n');
+  return {
+    id: `letter:${id}`,
+    agent: 'claude',
+    title: 'You\'ve got mail',
+    body: 'A letter from the Claude Code team',
+    action: 'Open letter',
+    seen: state.seenVividSundaeId === letter.id,
+    letter: {
+      front: newsLetterText(letter.pages, name),
+      back,
+      claim: typeof letter.link?.label === 'string' ? letter.link.label.slice(0, 60) : '',
+    },
+  };
+}
+
+/** Codex's own rule: at least 10 of the year's sessions, on 5 days or more. */
+function newsRecapWorthwhile(codexHome, year) {
+  const days = new Set();
+  let count = 0;
+  const add = (name) => {
+    const m = /^rollout-(\d{4})-(\d\d-\d\d)T/.exec(name);
+    if (!m || m[1] !== String(year)) return false;
+    count += 1;
+    days.add(m[2]);
+    return count >= 10 && days.size >= 5;
+  };
+  const list = (dir) => { try { return fs.readdirSync(dir); } catch { return []; } };
+  if (list(path.join(codexHome, 'archived_sessions')).some(add)) return true;
+  const root = path.join(codexHome, 'sessions', String(year));
+  return list(root).some((month) => list(path.join(root, month))
+    .some((day) => list(path.join(root, month, day)).some(add)));
+}
+
+/** The Codex Recap while Codex offers it (December and January), or null. */
+export function newsRecap(version, { env = process.env, home = os.homedir(), now = Date.now() } = {}) {
+  if (!newsVersionAtLeast(version, NEWS_RECAP_VERSION)) return null;
+  const date = new Date(now);
+  // Only the 2026 recap exists; a later one may work differently.
+  const year = date.getMonth() === 11 ? date.getFullYear() : date.getMonth() === 0 ? date.getFullYear() - 1 : 0;
+  if (year !== 2026) return null;
+  const codexHome = env.CODEX_HOME || path.join(home, '.codex');
+  if (!newsRecapWorthwhile(codexHome, year)) return null;
+  let config = '';
+  try { config = fs.readFileSync(path.join(codexHome, 'config.toml'), 'utf8'); } catch {}
+  return {
+    id: `recap:${year}`,
+    agent: 'codex',
+    title: `Your ${year} Codex Recap`,
+    body: 'Your year in Codex',
+    action: 'Watch now',
+    seen: new RegExp(`^\\s*(?:tui\\.)?recap_${year}_seen\\s*=\\s*true`, 'm').test(config),
+  };
+}
+
+/** The CLI arguments that show an item in its agent's own TUI, or null for an unknown one. */
+export function newsArgs(id) {
+  if (id === 'letter') return { backend: 'claude', args: ['/letter'] };
+  // Codex has no argument for it: its start screen offers the recap, /usage does later.
+  if (id === 'recap') return { backend: 'codex', args: [] };
+  return null;
+}
