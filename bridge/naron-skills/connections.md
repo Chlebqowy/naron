@@ -13,14 +13,14 @@ Naron is a client app. The agents (agy, claude, codex, kimi, local models) run o
   - Encrypted peer links use port `8788`.
 - **A PC** (Windows, Linux or macOS).
   - It is started with `start-pc.ps1` on Windows, or `node server.mjs`.
-  - It prints a token and a pairing link.
+  - Started with `--lan --print-pairing --token <secret>`, it prints a QR code and an invitation link (no token inside) and asks in its terminal to approve each phone that scans it. Old links with the token inside still work under Advanced.
 
 The bridge's state (sessions, logs, these skills) lives in the XDG state folder `naron` (Local AppData on Windows).
 
 ## First launch
 
 A new install opens "Welcome to Naron" and asks "Where do you want to run AI?". Nothing connects before the user chooses.
-- **"On my computer"** opens Settings → Bridges, where the pairing link goes into "Quick pair".
+- **"On my computer"** opens its own page. "Scan QR code" opens the camera (asked for only then) to read the QR code from Acrux (Settings → Bridges → Pair another device → Start sharing, or Ctrl+Shift+L) or from the bridge's terminal. Both devices then show the same six-digit code: "The codes match" here, approve on the computer, and Naron connects and opens the chat with an agent the computer has. Alternatives: paste the `orbit://pair?…` link, or "Advanced: address and token" for the older form. Errors say what to do next: not a pairing code, computer not reachable, request expired or declined, camera refused (with a shortcut to Android's settings).
 - **"On this phone"** lists the Termux steps, with "Allow Termux access", "Set up Termux" and "Open Termux".
 - **"With an API key"** picks a provider, tests the key, picks a model and opens a chat. Chat only.
 
@@ -45,7 +45,7 @@ If nothing is set up yet, the chat shows "Not set up" with a button that opens t
 1. Run the bridge on the PC.
 2. On the phone, go to Settings → Bridges → "A PC bridge".
 3. Either:
-   - paste the PC's pairing link into "Quick pair" and tap "Apply". A link from Acrux or Meissa then shows the same six-digit code on both devices to confirm. A link printed by `server.mjs --lan --print-pairing` or `start-pc.ps1` has no code: tap "Save settings" to connect, or
+   - paste the PC's pairing link into "Quick pair" and tap "Apply". A link from Acrux, Meissa or `server.mjs --lan --print-pairing` then shows the same six-digit code on both devices to confirm (the bridge asks in its terminal). An older link with the token inside has no code: tap "Save settings" to connect, or
    - type the "Bridge URL" and "Auth token" by hand.
 
 **Remote access.** Connections other than localhost use HTTPS/WSS with a pinned certificate. For access away from home, a Tailscale address works as the Bridge URL.

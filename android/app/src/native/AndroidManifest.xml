@@ -15,10 +15,21 @@
         </intent>
     </queries>
 
+    <!-- Only the pairing scanner uses the camera, and the app works without one. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
+
     <application
         android:icon="@mipmap/ic_launcher_egui"
         android:label="Naron"
         tools:replace="android:icon,android:label">
+        <!-- Scans a pairing QR code and returns its text, nothing else. -->
+        <activity
+            android:name=".ScannerActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|density|uiMode|fontScale"
+            android:exported="false"
+            android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" />
         <activity
             android:name=".EguiActivity"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard|density|uiMode|fontScale|fontWeightAdjustment"

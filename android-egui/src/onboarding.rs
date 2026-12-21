@@ -6,18 +6,20 @@
 //! transitions are all here.
 
 mod api;
+mod computer;
 mod phone;
 mod welcome;
 
 use crate::fx::{self, Motion};
 use crate::settings::{self, SetupStep};
-use crate::settings_ui::SettingsTab;
 use crate::style::{ButtonKind, Palette, button};
 use crate::widgets::{col, hint, para};
 use crate::fonts::{Family, TextStyle, Weight};
 use crate::{NaronApp, platform, theme};
 use api::ApiSetup;
+use computer::ComputerSetup;
 use egui::{Id, Rect, Ui, UiBuilder, pos2, vec2};
+use naron_proto::Backend;
 use naron_proto::direct_api::ApiProvider;
 
 /// Widest the page's column gets on tablets and in landscape.
@@ -27,12 +29,13 @@ const HEADER_H: f32 = 48.0;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Page {
     Welcome,
+    Computer,
     Phone,
     Api,
 }
 
 impl Page {
-    const ALL: [Page; 3] = [Page::Welcome, Page::Phone, Page::Api];
+    const ALL: [Page; 4] = [Page::Welcome, Page::Computer, Page::Phone, Page::Api];
 }
 
 pub(crate) struct Onboarding {
@@ -40,6 +43,7 @@ pub(crate) struct Onboarding {
     /// Opened from Settings: it can be closed, and leaves what is set up alone.
     pub revisit: bool,
     pub api: ApiSetup,
+    pub computer: ComputerSetup,
 }
 
 /// A path picked on the welcome page.
@@ -55,14 +59,17 @@ impl NaronApp {
     pub(crate) fn resume_setup(&mut self) {
         let page = match self.settings.setup_step {
             SetupStep::Done => return,
-            SetupStep::Welcome | SetupStep::Computer => Page::Welcome,
+            SetupStep::Welcome => Page::Welcome,
+            SetupStep::Computer => Page::Computer,
             SetupStep::Phone => Page::Phone,
             SetupStep::Api => Page::Api,
         };
-        self.show_setup(page, false);
-        if self.settings.setup_step == SetupStep::Computer {
-            self.open_computer_settings();
+        // A bridge was set up before the app stopped (a paired computer, a saved address): done.
+        if !self.settings.no_bridge && page != Page::Welcome {
+            self.set_step(SetupStep::Done);
+            return;
         }
+        self.show_setup(page, false);
     }
 
     /// Setup opened by the user after it was finished (or never needed).
@@ -86,17 +93,19 @@ impl NaronApp {
             "not-set-up" => return,
             "setup" => SetupStep::Welcome,
             "setup-phone" => SetupStep::Phone,
+            s if s.starts_with("setup-computer") => SetupStep::Computer,
             _ => SetupStep::Api,
         };
         self.resume_setup();
         if let Some(setup) = self.onboarding.as_mut() {
             setup.api.demo_state(state);
+            setup.computer.demo_state(state);
         }
     }
 
     fn show_setup(&mut self, page: Page, revisit: bool) {
         let provider = ApiProvider::from_backend(self.settings.agent);
-        self.onboarding = Some(Onboarding { page, revisit, api: ApiSetup::new(&self.settings, provider) });
+        self.onboarding = Some(Onboarding { page, revisit, api: ApiSetup::new(&self.settings, provider), computer: ComputerSetup::new() });
     }
 
     /// Every frame, before connecting: first-time setup ends once a bridge is set up, wherever
@@ -107,12 +116,10 @@ impl NaronApp {
             self.mark_dirty();
         }
         let Some(setup) = self.onboarding.as_ref().filter(|s| !s.revisit) else { return };
-        if !self.conn.held() {
+        // The computer page ends setup itself, once it is connected and has found the agents.
+        if !self.conn.held() && !setup.computer.busy() {
             self.onboarding = None;
             self.set_step(SetupStep::Done);
-        } else if setup.page == Page::Welcome && self.sheet.is_none() && self.settings.setup_step == SetupStep::Computer {
-            // Settings was closed without a computer: the choice is open again.
-            self.set_step(SetupStep::Welcome);
         }
     }
 
@@ -131,6 +138,7 @@ impl NaronApp {
         if !setup.revisit {
             self.set_step(match page {
                 Page::Welcome => SetupStep::Welcome,
+                Page::Computer => SetupStep::Computer,
                 Page::Phone => SetupStep::Phone,
                 Page::Api => SetupStep::Api,
             });
@@ -141,14 +149,7 @@ impl NaronApp {
         let revisit = self.onboarding.as_ref().is_some_and(|s| s.revisit);
         match choice {
             Choice::Api => self.go_to(Page::Api),
-            Choice::Computer => {
-                if revisit {
-                    self.onboarding = None;
-                } else {
-                    self.set_step(SetupStep::Computer);
-                }
-                self.open_computer_settings();
-            }
+            Choice::Computer => self.go_to(Page::Computer),
             Choice::Phone if revisit && !self.conn.held() => {
                 // A bridge is in use already: pick this phone's, with its usual start and repair.
                 self.onboarding = None;
@@ -165,14 +166,6 @@ impl NaronApp {
         }
     }
 
-    fn open_computer_settings(&mut self) {
-        self.open_settings(SettingsTab::Bridges);
-        if let Some(sheet) = self.sheet.as_mut() {
-            sheet.run_on_phone = false;
-            sheet.editing = settings::PC_ID.into();
-        }
-    }
-
     /// One step back. False on a page there is no way back from: the first one of a fresh install.
     pub(crate) fn setup_back(&mut self) -> bool {
         match self.onboarding.as_ref() {
@@ -181,6 +174,32 @@ impl NaronApp {
             _ => return false,
         }
         true
+    }
+
+    /// A computer is connected: the chat opens, with an agent the computer has.
+    pub(crate) fn finish_computer_setup(&mut self) {
+        self.onboarding = None;
+        self.active_tab = crate::ViewTab::Chat;
+        platform::hide_keyboard();
+        self.choose_available_agent();
+        self.settings.setup_step = SetupStep::Done;
+        self.save_now();
+    }
+
+    /// The agent in use stays if the computer has it, else the first one it does have.
+    fn choose_available_agent(&mut self) {
+        use crate::connection::AgentAvailability;
+        let target = self.settings.active().clone();
+        if self.conn.agent_availability(&target, self.settings.agent) == AgentAvailability::Available {
+            return;
+        }
+        let found = [Backend::Claude, Backend::Codex, Backend::Agy, Backend::Kimi]
+            .into_iter()
+            .find(|b| self.conn.agent_availability(&target, *b) == AgentAvailability::Available);
+        if let Some(agent) = found {
+            self.settings.agent = agent;
+            self.mark_dirty();
+        }
     }
 
     /// The API path is done: straight into a chat with that provider. No bridge is started.
@@ -233,6 +252,7 @@ impl NaronApp {
                                 self.choose_setup(choice, &ctx);
                             }
                         }
+                        Page::Computer => self.computer_page(ui, pal, live),
                         Page::Phone => self.phone_page(ui, pal, &ctx),
                         Page::Api => self.api_page(ui, pal, live),
                     });
@@ -260,7 +280,7 @@ fn page_head(ui: &mut Ui, pal: &Palette, title: &str, sub: &str) {
 mod tests {
     use super::*;
     use crate::connection::Status;
-    use crate::settings::{BridgeTarget, Settings};
+    use crate::settings::Settings;
     use egui_kittest::{Harness, kittest::Queryable};
 
     fn fresh() -> Settings {
@@ -321,43 +341,46 @@ mod tests {
     }
 
     #[test]
-    fn the_computer_path_ends_with_a_computer_and_not_with_a_closed_sheet() {
+    fn the_computer_path_has_its_page_and_survives_a_restart() {
         let mut h = launch(fresh());
         h.get_by_label("On my computer").click();
         h.run_steps(30);
-        assert_eq!(h.state().sheet.as_ref().map(|s| s.editing.as_str()), Some(settings::PC_ID));
-        // A restart on the way opens the same place again.
+        assert_eq!((page(&h), h.state().settings.setup_step), (Some(Page::Computer), SetupStep::Computer));
+        assert!(h.state().sheet.is_none() && h.state().conn.held());
+        h.get_by_label("Pair");
         let mut h = launch(h.state().settings.clone());
-        assert!(h.state().sheet.is_some());
-        let ctx = h.ctx.clone();
-        h.state_mut().close_sheet(&ctx);
-        h.run_steps(60);
+        assert_eq!(page(&h), Some(Page::Computer), "after a restart");
+        h.get_by_label("Back").click();
+        h.run_steps(30);
         assert_eq!((page(&h), h.state().settings.setup_step), (Some(Page::Welcome), SetupStep::Welcome));
-        assert!(h.state().settings.active().is_this_phone(), "the example PC address was not adopted");
-        // A computer was paired.
-        h.state_mut().conn.release();
-        h.run_steps(2);
-        let s = &h.state().settings;
-        assert_eq!((page(&h), s.setup_step, s.no_bridge), (None, SetupStep::Done, false));
+        assert_eq!(h.state().conn.status(), Status::NotSetUp);
     }
 
     #[test]
-    fn saving_the_example_computer_keeps_setup_open() {
-        let mut h = launch(fresh());
-        h.get_by_label("On my computer").click();
-        h.run_steps(30);
-        let ctx = h.ctx.clone();
-        let save = |h: &mut Harness<'_, NaronApp>| {
-            let mut sheet = h.state_mut().sheet.take().expect("open sheet");
-            h.state_mut().save_sheet(&mut sheet, &ctx);
-            h.state_mut().sheet = Some(sheet);
-            h.state().conn.held()
+    fn a_bridge_that_was_set_up_before_the_restart_ends_setup() {
+        // The app stopped after pairing: the paired computer is saved, setup is not to come back.
+        let h = launch(Settings { setup_step: SetupStep::Computer, no_bridge: false, ..Settings::default() });
+        assert_eq!((page(&h), h.state().settings.setup_step), (None, SetupStep::Done));
+    }
+
+    #[test]
+    fn connecting_ends_in_the_chat_or_says_why_not() {
+        let go = |status: Status, error: Option<&str>| {
+            let mut h = launch(Settings { setup_step: SetupStep::Computer, ..fresh() });
+            let target = h.state().settings.active().clone();
+            h.state_mut().conn.release();
+            h.state_mut().onboarding.as_mut().unwrap().computer.demo_state("setup-computer-connecting");
+            h.state_mut().conn.demo_set(status, naron_proto::event::Hello::default(), error.map(str::to_owned), &target);
+            h.run_steps(30);
+            h
         };
-        assert!(save(&mut h), "an example address is not a connection");
-        let sheet = h.state_mut().sheet.as_mut().unwrap();
-        let pc = sheet.targets.iter_mut().find(|t| t.id == settings::PC_ID).unwrap();
-        *pc = BridgeTarget { url: "https://10.1.2.3:8787".into(), token: "t".into(), ..pc.clone() };
-        assert!(!save(&mut h));
+        let h = go(Status::Connected, None);
+        assert_eq!((page(&h), h.state().settings.setup_step, h.state().settings.no_bridge), (None, SetupStep::Done, false));
+        let h = go(Status::Offline, Some("connection refused"));
+        assert_eq!(page(&h), Some(Page::Computer), "the page stays to explain");
+        let text = h.state().onboarding.as_ref().and_then(|s| s.computer.problem_text().map(str::to_owned));
+        assert!(text.is_some_and(|t| t.contains("reach")));
+        assert!(h.state().conn.held(), "nothing keeps connecting behind the explanation");
     }
 
     #[test]

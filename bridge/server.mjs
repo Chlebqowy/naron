@@ -5494,7 +5494,13 @@ function isAuthorized(req) {
     const known = lanDevices();
     return tokens.some((token) => known.includes(sha256(token).toString('hex')));
   }
-  return config.token ? is(config.token) : isLocalRequest(req);
+  if (config.token && is(config.token)) return true;
+  // A computer paired with approval (the invitation in its terminal): its own token.
+  if (req.socket.encrypted && tokens.length) {
+    const known = lanDevices();
+    if (tokens.some((token) => known.includes(sha256(token).toString('hex')))) return true;
+  }
+  return config.token ? false : isLocalRequest(req);
 }
 
 // Pairing with approval (phone-hosted; the other side is naron-proto's PairClient): a one-time
@@ -5509,7 +5515,7 @@ function tellLocal(message) {
   }
 }
 
-function pairSocket(ws) {
+function pairSocket(ws, req) {
   if (pendingPair) {
     ws.send(JSON.stringify({ type: 'pair:error', message: 'Another device is pairing right now.' }));
     ws.close();
@@ -5528,6 +5534,7 @@ function pairSocket(ws) {
     lanInvite = crypto.randomBytes(32).toString('hex'); // single use, whatever came of it
     tellLocal({ type: 'pair:ended', linked, pairing: getPairingInfo(true) });
     ws.close();
+    if (!isTermuxEnv) { terminalPairing.ended(linked); }
   };
   const link = () => {
     if (!theirs || !ours) return;
@@ -5561,6 +5568,49 @@ function pairSocket(ws) {
   ws.on('error', finish);
   ws.send(JSON.stringify({ type: 'pair:code', code }));
   tellLocal({ type: 'pair:request', code });
+  if (!isTermuxEnv) terminalPairing.ask(code, req);
+}
+
+// The standalone bridge has no app of its own to ask: the code and the question are in its
+// terminal. Without one nothing can be approved, so the request is declined, never accepted.
+const terminalPairing = {
+  rl: null,
+  async ask(code, req) {
+    const from = peerOf(req);
+    console.log(`\n[naron] A device asks to pair (${from}).\n[naron] Security code: ${code.slice(0, 3)} ${code.slice(3)}`);
+    if (!process.stdin.isTTY) {
+      console.log('[naron] This bridge has no terminal to answer in. Start it in a terminal to approve devices.');
+      pendingPair?.decide(false);
+      return;
+    }
+    const { createInterface } = await import('node:readline');
+    this.rl = createInterface({ input: process.stdin, output: process.stdout });
+    this.rl.question('[naron] Does the phone show the same code? Allow it? [y/N] ', (answer) => {
+      this.close();
+      if (pendingPair) pendingPair.decide(/^y(es)?$/i.test(answer.trim()));
+    });
+  },
+  close() { this.rl?.close(); this.rl = null; },
+  ended(linked) {
+    this.close();
+    console.log(linked ? '[naron] Device paired.' : '[naron] Pairing ended without a device.');
+    if (config.printPairing) printInvitations();
+  },
+};
+
+/** The invitation links of a standalone bridge, each with its QR code (the link alone if none). */
+async function printInvitations() {
+  if (!useTls || isTermuxEnv) return;
+  const addresses = config.host === '0.0.0.0' || config.host === '::' ? getLocalLanIps() : [config.host];
+  let qr = null;
+  try { qr = await import('./qr.mjs'); } catch {}
+  for (const preferredIp of addresses) {
+    const link = getPairingInfo(true, { preferredIp, invite: true }).pairingUri;
+    console.log(`\n[naron] Pair a phone: scan this in Naron (On my computer), or paste the link.`);
+    if (qr) { try { console.log(qr.qrText(link)); } catch {} }
+    console.log(link);
+  }
+  console.log('[naron] The code is single use and only works with this bridge\'s certificate. Naron asks you to approve here before it connects.');
 }
 
 function forgetLanDevices() {
@@ -7541,6 +7591,7 @@ function getPairingInfo(includeToken = false, {
   identity = tlsIdentity,
   token = config.token,
   preferredIp,
+  invite = false,
 } = {}) {
   const ips = getLocalLanIps();
   const isLan = Boolean(identity);
@@ -7552,7 +7603,7 @@ function getPairingInfo(includeToken = false, {
   const label = os.hostname() || (kind === 'phone' ? 'Phone' : 'PC');
   const qs = new URLSearchParams({ url: primaryUrl, kind, label });
   // A phone's link only invites; the PC bridge's carries its token.
-  const invites = isTermuxEnv && isLan;
+  const invites = isLan && (isTermuxEnv || invite);
   if (invites) qs.set('invite', lanInvite);
   else if (includeToken && token) qs.set('token', token);
   if (identity) qs.set('fingerprint', identity.fingerprint);
@@ -7721,7 +7772,7 @@ function logListenerErrors(listener) {
 function handleUpgrade(req, socket, head) {
   socket.on('error', (err) => bridgeLog('ws', `upgrade socket error from ${peerOf(req)}: ${err.code || err.message}`));
   const invite = /^\/pair\?invite=([0-9a-f]{64})$/.exec(req.url || '')?.[1];
-  if (invite && isTermuxEnv && req.socket.encrypted && !req.headers.origin && sameSecret(invite, lanInvite)) {
+  if (invite && useTls && req.socket.encrypted && !req.headers.origin && sameSecret(invite, lanInvite)) {
     wssPair.handleUpgrade(req, socket, head, pairSocket);
     return;
   }
@@ -9946,12 +9997,7 @@ server.listen(config.port, config.host, () => {
   refreshEditorInfo();
   detectClaudeHelpFlags();
   console.log(`[naron] bridge listening on ${useTls ? 'https' : 'http'}://${config.host}:${config.port}`);
-  if (useTls && config.printPairing) {
-    const addresses = config.host === '0.0.0.0' || config.host === '::' ? getLocalLanIps() : [config.host];
-    for (const preferredIp of addresses) {
-      console.log(getPairingInfo(true, { preferredIp }).pairingUri);
-    }
-  }
+  if (useTls && config.printPairing) printInvitations();
   console.log(`[naron] agy binary: ${config.agyBin} (available: ${agyAvailable})`);
   console.log(`[naron] workspace root: ${config.workspaceRoot}`);
   if (config.token) console.log(`[naron] bearer token auth: enabled`);

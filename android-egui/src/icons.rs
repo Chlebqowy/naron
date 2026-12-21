@@ -102,6 +102,8 @@ icons! {
     External => "external", 16;
     /// Picture frame (attach and show images). Native only.
     Image => "image", 16;
+    /// A camera (scan a pairing QR code). Native only.
+    Camera => "camera", 16;
 }
 
 impl Icon {

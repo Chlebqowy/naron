@@ -117,6 +117,20 @@ pub fn take_open_apps() -> bool {
     OPEN_APPS.swap(false, Ordering::Relaxed)
 }
 
+/// What the QR scanner returned: the text, or why there is none ("denied", "blocked", "no_camera", "failed", "cancelled").
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Scan {
+    Text(String),
+    Failed(String),
+}
+
+static SCANNED: std::sync::Mutex<Option<Scan>> = std::sync::Mutex::new(None);
+
+/// The scanner's result since the last call, once.
+pub fn take_scan() -> Option<Scan> {
+    SCANNED.lock().ok()?.take()
+}
+
 static PICKED_IMAGES: std::sync::Mutex<Vec<(String, Vec<u8>)>> = std::sync::Mutex::new(Vec::new());
 
 /// The images chosen since the last call: name and file content.
@@ -303,6 +317,16 @@ mod desktop {
         std::fs::read(path).map_err(|e| format!("Could not read file: {e}"))
     }
     pub fn pick_images() -> bool {
+        false
+    }
+    pub fn scan_qr() -> bool {
+        false
+    }
+    /// The desktop build shows the button too (a failed start explains itself); it has no camera scanner.
+    pub fn can_scan_qr() -> bool {
+        true
+    }
+    pub fn open_app_settings() -> bool {
         false
     }
     pub fn hide_keyboard() -> bool {
@@ -648,6 +672,20 @@ mod android {
         call_bool("pickImages", "()Z", &[])
     }
 
+    pub fn can_scan_qr() -> bool {
+        true
+    }
+
+    /// Opens the camera scanner; the answer arrives as [`take_scan`].
+    pub fn scan_qr() -> bool {
+        call_bool("scanQr", "()Z", &[])
+    }
+
+    /// Android's page for Naron (permissions).
+    pub fn open_app_settings() -> bool {
+        call_bool("openAppSettings", "()Z", &[])
+    }
+
     pub fn hide_keyboard() -> bool {
         call_bool("hideSoftKeyboard", "()Z", &[])
     }
@@ -866,6 +904,16 @@ mod android {
         let Ok(bytes) = env.convert_byte_array(&bytes) else { return };
         if let Ok(mut picked) = super::PICKED_IMAGES.lock() {
             picked.push((name, bytes));
+        }
+        super::wake();
+    }
+
+    #[unsafe(no_mangle)]
+    extern "system" fn Java_io_github_chlebqowy_naron_EguiActivity_nativeQrScanned(mut env: JNIEnv, _class: JClass, text: JString, error: JString) {
+        let text = env.get_string(&text).map(String::from).unwrap_or_default();
+        let error = env.get_string(&error).map(String::from).unwrap_or_default();
+        if let Ok(mut scanned) = super::SCANNED.lock() {
+            *scanned = Some(if text.is_empty() { super::Scan::Failed(if error.is_empty() { "failed".into() } else { error }) } else { super::Scan::Text(text) });
         }
         super::wake();
     }

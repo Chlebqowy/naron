@@ -47,9 +47,9 @@ pub(crate) fn step_list(ui: &mut egui::Ui, pal: &Palette, width: f32, first: u32
 pub(crate) fn pc_bridge_steps(ui: &mut egui::Ui, pal: &Palette, width: f32, in_settings: bool) {
     use Span::*;
     let where_: &[Span] = if in_settings {
-        &[Text("It prints a pairing link. Copy it to this phone, paste it into "), Strong("Quick pair"), Text(" below and tap "), Strong("Apply"), Text(", then "), Strong("Save settings"), Text(".")]
+        &[Text("It prints a QR code and a pairing link. Paste the link into "), Strong("Quick pair"), Text(" below and tap "), Strong("Apply"), Text(", confirm the code on both devices, or use Guided setup to scan the QR code.")]
     } else {
-        &[Text("It prints a pairing link. Copy it to this phone, paste it into "), Strong("Quick pair"), Text(" in "), Strong("Bridge settings"), Text(" and tap "), Strong("Apply"), Text(", then "), Strong("Save settings"), Text(".")]
+        &[Text("It prints a QR code and a pairing link. Paste the link into "), Strong("Quick pair"), Text(" in "), Strong("Bridge settings"), Text(" and tap "), Strong("Apply"), Text(", then confirm the code on both devices.")]
     };
     step_list(
         ui,

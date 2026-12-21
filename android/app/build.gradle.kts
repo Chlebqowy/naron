@@ -200,4 +200,10 @@ dependencies {
     // EguiActivity (native flavor). Must match android-activity 0.6.1 (via eframe 0.37 /
     // winit 0.30): 4.4.0, and never enable its prefab C++ glue (android-activity brings its own).
     "nativeImplementation"("androidx.games:games-activity:4.4.0")
+    // The QR scanner for pairing (ScannerActivity): CameraX (Apache-2.0, no Google Play services)
+    // and ZXing's decoder (Apache-2.0), both fine for F-Droid. The camera is asked for only there.
+    "nativeImplementation"("androidx.camera:camera-camera2:1.4.2")
+    "nativeImplementation"("androidx.camera:camera-lifecycle:1.4.2")
+    "nativeImplementation"("androidx.camera:camera-view:1.4.2")
+    "nativeImplementation"("com.google.zxing:core:3.5.3")
 }

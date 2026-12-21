@@ -90,6 +90,7 @@ class EguiActivity : GameActivity() {
         @JvmStatic external fun nativeOpenDeviceFile(uri: String, name: String, bytes: ByteArray, writable: Boolean, error: String)
         @JvmStatic external fun nativeOpenApps()
         @JvmStatic external fun nativeImagePicked(name: String, bytes: ByteArray)
+        @JvmStatic external fun nativeQrScanned(text: String, error: String)
         @JvmStatic external fun nativeOnForeground(foreground: Boolean)
         @JvmStatic external fun nativeOnReducedMotion(reduced: Boolean)
 
@@ -191,6 +192,34 @@ class EguiActivity : GameActivity() {
             }
         }.start()
     }
+
+    private val qrScanner = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val text = result.data?.getStringExtra(ScannerActivity.EXTRA_TEXT)
+        if (result.resultCode == RESULT_OK && !text.isNullOrEmpty()) {
+            nativeQrScanned(text, "")
+        } else {
+            nativeQrScanned("", result.data?.getStringExtra(ScannerActivity.EXTRA_ERROR) ?: "cancelled")
+        }
+    }
+
+    /** Rust: scan a pairing QR code; the text (or why not) comes back through [nativeQrScanned]. */
+    @Suppress("unused") // called through JNI
+    fun scanQr(): Boolean {
+        runOnUiThread {
+            try {
+                qrScanner.launch(Intent(this, ScannerActivity::class.java))
+            } catch (_: ActivityNotFoundException) {
+                nativeQrScanned("", "failed")
+            }
+        }
+        return true
+    }
+
+    /** Rust: Android's page for Naron, where a refused camera permission can be allowed again. */
+    @Suppress("unused") // called through JNI
+    fun openAppSettings(): Boolean = openSettings(
+        Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")),
+    )
 
     /** Rust: choose images for the next message; each comes back through [nativeImagePicked]. */
     @Suppress("unused") // called through JNI
