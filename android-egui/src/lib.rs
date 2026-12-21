@@ -37,11 +37,14 @@ mod pairing;
 pub mod icons;
 mod images;
 mod keep_running;
+mod letter;
 mod layout;
 pub mod keyboard;
 pub mod look;
 mod markdown;
 pub mod native_text_overlay;
+mod news;
+mod recap;
 mod notify;
 pub mod permissions;
 pub mod planet;
@@ -193,6 +196,10 @@ pub struct NaronApp {
     last_termux_sync: Option<(settings::ThemeMode, Backend, bool, settings::CustomPalette)>,
     workspace: workspace::WorkspacePicker,
     analytics: analytics::UsageAnalytics,
+    /// The open letter (`news.rs`).
+    letter: Option<letter::LetterView>,
+    /// The playing Codex Recap (`news.rs`).
+    recap: Option<recap::RecapView>,
     toast: Option<Toast>,
     keyboard_hint_until: Option<Instant>,
     keys: keyboard::KeyState,
@@ -312,6 +319,8 @@ impl NaronApp {
             last_termux_sync: None,
             workspace: workspace::WorkspacePicker::default(),
             analytics: analytics::UsageAnalytics::default(),
+            letter: None,
+            recap: None,
             toast: None,
             keyboard_hint_until: None,
             keys: Default::default(),
@@ -629,7 +638,11 @@ impl eframe::App for NaronApp {
         // Back dismisses the topmost overlay or keyboard first, else leaves the app (PLAN E2).
         let (browser_back, escape) = ctx.input(|i| (i.key_pressed(egui::Key::BrowserBack), i.key_pressed(egui::Key::Escape)));
         if browser_back || escape {
-            if self.topbar_renaming {
+            if self.recap.is_some() {
+                self.close_recap();
+            } else if self.letter.take().is_some() {
+                // The letter lies over everything.
+            } else if self.topbar_renaming {
                 self.topbar_renaming = false;
                 self.topbar_rename_focus = false;
             } else if self.composer.has_popup() {
@@ -716,6 +729,8 @@ impl eframe::App for NaronApp {
         self.auto_mode_modal(&ctx, safe, &pal);
         #[cfg(feature = "premium-preview")]
         self.premium.overlay(&ctx);
+        self.letter_overlay(&ctx, screen, safe, &pal);
+        self.recap_overlay(&ctx, screen, safe);
         self.paint_toast(&ctx, safe, &pal);
         self.paint_keyboard_hint(&ctx, safe, &pal);
         text_field::end_frame(&ctx);
@@ -890,7 +905,7 @@ impl NaronApp {
                 self.topbar_rename_focus = false;
             }
             let show_native_rename =
-                (docked || !self.drawer_open) && self.sheet.is_none() && !self.workspace.open && !self.changes.open && !self.apps.open && !self.analytics.open && !self.composer.has_popup();
+                (docked || !self.drawer_open) && self.sheet.is_none() && !self.workspace.open && !self.changes.open && !self.apps.open && !self.analytics.open && self.letter.is_none() && self.recap.is_none() && !self.composer.has_popup();
             let col_layout = if compact {
                 egui::Layout::left_to_right(egui::Align::Center)
             } else {
@@ -1140,7 +1155,7 @@ impl NaronApp {
         ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
         let connected = self.conn.status() == Status::Connected;
         let drawer_mounted = !docked && self.drawer_mounted(ui.ctx());
-        let show_native_fields = self.sheet.is_none() && !drawer_mounted && !self.workspace.open && !self.changes.open && !self.apps.open && !self.analytics.open && self.auto_mode_prompt.is_none();
+        let show_native_fields = self.sheet.is_none() && !drawer_mounted && !self.workspace.open && !self.changes.open && !self.apps.open && !self.analytics.open && self.letter.is_none() && self.recap.is_none() && self.auto_mode_prompt.is_none();
         let mut composer_actions = Vec::new();
         let mut perm_action = None;
         let mut open_file = None;
@@ -1281,6 +1296,9 @@ impl NaronApp {
             }
             ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
             self.keep_running_notice(ui, pal);
+            if self.active_tab == ViewTab::Chat && !self.chat.has_messages() && !self.chat.needs_feedback() {
+                self.news_notice(ui, pal);
+            }
             if self.active_tab != ViewTab::Editor {
                 self.editor.clear_preview_selection();
             }
@@ -1831,6 +1849,8 @@ impl NaronApp {
             "/changes" => self.open_changes(),
             "/apps" => self.open_apps(ctx, rest_text),
             "/usage" => self.open_usage(ctx),
+            "/letter" => self.open_letter(ctx),
+            "/recap" => self.open_recap(ctx),
             "/cloud" => self.cloud_command(&rest),
             "/rename" => {
                 if rest_text.is_empty() {

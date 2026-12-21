@@ -14,6 +14,17 @@ struct ShellTab {
     terminal: TerminalSession,
     /// Where the Files tab opened it; else the session's folder.
     cwd: Option<String>,
+    /// An announcement (`letter`) in its agent's TUI instead of a shell.
+    news: Option<&'static str>,
+}
+
+impl ShellTab {
+    fn label(&self) -> String {
+        match self.news {
+            Some(_) => "Letter".into(),
+            None => format!("Shell {}", self.number),
+        }
+    }
 }
 
 pub(crate) struct ShellTabs {
@@ -35,6 +46,7 @@ impl ShellTabs {
                 id: "shell".into(),
                 terminal: TerminalSession::new(),
                 cwd: None,
+                news: None,
             }],
             selected: 0,
             next_number: 2,
@@ -45,7 +57,9 @@ impl ShellTabs {
     pub(crate) fn active(&mut self, supports_extra: bool) -> (&mut TerminalSession, PtyKind, &str) {
         let index = if supports_extra { self.selected } else { 0 };
         let tab = &mut self.tabs[index];
-        let kind = if index == 0 {
+        let kind = if let Some(id) = tab.news {
+            PtyKind::News { id: id.into() }
+        } else if index == 0 {
             PtyKind::Shell
         } else {
             PtyKind::ExtraShell { id: tab.id.clone() }
@@ -61,8 +75,16 @@ impl ShellTabs {
             id: format!("{}-{number:x}", self.seed),
             terminal: TerminalSession::new(),
             cwd,
+            news: None,
         });
         self.selected = self.tabs.len() - 1;
+    }
+
+    /// A tab with an announcement; one that is already there starts over.
+    fn add_news(&mut self, id: &'static str) {
+        self.tabs.retain(|tab| tab.news != Some(id));
+        self.add(None);
+        self.tabs[self.selected].news = Some(id);
     }
 
     /// A shell in `dir`: a new tab where the host has several shells. With only one, it starts
@@ -98,8 +120,8 @@ impl ShellTabs {
         }
     }
 
-    fn tab_numbers(&self) -> Vec<u64> {
-        self.tabs.iter().map(|tab| tab.number).collect()
+    fn tab_labels(&self) -> Vec<String> {
+        self.tabs.iter().map(ShellTab::label).collect()
     }
 
     fn apply(&mut self, action: ShellAction) {
@@ -126,7 +148,7 @@ enum ShellAction {
 fn shell_tools(
     ui: &mut Ui,
     pal: &Palette,
-    numbers: &[u64],
+    labels: &[String],
     selected: usize,
     bash: Option<bool>,
 ) -> Option<ShellAction> {
@@ -148,9 +170,8 @@ fn shell_tools(
     {
         action = Some(ShellAction::Add);
     }
-    if numbers.len() > 1 {
-        let label = format!("Shell {}", numbers[selected]);
-        let picker = TuiKey::new(&label, KeyLook::Tone(Tone::Read))
+    if labels.len() > 1 {
+        let picker = TuiKey::new(&labels[selected], KeyLook::Tone(Tone::Read))
             .icon(Icon::ChevronDown, 12.0)
             .show(ui, pal)
             .on_hover_text("Switch shell");
@@ -158,9 +179,9 @@ fn shell_tools(
             egui::ScrollArea::vertical()
                 .max_height(160.0)
                 .show(ui, |ui| {
-                    for (index, number) in numbers.iter().enumerate() {
+                    for (index, label) in labels.iter().enumerate() {
                         if ui
-                            .selectable_label(index == selected, format!("Shell {number}"))
+                            .selectable_label(index == selected, label)
                             .clicked()
                         {
                             action = Some(ShellAction::Select(index));
@@ -190,6 +211,17 @@ impl NaronApp {
         self.active_tab = crate::ViewTab::Shell;
     }
 
+    /// `letter` in its agent's own TUI, in a shell tab of its own.
+    pub(crate) fn open_news_terminal(&mut self, id: &'static str) {
+        if !self.conn.hello.as_ref().is_some_and(|hello| hello.multiple_shells) {
+            self.toast("The bridge needs Linux or Termux for this");
+            return;
+        }
+        self.shells.add_news(id);
+        self.show_agent_tui = false;
+        self.active_tab = crate::ViewTab::Shell;
+    }
+
     pub(crate) fn shell_view(
         &mut self,
         ui: &mut Ui,
@@ -209,7 +241,7 @@ impl NaronApp {
         let bash = hello
             .is_some_and(|hello| !hello.shell.is_empty() && hello.shell != "bash")
             .then_some(self.settings.shell_bash);
-        let numbers = supports_extra.then(|| self.shells.tab_numbers());
+        let labels = supports_extra.then(|| self.shells.tab_labels());
         let selected = self.shells.selected;
         let mut shell_action = None;
         let cwd = match &self.shells.tabs[if supports_extra { selected } else { 0 }].cwd {
@@ -232,10 +264,10 @@ impl NaronApp {
             show_native_fields,
             id,
             |ui| {
-                if let Some(numbers) = &numbers
-                    && kind.is_shell()
+                if let Some(labels) = &labels
+                    && (kind.is_shell() || matches!(kind, PtyKind::News { .. }))
                 {
-                    shell_action = shell_tools(ui, pal, numbers, selected, bash);
+                    shell_action = shell_tools(ui, pal, labels, selected, bash.filter(|_| kind.is_shell()));
                 }
             },
         );
@@ -247,6 +279,9 @@ impl NaronApp {
             self.shells.apply(action);
             self.show_agent_tui = false;
             platform::hide_keyboard();
+            ui.ctx().request_repaint();
+        } else if action == Some(TerminalAction::CloseNews) {
+            self.shells.apply(ShellAction::Close);
             ui.ctx().request_repaint();
         } else if action == Some(TerminalAction::SwitchShellView) {
             self.show_agent_tui = !self.show_agent_tui;

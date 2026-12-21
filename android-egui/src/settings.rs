@@ -681,6 +681,8 @@ pub struct Settings {
     pub files_fold_default: FilesFoldMode,
     /// Terms of Service keys the user has accepted (`cli:agy`, `api:anthropic`, ...).
     pub accepted_tos: Vec<String>,
+    /// Announcements the user closed or used (`news.rs`).
+    pub dismissed_news: Vec<String>,
     /// Direct HTTPS API keys and endpoints (standalone chat without Termux / bridge / CLIs).
     pub direct_api: DirectApiSettings,
     /// Per-agent startup defaults (effort, startup/remembered modes, default models, Ollama URL).
@@ -729,6 +731,7 @@ impl Default for Settings {
             subagent_visibility: SubagentVisibility::default(),
             files_fold_default: FilesFoldMode::default(),
             accepted_tos: Vec::new(),
+            dismissed_news: Vec::new(),
             direct_api: DirectApiSettings::default(),
             agents: AgentDefaults::default(),
             shortcuts: BTreeMap::new(),

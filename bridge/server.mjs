@@ -34,6 +34,8 @@ import {
   imageClaudeContent, imageList, imageMarkdown, imageNotShown, imagePrompt, imageRead, imageResolvePath,
   imageSave, imageStripData, imageStripMarkdown,
 } from './images.mjs';
+import { newsArgs, newsLetter, newsRecap } from './news.mjs';
+import { recapStats } from './recap.mjs';
 import {
   readBwrapSources, syncBwrapSources, prependPathDir, runCodexSandboxProbe,
 } from './bwrap.mjs';
@@ -519,23 +521,25 @@ function buildClaudeError(statusObj) {
 
 const agyAvailable = !GIT_JOB && checkAgyAvailable(config.agyBin);
 
-/// Current Claude models (the official model table, Nov 2026). Explicit IDs are passed straight
+/// Current Claude models (the official model table, Dec 2026). Explicit IDs are passed straight
 // to the API, so they work on every Claude Code build, including the Termux 2.1.112 pin whose
 // own aliases still point at older versions. Update this list when a new generation ships.
 const CLAUDE_EFFORTS_5 = ['low', 'medium', 'high', 'xhigh', 'max'];
 const CLAUDE_EFFORTS_46 = ['low', 'medium', 'high', 'max'];
 const CLAUDE_CURRENT_MODELS = [
-  { id: 'claude-sonnet-5-5', family: 'Sonnet', version: '5.5', efforts: CLAUDE_EFFORTS_5 },
-  { id: 'claude-opus-5-5', family: 'Opus', version: '5.5', efforts: CLAUDE_EFFORTS_5 },
+  { id: 'claude-sonnet-5-6', family: 'Sonnet', version: '5.6', efforts: CLAUDE_EFFORTS_5 },
+  { id: 'claude-opus-5-6', family: 'Opus', version: '5.6', efforts: CLAUDE_EFFORTS_5 },
   { id: 'claude-haiku-5-5', family: 'Haiku', version: '5.5', efforts: CLAUDE_EFFORTS_5 },
   // Usable, but billed from usage credits rather than the plan's included usage.
   { id: 'claude-fable-5-2', family: 'Fable', version: '5.2', note: 'requires usage credits', efforts: CLAUDE_EFFORTS_5 },
   // Only for organizations Anthropic has verified; other accounts get an error from the API.
   { id: 'claude-mythos-5-2', family: 'Mythos', version: '5.2', note: 'verified organizations only', restricted: true, efforts: CLAUDE_EFFORTS_5 },
 ];
-/// Older models that are still available, newest first (what Claude Code 2.1.337 lists). Shown
+/// Older models that are still available, newest first (what Claude Code 2.1.354 lists). Shown
 // on every build, so phones with an older Claude Code still offer them all.
 const CLAUDE_OLDER_MODELS = [
+  { id: 'claude-opus-5-5', family: 'Opus', version: '5.5', efforts: CLAUDE_EFFORTS_5 },
+  { id: 'claude-sonnet-5-5', family: 'Sonnet', version: '5.5', efforts: CLAUDE_EFFORTS_5 },
   { id: 'claude-fable-5-1', family: 'Fable', version: '5.1', efforts: CLAUDE_EFFORTS_5 },
   { id: 'claude-fable-5', family: 'Fable', version: '5', efforts: CLAUDE_EFFORTS_5 },
   { id: 'claude-opus-5', family: 'Opus', version: '5', efforts: CLAUDE_EFFORTS_5 },
@@ -546,7 +550,7 @@ const CLAUDE_OLDER_MODELS = [
   { id: 'claude-sonnet-4-6', family: 'Sonnet', version: '4.6', efforts: CLAUDE_EFFORTS_46 },
   { id: 'claude-haiku-4-5-20251001', family: 'Haiku', version: '4.5' },
 ];
-const CLAUDE_DEFAULT_MODEL = 'claude-sonnet-5-5';
+const CLAUDE_DEFAULT_MODEL = 'claude-sonnet-5-6';
 const CLAUDE_DEFAULT_MODELS = [
   ...CLAUDE_CURRENT_MODELS.map((m) => ({
     id: m.id,
@@ -608,7 +612,7 @@ async function refreshClaudeApiModels() {
 }
 
 /**
- * Claude model menu: the current models first ("Sonnet (latest)" = claude-sonnet-5-5 etc.,
+ * Claude model menu: the current models first ("Sonnet (latest)" = claude-sonnet-5-6 etc.,
  * Sonnet first as the default), then the Models API list when available, then whatever the
  * installed Claude Code reports (its default/aliases/older versions), deduped by ID.
  */
@@ -1515,7 +1519,7 @@ function modelQuotaWeight(model) {
   const m = String(model || '').toLowerCase();
   if (!m) return 1.0;
   if (/opus|ultra/.test(m)) return 3.5;
-  if (/haiku|flash|mini|lite|hydrogen/.test(m)) return 0.35;
+  if (/haiku|flash|mini|lite|hydrogen|helium/.test(m)) return 0.35;
   if (/xhigh|\bmax\b/.test(m)) return 1.25;
   if (/medium/.test(m)) return 0.85;
   if (/\blow\b|-low/.test(m)) return 0.6;
@@ -8073,9 +8077,20 @@ function refreshAgentStatus(force = false) {
     acp.broadcast({ type: 'bridge:claude_error', error: errs.claude });
     acp.broadcast({ type: 'bridge:codex_error', error: errs.codex });
     acp.broadcast({ type: 'bridge:kimi_error', error: errs.kimi });
+    acp.broadcast({ type: 'bridge:news', news: agentNews() });
     if (claude.available) refreshClaudeModels(false).catch(() => {});
     return { agy, claude, codex, kimi };
   });
+}
+
+/** What the CLIs announce now (`news.mjs`); empty until their versions are known. */
+function agentNews() {
+  try {
+    return [newsLetter(cachedCliStatus(config.claudeBin).stdout), newsRecap(cachedCliStatus(config.codexBin).stdout)].filter(Boolean);
+  } catch (err) {
+    bridgeLog('news', 'Could not read the CLIs\' announcements', err?.message || String(err));
+    return [];
+  }
 }
 
 /** One run of `fn` shared by every caller, its result reused for `ttlMs`. */
@@ -8091,6 +8106,13 @@ function sharedRecent(fn, ttlMs) {
       .finally(() => { running = null; });
     return running;
   };
+}
+
+/** The Codex Recap's totals (`recap.mjs`): reading a year of sessions can take a while. */
+const recapRuns = new Map();
+function currentRecap(year) {
+  if (!recapRuns.has(year)) recapRuns.set(year, sharedRecent(() => recapStats(year), 60_000));
+  return recapRuns.get(year)();
 }
 
 // Each new socket used to re-read every recent transcript (~0.3 s of blocking work on a phone)
@@ -8133,7 +8155,7 @@ wssAcp.on('connection', (ws, req) => {
     // Lets the app offer bash next to another default shell (PTY tabs need Linux/Termux).
     shell: process.platform === 'win32' ? '' : path.basename(userShell()),
     promptQueue: true,
-    features: [...FLOW_FEATURES, 'images'],
+    features: [...FLOW_FEATURES, 'images', 'news'],
     flowPaused: Boolean(flowState.pause),
     flowAutoresume: flowState.autoresume,
     version: BRIDGE_VERSION,
@@ -8855,6 +8877,8 @@ wssAcp.on('connection', (ws, req) => {
             'telemetry.mjs',
             'session-flow.mjs',
             'images.mjs',
+            'news.mjs',
+            'recap.mjs',
             'bwrap.mjs',
             'tls-identity.mjs',
             'pty-helper.py',
@@ -9405,6 +9429,19 @@ wssAcp.on('connection', (ws, req) => {
           reply({ type: 'claude:rc_status', rc: getClaudeRcStatus(ws, local) });
           break;
         }
+        case 'bridge:recap': {
+          // In January, the year that just ended.
+          const today = new Date();
+          const year = today.getFullYear() - (today.getMonth() === 0 ? 1 : 0);
+          currentRecap(year).then(
+            (recap) => reply({ type: 'bridge:recap', year, recap }),
+            (err) => {
+              bridgeLog('news', 'Could not count the Codex Recap', err?.message || String(err));
+              reply({ type: 'bridge:recap', year, recap: null, error: 'Could not read the Codex sessions on this computer.' });
+            },
+          );
+          break;
+        }
         case 'bridge:pairing_info': {
           if (!local) {
             reply({ type: 'bridge:error', message: 'Pairing details are available on the host device.' });
@@ -9507,6 +9544,7 @@ wssAcp.on('connection', (ws, req) => {
 
 /// Raw PTY WebSocket (/ws/tui). One persistent PTY per channel key:
 //   tui:<backend>      agent CLI TUI (agy / claude / codex)
+//   news:<id>          an announcement in its agent's TUI (cmd=news&news=letter)
 //   editor             terminal editor for one file (cmd=editor&file=...)
 //   shell[:<id>]       independent login shells (cmd=shell, optional shellId)
 // PTYs survive WebSocket closes (tab switches, app backgrounding) and replay their recent
@@ -9681,7 +9719,7 @@ function userShell() {
   return process.env.SHELL && fs.existsSync(process.env.SHELL) ? process.env.SHELL : 'bash';
 }
 
-function buildPtyLaunch({ kind, backend, file, editor, cwd, bash }) {
+function buildPtyLaunch({ kind, backend, file, editor, cwd, bash, news }) {
   const helperPath = path.join(__dirname, 'pty-helper.py');
   const bashBin = process.env.PREFIX ? path.join(process.env.PREFIX, 'bin', 'bash') : 'bash';
   const profile = [
@@ -9704,6 +9742,10 @@ function buildPtyLaunch({ kind, backend, file, editor, cwd, bash }) {
       }
     }
     return { args: [helperPath, shellBin, '-l'], label: path.basename(shellBin) };
+  }
+  if (kind === 'news') {
+    const bin = backend === 'claude' ? config.claudeBin : config.codexBin;
+    return { args: [helperPath, bin, ...newsArgs(news).args], label: bin };
   }
   if (kind === 'editor') {
     const resolvedFile = resolveUserFilePath(file, cwd);
@@ -9731,7 +9773,7 @@ function buildPtyLaunch({ kind, backend, file, editor, cwd, bash }) {
 function spawnPty(key, sig, spec, cols, rows) {
   const launch = buildPtyLaunch(spec);
   // Agent TUIs get the agent environment ($SHELL, ripgrep); shells and editors keep the user's.
-  const ptyEnv = spec.kind !== 'agent' ? { ...process.env } : spec.backend === 'codex' ? codexEnv() : spec.backend === 'kimi' ? kimiEnv() : agentEnv();
+  const ptyEnv = spec.kind !== 'agent' && spec.kind !== 'news' ? { ...process.env } : spec.backend === 'codex' ? codexEnv() : spec.backend === 'kimi' ? kimiEnv() : agentEnv();
   delete ptyEnv.NARON_GREETED; // the bridge may run inside a greeted shell; each Shell tab greets once
   if (spec.kind === 'shell') {
     delete ptyEnv.NARON_NO_GREETING;
@@ -9825,12 +9867,18 @@ wssTui.on('connection', (ws, req) => {
   const cwd = u.searchParams.get('cwd') || config.workspaceRoot;
   const cols = Number(u.searchParams.get('cols') || 80);
   const rows = Number(u.searchParams.get('rows') || 28);
-  const rawBackend = u.searchParams.get('backend');
+  const news = u.searchParams.get('cmd') === 'news' ? u.searchParams.get('news') || '' : '';
+  const newsLaunch = newsArgs(news);
+  if (u.searchParams.get('cmd') === 'news' && !newsLaunch) {
+    ws.close(1008, 'Unknown announcement');
+    return;
+  }
+  const rawBackend = newsLaunch ? newsLaunch.backend : u.searchParams.get('backend');
   const backend = rawBackend === 'claude' ? 'claude' : rawBackend === 'codex' ? 'codex' : rawBackend === 'kimi' ? 'kimi' : 'agy';
   const cmdKind = u.searchParams.get('cmd') || '';
   const file = u.searchParams.get('file') || '';
   const editor = sanitizeEditorCmd(u.searchParams.get('editor') || '');
-  const kind = cmdKind === 'shell' ? 'shell' : (cmdKind === 'editor' || cmdKind === 'micro') && file ? 'editor' : 'agent';
+  const kind = newsLaunch ? 'news' : cmdKind === 'shell' ? 'shell' : (cmdKind === 'editor' || cmdKind === 'micro') && file ? 'editor' : 'agent';
   const fresh = u.searchParams.get('fresh') === '1';
   const shellId = kind === 'shell' ? u.searchParams.get('shellId') : null;
   const bash = kind === 'shell' && u.searchParams.get('shell') === 'bash';
@@ -9840,10 +9888,10 @@ wssTui.on('connection', (ws, req) => {
   }
   // Bash and the default shell are separate processes, so switching between them ends neither.
   const shellKey = (shellId ? `shell:${shellId}` : 'shell') + (bash ? '+bash' : '');
-  const key = kind === 'shell' ? shellKey : kind === 'editor' ? 'editor' : `tui:${backend}`;
+  const key = kind === 'shell' ? shellKey : kind === 'news' ? `news:${news}` : kind === 'editor' ? 'editor' : `tui:${backend}`;
   // The working directory only matters for the agent TUI; a shell keeps running when the chat
   // session (and its folder) changes, and the editor is keyed by its file.
-  const sig = JSON.stringify({ kind, backend: kind === 'agent' ? backend : '', file, editor, cwd: kind === 'agent' ? cwd : '' });
+  const sig = JSON.stringify({ kind, backend: kind === 'agent' ? backend : '', file, editor, cwd: kind === 'agent' || kind === 'news' ? cwd : '' });
 
   if (process.platform === 'win32') {
     const what = kind === 'shell' ? 'shell' : kind === 'editor' ? editor || 'editor' : backend;
@@ -9860,7 +9908,7 @@ wssTui.on('connection', (ws, req) => {
     pty = null;
   }
   const reattached = Boolean(pty);
-  if (!pty) pty = spawnPty(key, sig, { kind, backend, file, editor, cwd, bash }, cols, rows);
+  if (!pty) pty = spawnPty(key, sig, { kind, backend, file, editor, cwd, bash, news }, cols, rows);
   clearTimeout(pty.idleTimer);
   pty.clients.add(ws);
 

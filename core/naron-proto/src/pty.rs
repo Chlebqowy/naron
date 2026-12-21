@@ -18,6 +18,8 @@ pub enum PtyKind {
     Agent,
     Shell,
     ExtraShell { id: String },
+    /// An announcement in its agent's TUI (`letter`), on hosts with the `news` feature.
+    News { id: String },
     Editor { file: String, editor: Option<String> },
 }
 
@@ -57,6 +59,10 @@ impl PtySpec {
             PtyKind::ExtraShell { id } => {
                 params.push(("cmd".into(), "shell".into()));
                 params.push(("shellId".into(), id.clone()));
+            }
+            PtyKind::News { id } => {
+                params.push(("cmd".into(), "news".into()));
+                params.push(("news".into(), id.clone()));
             }
             PtyKind::Editor { file, editor } => {
                 params.push(("cmd".into(), "editor".into()));

@@ -1,0 +1,4 @@
+Claude Opus 5.6 and Sonnet 5.6 are the latest models, and Gemini Helium is supported.
+The letter from the Claude Code team opens as an animation (/letter).
+Your Codex Recap plays fullscreen in the app (/recap).
+Fixed: Antigravity's two Orchestrator models are no longer merged, and Gemini API usage counts thinking tokens.
