@@ -12,7 +12,7 @@ import { newsArgs, newsLetter, newsRecap, newsVersionAtLeast } from '../bridge/n
 
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'naron-news-'));
 const now = Date.parse('2026-12-22T12:00:00Z');
-const at = (over = {}) => ({ env: {}, home, now, ...over });
+const at = (over = {}) => ({ env: {}, home, now, username: '', ...over });
 const flag = {
   id: 'holiday-test', name: 'letter', from: '2026-12-21T11:15:00-08:00', until: '2027-01-03T16:00:00-08:00',
   pages: 'Dear {name|friend},\n\nThank you.\n\nThe team',
@@ -90,6 +90,7 @@ try {
   assert.equal(letter.id, 'letter:holiday-test');
   assert.equal(letter.seen, false);
   assert.equal(letter.letter.front, 'Dear friend,\n\nThank you.\n\nThe team');
+  assert.ok(newsLetter('2.1.354', at({ username: 'sam' })).letter.front.startsWith('Dear sam,'), 'the username without a Claude name');
   assert.equal(letter.letter.back, 'More usage.\n\n---\n\nP.S. Stickers.\n\nTerms: [example.com/t](https://example.com/t)');
   assert.equal(letter.letter.claim, 'Claim your stickers');
   assert.equal(newsLetter('2.1.351', at()), null, 'a Claude Code without /letter');
@@ -102,6 +103,7 @@ try {
   const seen = newsLetter('2.1.354', at());
   assert.equal(seen.seen, true);
   assert.ok(seen.letter.front.startsWith('Dear Sam,'));
+  assert.ok(newsLetter('2.1.354', at({ username: 'other' })).letter.front.startsWith('Dear Sam,'));
   assert.ok(seen.letter.back.startsWith('A reset: ['), 'the words for a held grant');
   write([]);
   assert.equal(newsLetter('2.1.354', at()), null);

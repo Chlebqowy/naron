@@ -42,8 +42,15 @@ function newsLetterText(raw, name) {
     .trim();
 }
 
+/** The computer's username; empty for Termux's generated ones (`u0_a123`), which are no name. */
+function newsUsername() {
+  let name = '';
+  try { name = os.userInfo().username; } catch {}
+  return /^u\d+_a\d+$/.test(name) ? '' : name;
+}
+
 /** The letter Claude Code is showing now, or null. `version` is `claude --version`'s output. */
-export function newsLetter(version, { env = process.env, home = os.homedir(), now = Date.now() } = {}) {
+export function newsLetter(version, { env = process.env, home = os.homedir(), now = Date.now(), username = newsUsername() } = {}) {
   if (!newsVersionAtLeast(version, NEWS_LETTER_VERSION)) return null;
   const state = newsReadJson(path.join(env.CLAUDE_CONFIG_DIR || home, '.claude.json'));
   if (!state || typeof state !== 'object') return null;
@@ -56,7 +63,7 @@ export function newsLetter(version, { env = process.env, home = os.homedir(), no
   const id = String(letter.id || 'letter').slice(0, 80);
   // Some of the words are only for accounts that hold a grant.
   const held = letter.ifHeld?.id && values.some((f) => f.grantId === letter.ifHeld.id) ? letter.ifHeld.words : null;
-  const name = String(state.oauthAccount?.displayName || '').trim().slice(0, 60);
+  const name = (String(state.oauthAccount?.displayName || '').trim() || username).slice(0, 60);
   const back = [held?.details ?? letter.details, held?.footer ?? letter.footer]
     .map((part) => newsLetterText(part, name)).filter(Boolean).join('\n\n');
   return {
