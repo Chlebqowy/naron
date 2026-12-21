@@ -85,12 +85,12 @@ val copyNaronFonts by tasks.registering(Copy::class) {
 // bash on the phone) and a build tag `<bridge version>-<content hash>`: deterministic, and it
 // changes whenever a file does, which is what makes the app push an update to Termux.
 val bridgeFiles = listOf(
-    "package.json", "server.mjs", "skills.mjs", "title.mjs", "config-host.mjs", "telemetry.mjs", "session-flow.mjs", "images.mjs", "news.mjs", "bwrap.mjs", "pty-helper.py", "termux-setup.sh",
+    "package.json", "server.mjs", "skills.mjs", "title.mjs", "config-host.mjs", "telemetry.mjs", "session-flow.mjs", "images.mjs", "news.mjs", "recap.mjs", "bwrap.mjs", "pty-helper.py", "termux-setup.sh",
     "install-agy.sh", "install-claude.sh", "install-codex.sh", "install-kimi.sh",
 )
 val bundleBridge by tasks.registering {
     val src = rootProject.file("../bridge")
-    inputs.files(bridgeFiles.map { src.resolve(it) } + listOf("tls-identity.mjs", "storage.mjs", "skills.mjs", "title.mjs", "config-host.mjs", "session-flow.mjs", "images.mjs", "news.mjs", "bwrap.mjs", "telemetry.mjs").map { src.resolve(it) })
+    inputs.files(bridgeFiles.map { src.resolve(it) } + listOf("tls-identity.mjs", "storage.mjs", "skills.mjs", "title.mjs", "config-host.mjs", "session-flow.mjs", "images.mjs", "news.mjs", "recap.mjs", "bwrap.mjs", "telemetry.mjs").map { src.resolve(it) })
     inputs.dir(src.resolve("naron-skills"))
     inputs.dir(src.resolve("bwrap"))
     outputs.dir(naronBridgeAssets)
@@ -150,6 +150,12 @@ val bundleBridge by tasks.registering {
                     .filterNot { it.startsWith("import ") }
                     .joinToString("\n")
                     .replace("export function ", "function ")
+                val recapImport = "import { recapStats } from './recap.mjs';"
+                check(source.contains(recapImport))
+                val recap = src.resolve("recap.mjs").readText().lineSequence()
+                    .filterNot { it.startsWith("import ") }
+                    .joinToString("\n")
+                    .replace("export async function ", "async function ")
                 val bwrapImport = Regex("import \\{[^}]*\\} from './bwrap.mjs';").find(source)!!.value
                 val bwrap = src.resolve("bwrap.mjs").readText().lineSequence()
                     .filterNot { it.startsWith("import ") }
@@ -182,6 +188,7 @@ val bundleBridge by tasks.registering {
                     .replace(flowImport, flow)
                     .replace(imagesImport, images)
                     .replace(newsImport, news)
+                    .replace(recapImport, "import readline from 'node:readline';\nimport zlib from 'node:zlib';\n$recap")
                     .replace(bwrapImport, bwrap)
                     .replace(skillsDecl, "const BUNDLED_NARON_SKILLS = ${groovy.json.JsonOutput.toJson(skills)};")
                     .replace(bwrapSrcDecl, "const BUNDLED_BWRAP_SRC = ${groovy.json.JsonOutput.toJson(bwrapSources)};")

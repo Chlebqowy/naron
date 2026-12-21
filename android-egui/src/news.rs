@@ -1,12 +1,13 @@
 //! What the agents' CLIs announce, as a card over the empty chat of the matching agent, like the
 //! line the CLI shows at start: the Claude Code letter (`letter.rs` shows it), the Codex Recap
-//! (it plays in Codex's own TUI) and a new Gemini model. The bridge reports the first two
+//! (`recap.rs` plays it) and a new Gemini model. The bridge reports the first two
 //! (`bridge:news`, `bridge/news.mjs`); the model shows in agy's own list. Closing a card or using
 //! it keeps it away; `/letter` and `/recap` work regardless.
 
 use crate::composer::{self, ModelOption};
 use crate::keep_running::notice_card;
 use crate::letter::{LetterAct, LetterText, LetterView, Motion};
+use crate::recap::{self, RecapView, Stats};
 use crate::style::{self, ButtonKind, Icon, Palette, button};
 use crate::{Effects, NaronApp, Status, platform};
 use egui::Rect;
@@ -38,6 +39,18 @@ pub(crate) struct Words {
 /// The `news` list of a `bridge:news` message; malformed entries are left out.
 pub(crate) fn parse(value: &serde_json::Value) -> Vec<News> {
     value["news"].as_array().into_iter().flatten().filter_map(|n| serde_json::from_value(n.clone()).ok()).collect()
+}
+
+/// The totals in a `bridge:recap` answer, or why there are none.
+pub(crate) fn parse_recap(value: &serde_json::Value) -> Result<Stats, String> {
+    if let Some(error) = value["error"].as_str() {
+        return Err(error.to_owned());
+    }
+    match serde_json::from_value::<Option<Stats>>(value["recap"].clone()) {
+        Ok(Some(stats)) => Ok(stats),
+        Ok(None) => Err("Your recap needs 5 prompts in 3 conversations on 2 days with Codex on this computer.".into()),
+        Err(_) => Err("This recap can't be read. Update the app and the bridge.".into()),
+    }
 }
 
 const HELIUM: &str = "gemini-helium";
@@ -105,7 +118,7 @@ impl NaronApp {
             if news.letter.is_some() {
                 self.open_letter(&ctx);
             } else if news.id.starts_with("recap:") {
-                self.open_recap();
+                self.open_recap(&ctx);
             } else {
                 self.use_helium();
             }
@@ -138,14 +151,42 @@ impl NaronApp {
         }
     }
 
-    /// `/recap`: Codex's own TUI, whose start screen offers the recap.
-    pub(crate) fn open_recap(&mut self) {
+    /// `/recap`: the year in Codex, counted by the bridge and played here.
+    pub(crate) fn open_recap(&mut self, ctx: &egui::Context) {
         if self.news_host_missing() {
-        } else if self.conn.hello.as_ref().is_some_and(|h| h.available.get(&Backend::Codex) == Some(&true)) {
-            self.open_news_terminal("recap");
-            self.toast("Choose Watch now, or type /usage for the recap later");
-        } else {
-            self.toast("Codex is not installed on this bridge");
+            return;
+        }
+        self.conn.recap = None;
+        self.conn.send(serde_json::json!({"type": "bridge:recap"}));
+        platform::hide_keyboard();
+        platform::set_immersive(true);
+        self.composer.close_popups();
+        self.recap = Some(RecapView::default());
+        ctx.request_repaint();
+    }
+
+    pub(crate) fn close_recap(&mut self) {
+        self.recap = None;
+        platform::set_immersive(false);
+    }
+
+    /// The playing recap, over everything.
+    pub(crate) fn recap_overlay(&mut self, ctx: &egui::Context, screen: Rect, safe: Rect) {
+        let Some(view) = &mut self.recap else { return };
+        if view.is_waiting() {
+            if let Some(stats) = self.conn.recap.take() {
+                view.set(stats);
+            } else if self.conn.status() != Status::Connected {
+                view.set(Err("The connection to the bridge was lost. Try again with /recap.".into()));
+            }
+        }
+        let motion = match self.settings.effects() {
+            Effects::Full => recap::Motion::Full,
+            Effects::Fast => recap::Motion::Calm,
+            Effects::None => recap::Motion::Still,
+        };
+        if !view.show(ctx, screen, safe, motion) {
+            self.close_recap();
         }
     }
 
@@ -207,6 +248,16 @@ mod tests {
         assert_eq!(news[0].letter.as_ref().map(|w| w.front.as_str()), Some("Dear"));
         assert!(news[1].seen && news[1].letter.is_none());
         assert!(parse(&serde_json::json!({})).is_empty());
+    }
+
+    #[test]
+    fn a_recap_answer_has_totals_or_a_reason() {
+        let answer = serde_json::json!({"year": 2026, "recap": {"year": 2026, "prompts": 42, "longestDays": 3, "models": [{"name": "m", "prompts": 2}], "later": 1}});
+        let stats = parse_recap(&answer).unwrap();
+        assert_eq!((stats.prompts, stats.longest_days, stats.models.len()), (42, 3, 1));
+        assert!(parse_recap(&serde_json::json!({"recap": null})).unwrap_err().contains("5 prompts"));
+        assert_eq!(parse_recap(&serde_json::json!({"recap": null, "error": "no"})).unwrap_err(), "no");
+        assert!(parse_recap(&serde_json::json!({"recap": {"prompts": "x"}})).is_err());
     }
 
     #[test]

@@ -14,15 +14,14 @@ struct ShellTab {
     terminal: TerminalSession,
     /// Where the Files tab opened it; else the session's folder.
     cwd: Option<String>,
-    /// An announcement (`letter`, `recap`) in its agent's TUI instead of a shell.
+    /// An announcement (`letter`) in its agent's TUI instead of a shell.
     news: Option<&'static str>,
 }
 
 impl ShellTab {
     fn label(&self) -> String {
         match self.news {
-            Some("letter") => "Letter".into(),
-            Some(_) => "Recap".into(),
+            Some(_) => "Letter".into(),
             None => format!("Shell {}", self.number),
         }
     }
@@ -212,7 +211,7 @@ impl NaronApp {
         self.active_tab = crate::ViewTab::Shell;
     }
 
-    /// `letter` or `recap` in its agent's own TUI, in a shell tab of its own.
+    /// `letter` in its agent's own TUI, in a shell tab of its own.
     pub(crate) fn open_news_terminal(&mut self, id: &'static str) {
         if !self.conn.hello.as_ref().is_some_and(|hello| hello.multiple_shells) {
             self.toast("The bridge needs Linux or Termux for this");

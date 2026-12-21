@@ -198,7 +198,9 @@ history, the queue and older clients need nothing new.
 Hosts with `"news"` in `bridge:hello.features` send `bridge:news` after probing the CLIs, on each connection:
 `{news: [{id, agent, title, body, action, seen, letter?: {front, back, claim}}]}`. `action` is the button's label.
 In a letter a blank line separates paragraphs, `---` is an ornament and `[label](https://…)` a link.
-`/ws/tui?cmd=news&news=letter|recap&cwd=…` shows the item in its agent's TUI; other IDs close the socket (1008).
+`/ws/tui?cmd=news&news=letter&cwd=…` shows the letter in Claude Code's TUI; other IDs close the socket (1008).
+`bridge:recap` (no fields) is answered with `bridge:recap {year, recap, error?}`: the year's Codex totals (`bridge/recap.mjs`),
+`recap: null` when there are too few or `error` says why. Counting can take a while on a slow device.
 
 ## Session flow (optional; `bridge/session-flow.mjs`)
 Everything here is optional. A host that supports it lists `"flow"` in `bridge:hello.features` (absent from

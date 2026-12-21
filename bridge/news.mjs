@@ -123,7 +123,5 @@ export function newsRecap(version, { env = process.env, home = os.homedir(), now
 /** The CLI arguments that show an item in its agent's own TUI, or null for an unknown one. */
 export function newsArgs(id) {
   if (id === 'letter') return { backend: 'claude', args: ['/letter'] };
-  // Codex has no argument for it: its start screen offers the recap, /usage does later.
-  if (id === 'recap') return { backend: 'codex', args: [] };
   return null;
 }

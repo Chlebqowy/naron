@@ -8,6 +8,7 @@
 //!     --state populated --agent claude --target pc --open drawer|settings --theme light
 //!     --font system --effects fast --unavailable agy,codex --settings-tab look --time 3.0
 //!     --letter 3.5 (the letter that many seconds in; -1 plays it)
+//!     --recap 9 (the Codex Recap that many seconds in; -1 plays it)
 //! `--record DIR,FPS,SECONDS` writes numbered frames instead of one picture.
 //! The separate flags are joined into a hash; `--time` fixes the animation clock (seconds).
 //! Steps run in order; after each one the app runs `--frames` frames (Full mode never settles,
@@ -60,7 +61,7 @@ fn main() -> Result<(), String> {
             }
             "--hash" => hash.push(value()?.trim_start_matches('#').to_owned()),
             "--state" | "--agent" | "--target" | "--open" | "--theme" | "--font" | "--effects" | "--unavailable"
-            | "--settings-tab" | "--letter" | "--time" | "--perf" => hash.push(format!("{}={}", &flag[2..], value()?)),
+            | "--settings-tab" | "--letter" | "--recap" | "--time" | "--perf" => hash.push(format!("{}={}", &flag[2..], value()?)),
             other => return Err(format!("unknown flag {other}")),
         }
     }

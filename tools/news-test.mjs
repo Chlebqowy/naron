@@ -73,9 +73,7 @@ async function realBridge() {
     return screen.includes('ran with') && screen;
   };
   assert.ok((await listen('/ws/tui?cmd=news&news=letter&backend=codex', shown)).includes('claude ran with </letter>'));
-  screen = '';
-  assert.ok((await listen('/ws/tui?cmd=news&news=recap', shown)).includes('codex ran with <>'));
-  assert.deepEqual(await listen('/ws/tui?cmd=news&news=other', () => null), { code: 1008 });
+  assert.deepEqual(await listen('/ws/tui?cmd=news&news=recap', () => null), { code: 1008 });
 }
 
 try {

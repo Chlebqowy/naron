@@ -52,6 +52,8 @@ pub struct DemoOptions {
     pub time: Option<f32>,
     /// The open letter at this many seconds into its animation; negative = playing.
     pub letter: Option<f32>,
+    /// The Codex Recap at this many seconds into its film; negative = playing.
+    pub recap: Option<f32>,
 }
 
 impl DemoOptions {
@@ -75,6 +77,7 @@ impl DemoOptions {
             editor_bar: String::new(),
             time: None,
             letter: None,
+            recap: None,
         };
         let mut have_state = false;
         for part in hash.split('&') {
@@ -123,6 +126,7 @@ impl DemoOptions {
                 "bar" => o.editor_bar = v,
                 "time" => o.time = v.parse().ok(),
                 "letter" => o.letter = v.parse().ok(),
+                "recap" => o.recap = v.parse().ok(),
                 _ => {}
             }
         }
@@ -513,6 +517,10 @@ impl NaronApp {
             if let Some(view) = &mut app.letter {
                 view.frozen = Some(seconds).filter(|s| *s >= 0.0);
             }
+        }
+        if let Some(seconds) = opts.recap {
+            let view = crate::recap::RecapView::demo(Some(seconds).filter(|s| *s >= 0.0));
+            app.recap = Some(view);
         }
         let events = [ClientEvent::Event { event: ServerEvent::Hello(Box::new(hello)), req_id: None }];
         app.settings_live.ingest(&events);

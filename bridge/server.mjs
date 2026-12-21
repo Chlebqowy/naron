@@ -35,6 +35,7 @@ import {
   imageSave, imageStripData, imageStripMarkdown,
 } from './images.mjs';
 import { newsArgs, newsLetter, newsRecap } from './news.mjs';
+import { recapStats } from './recap.mjs';
 import {
   readBwrapSources, syncBwrapSources, prependPathDir, runCodexSandboxProbe,
 } from './bwrap.mjs';
@@ -8107,6 +8108,13 @@ function sharedRecent(fn, ttlMs) {
   };
 }
 
+/** The Codex Recap's totals (`recap.mjs`): reading a year of sessions can take a while. */
+const recapRuns = new Map();
+function currentRecap(year) {
+  if (!recapRuns.has(year)) recapRuns.set(year, sharedRecent(() => recapStats(year), 60_000));
+  return recapRuns.get(year)();
+}
+
 // Each new socket used to re-read every recent transcript (~0.3 s of blocking work on a phone)
 // and start `claude auth status` (proot on Termux) and `codex login status`; a reconnect burst
 // queued them up and new connections waited many seconds for their hello.
@@ -8870,6 +8878,7 @@ wssAcp.on('connection', (ws, req) => {
             'session-flow.mjs',
             'images.mjs',
             'news.mjs',
+            'recap.mjs',
             'bwrap.mjs',
             'tls-identity.mjs',
             'pty-helper.py',
@@ -9420,6 +9429,19 @@ wssAcp.on('connection', (ws, req) => {
           reply({ type: 'claude:rc_status', rc: getClaudeRcStatus(ws, local) });
           break;
         }
+        case 'bridge:recap': {
+          // In January, the year that just ended.
+          const today = new Date();
+          const year = today.getFullYear() - (today.getMonth() === 0 ? 1 : 0);
+          currentRecap(year).then(
+            (recap) => reply({ type: 'bridge:recap', year, recap }),
+            (err) => {
+              bridgeLog('news', 'Could not count the Codex Recap', err?.message || String(err));
+              reply({ type: 'bridge:recap', year, recap: null, error: 'Could not read the Codex sessions on this computer.' });
+            },
+          );
+          break;
+        }
         case 'bridge:pairing_info': {
           if (!local) {
             reply({ type: 'bridge:error', message: 'Pairing details are available on the host device.' });
@@ -9522,7 +9544,7 @@ wssAcp.on('connection', (ws, req) => {
 
 /// Raw PTY WebSocket (/ws/tui). One persistent PTY per channel key:
 //   tui:<backend>      agent CLI TUI (agy / claude / codex)
-//   news:<id>          an announcement in its agent's TUI (cmd=news&news=letter|recap)
+//   news:<id>          an announcement in its agent's TUI (cmd=news&news=letter)
 //   editor             terminal editor for one file (cmd=editor&file=...)
 //   shell[:<id>]       independent login shells (cmd=shell, optional shellId)
 // PTYs survive WebSocket closes (tab switches, app backgrounding) and replay their recent

@@ -298,6 +298,7 @@ mod desktop {
     pub fn hide_keyboard() -> bool {
         false
     }
+    pub fn set_immersive(_on: bool) {}
     pub fn move_task_to_back() {}
     /// No native text overlay on the desktop: egui's own selection is used.
     pub fn has_text_overlay() -> bool {
@@ -633,6 +634,11 @@ mod android {
 
     pub fn hide_keyboard() -> bool {
         call_bool("hideSoftKeyboard", "()Z", &[])
+    }
+
+    /// Hides the system bars, or shows them again.
+    pub fn set_immersive(on: bool) {
+        call_bool("hideSystemBars", "(Z)Z", &[JValue::Bool(on.into())]);
     }
 
     pub fn move_task_to_back() {

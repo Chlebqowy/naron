@@ -21,7 +21,7 @@ Naron handles the commands below itself, so they never reach the agent. Any othe
 | `/changes` | Opens the Changes sheet. Switch between the whole conversation and the latest turn to see skills and tools used, files modified, diff counts, and Open/Edit actions. |
 | `/apps [search]` | Android only: opens Apps, which lists the phone's installed apps. Type to search, tap one to launch it. The last 5 launched are on top. |
 | `/letter` | Opens the letter from the Claude Code team as an animation, while Claude Code has one (2.1.352 or newer). "Turn over" shows the back; "Claim your stickers" opens the letter in Claude Code itself |
-| `/recap` | Opens Codex in a Shell tab, whose start screen offers the Codex Recap ("Watch now") |
+| `/recap` | Plays your year in Codex as a fullscreen film, counted from the Codex sessions on the bridge's computer. Tap the right side for the next card, the left side to go back |
 | `/usage` | Opens the Usage analytics sheet (`F3` on a hardware keyboard) showing token counts, cache hit rate, and estimated API cost across Claude, Antigravity, Gemini CLI, Codex, and Direct API sessions, filterable by provider, project, and UTC date range. Tabs: Summary, Models, Projects, Sessions, Categories (Group by / Then by), Subagents (with Copy subagent CSV) and Over time (Hour / Day / Week, UTC). Categories and Subagents need a current bridge and say so otherwise. Summary also shows the usage budgets from Settings > Agents. |
 | `/rename [title]` | Renames the session. With no title, opens the rename field in the top bar. |
 | `/cd [path]`, `/workspace [path]` | Changes the session's working folder (the folder must exist). With no path, opens the folder picker. |

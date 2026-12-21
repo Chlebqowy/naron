@@ -18,7 +18,7 @@ pub enum PtyKind {
     Agent,
     Shell,
     ExtraShell { id: String },
-    /// An announcement in its agent's TUI (`letter`, `recap`), on hosts with the `news` feature.
+    /// An announcement in its agent's TUI (`letter`), on hosts with the `news` feature.
     News { id: String },
     Editor { file: String, editor: Option<String> },
 }
