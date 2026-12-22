@@ -56,7 +56,7 @@ Grab the signed Android APK from [chlebqowy.github.io/naron](https://chlebqowy.g
 Running Naron locally on Android requires:
 
 1. **Termux from F-Droid** (or [Termux GitHub Releases](https://github.com/termux/termux-app/releases)) — **do not install Termux from Google Play** (the Play Store build is outdated and breaks `pkg`, glibc, and `RUN_COMMAND`).
-2. **Termux command access** — grant Naron the *Run commands in Termux* permission when Android prompts. The first-time setup in Naron provides a command to enable `allow-external-apps` in Termux.
+2. **Termux command access** — grant Naron the *Run commands in Termux* permission when Android prompts. Naron's first-time setup (**On this phone**) walks through every step and detects what is already done; it gives you one command to paste in Termux to enable `allow-external-apps`. You can pick several agents, and Naron installs and signs in to them one after another.
 3. **Optional shared storage access** — run `termux-setup-storage` in Termux and grant storage permission if you want agents to work with shared files.
 
 > **Automatic bridge updates:** Naron bundles the matching `bridge/` scripts inside the Android APK. After initial setup, whenever you update Naron to a newer version, it automatically syncs the updated bridge files into Termux and restarts `termux-setup.sh` for you.
@@ -69,7 +69,9 @@ Running Naron locally on Android requires:
    ```powershell
    powershell -ExecutionPolicy Bypass -File android/build-apk.ps1 -Install
    ```
-3. Open Naron, grant the Termux command permission, and select the phone connection. Copy the setup command from Naron's chat screen, run it in Termux, then return to Naron and tap **Set up Termux**. When setup finishes, return to Naron and tap **Retry**.
+3. Open Naron and choose **On this phone**. Naron shows one step at a time (pick agents, Termux, permission, one command to paste, bridge, agents, sign-in), skips what is done and carries on by itself when you come back from another app. Nothing needs a Retry.
+
+Already running agents on a computer? Choose **On my computer** and scan the QR code that Acrux (Settings → Bridges → *Pair another device* → *Start sharing*) or the standalone bridge (`--lan --print-pairing`) shows, then confirm the code on both devices.
 
 If Android kills the phone bridge, Termux starts it again, and if the whole of Termux was closed, Naron asks it to start the bridge while the app is open. After an unexpected drop Naron shows which Android settings to change. The previous run's log is `naron/bridge.log.old` under `$XDG_STATE_HOME` (defaults to `~/.local/state`). **Settings → Bridges** has shortcuts to the Android settings below.
 
