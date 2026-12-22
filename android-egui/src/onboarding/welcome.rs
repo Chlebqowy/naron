@@ -18,7 +18,9 @@ impl NaronApp {
             ui.spacing_mut().item_spacing.y = 4.0;
             if scene >= 72.0 {
                 let (r, _) = ui.allocate_exact_size(vec2(scene, scene), Sense::hover());
-                planet::paint(ui.painter(), r.center(), scene, scene < 130.0, self.settings.agent, pal, fx::Fx::of(ui.ctx()));
+                // The planet swells in from a point on the first load.
+                let grown = scene * (0.55 + 0.45 * super::motion::grow(ui.ctx(), "welcome-planet", 0.9));
+                planet::paint(ui.painter(), r.center(), grown, scene < 130.0, self.settings.agent, pal, fx::Fx::of(ui.ctx()));
                 ui.add_space(8.0);
             }
             for (text, style, colour) in [
@@ -27,16 +29,16 @@ impl NaronApp {
             ] {
                 let g = style.galley_wrapped(ui, text, colour, ui.available_width());
                 let (r, _) = ui.allocate_exact_size(g.size(), Sense::hover());
-                ui.painter().galley(r.min, g, colour);
+                ui.painter().galley(r.min, g.clone(), colour.gamma_multiply(super::motion::grow(ui.ctx(), text, 0.7)));
             }
         });
         col(ui, 12.0, |ui| {
-            for (picked, tone, icon, title, text) in [
+            for (i, (picked, tone, icon, title, text)) in [
                 (Choice::Computer, Tone::Read, Icon::Laptop, "On my computer", "Control your existing coding agents from your phone."),
                 (Choice::Phone, Tone::Exec, Icon::Phone, "On this phone", "Run coding agents locally without a computer."),
                 (Choice::Api, Tone::Edit, Icon::Bolt, "With an API key", "Start chatting with your own API key. Chat only."),
-            ] {
-                if choice_card(ui, pal, tone, icon, title, text).clicked() {
+            ].into_iter().enumerate() {
+                if super::motion::reveal(ui, "welcome", 2 + i, |ui| choice_card(ui, pal, tone, icon, title, text)).clicked() {
                     choice = Some(picked);
                 }
             }

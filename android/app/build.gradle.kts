@@ -39,6 +39,10 @@ android {
     }
 
     buildTypes {
+        debug {
+            // `-PnaronIdSuffix=.test` installs a debug build next to the installed Naron (own data, own signature).
+            (findProperty("naronIdSuffix") as String?)?.let { applicationIdSuffix = it }
+        }
         release {
             isMinifyEnabled = false
         }

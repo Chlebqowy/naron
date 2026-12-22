@@ -64,7 +64,10 @@ impl Stage {
 /// What is true right now, from real checks. Nothing here is a guess.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Facts {
+    /// The agent being set up now; the last one once all are done.
     pub agent: Option<Backend>,
+    /// Everything the user picked, in setup order.
+    pub agents: Vec<Backend>,
     pub termux: bool,
     pub permission: bool,
     /// Termux's answer to the last probe: `None` until one came.
@@ -112,7 +115,10 @@ pub(crate) struct PhoneSetup {
     connect_at: Option<Instant>,
     asked_permission: bool,
     install_sent: bool,
-    signin_confirmed: bool,
+    /// Agents whose sign-in the user confirmed (the ones Naron cannot check itself).
+    signed: Vec<Backend>,
+    /// The agents ticked on the first step, before Continue.
+    picked: Vec<Backend>,
     auth_reply: String,
     log_open: bool,
     help_open: bool,
@@ -131,7 +137,8 @@ impl PhoneSetup {
             connect_at: None,
             asked_permission: false,
             install_sent: false,
-            signin_confirmed: false,
+            signed: Vec::new(),
+            picked: Vec::new(),
             auth_reply: String::new(),
             log_open: false,
             help_open: false,
@@ -147,11 +154,26 @@ impl PhoneSetup {
     /// demo: `setup-phone-<stage>`, with the facts that stage follows from.
     pub(crate) fn demo_state(&mut self, state: &str) {
         let Some(name) = state.strip_prefix("setup-phone-") else { return };
-        let mut f = Facts { agent: Some(Backend::Claude), termux: true, permission: true, reply: None, connected: false, installed: None, signed_in: false };
+        let mut f = Facts { agent: Some(Backend::Claude), agents: vec![Backend::Claude], termux: true, permission: true, reply: None, connected: false, installed: None, signed_in: false };
         let probe = |p: Probe| Some(Reply::Ok(p));
         let waiting = Probe { props: true, free_mb: Some(5200), ..Probe::default() };
         match name {
-            "agent" => f.agent = None,
+            "agent" => {
+                f.agent = None;
+                f.agents.clear();
+            }
+            "agent-picked" => {
+                f.agent = None;
+                f.agents.clear();
+                self.picked = vec![Backend::Claude, Backend::Codex];
+            }
+            "install-many" => {
+                f.agents = vec![Backend::Claude, Backend::Codex, Backend::Kimi];
+                f.agent = Some(Backend::Codex);
+                f.reply = probe(Probe { bridge: true, health: true, ..waiting });
+                f.connected = true;
+                f.installed = Some(false);
+            }
             "termux" => f.termux = false,
             "access" => f.permission = false,
             "configure" => {}
@@ -186,6 +208,7 @@ impl PhoneSetup {
                 f.connected = true;
                 f.installed = Some(true);
                 f.signed_in = true;
+                f.agents = vec![Backend::Claude, Backend::Codex];
             }
             _ => {}
         }
@@ -220,7 +243,8 @@ struct View {
 /// What the user asked for on this frame.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Act {
-    Pick(Backend),
+    Toggle(Backend),
+    Continue,
     OpenUrl(&'static str),
     Recheck,
     Allow,
@@ -244,11 +268,16 @@ impl NaronApp {
         self.poll_phone_auth();
         let facts = self.phone_facts();
         let now = stage(&facts);
+        if facts.agent.is_some() && facts.agent != self.settings.setup_agent && self.onboarding.as_ref().is_some_and(|s| s.phone.demo.is_none()) {
+            self.settings.setup_agent = facts.agent;
+            self.mark_dirty();
+        }
         self.keep_connection_for(now, &ctx);
         page_head(ui, pal, "Set up this phone", "Agents run in Termux, a free terminal app. Naron does the work; you only approve what Android asks.");
 
         let mut act = None;
         col(ui, 16.0, |ui| {
+            super::motion::rail(ui, pal, now as usize, Stage::ALL.len());
             self.stage_list(ui, pal, &facts, now);
             self.stage_card(ui, pal, &ctx, &facts, now, live, &mut act);
         });
@@ -265,7 +294,7 @@ impl NaronApp {
 
     /// Completed stages one line each, the current one named.
     fn stage_list(&self, ui: &mut Ui, pal: &Palette, facts: &Facts, now: Stage) {
-        let agent = facts.agent.map(agent_name).unwrap_or_default();
+        let agent = facts.agents.iter().map(|b| agent_name(*b)).collect::<Vec<_>>().join(", ");
         col(ui, 4.0, |ui| {
             for s in Stage::ALL {
                 if s as u8 > now as u8 {
@@ -274,7 +303,7 @@ impl NaronApp {
                 let done = (s as u8) < now as u8;
                 let colour = if done { pal.text_muted } else { pal.text };
                 let text = match (s, done) {
-                    (Stage::Agent, true) => format!("{}: {agent}", s.title()),
+                    (Stage::Agent, true) => format!("{}: {agent}", if facts.agents.len() > 1 { "Choose agents" } else { s.title() }),
                     (_, true) => s.title().to_owned(),
                     _ => format!("{} of {}: {}", s as u8 + 1, Stage::ALL.len(), s.title()),
                 };
@@ -302,18 +331,31 @@ impl NaronApp {
         };
         match now {
             Stage::Agent => {
+                let picked = self.onboarding.as_ref().map(|s| s.phone.picked.clone()).unwrap_or_default();
                 col(ui, 12.0, |ui| {
-                    for b in [Backend::Claude, Backend::Codex, Backend::Agy, Backend::Kimi] {
+                    for (i, b) in [Backend::Claude, Backend::Codex, Backend::Agy, Backend::Kimi].into_iter().enumerate() {
                         // Antigravity has no Android x86_64 build.
                         if b == Backend::Agy && cfg!(target_arch = "x86_64") {
                             continue;
                         }
                         let (tone, text) = agent_blurb(b);
-                        if choice_card(ui, pal, tone, Icon::agent(b), agent_name(b), text).clicked() {
-                            *act = Some(Act::Pick(b));
+                        let on = picked.contains(&b);
+                        if super::motion::reveal(ui, "agent", 1 + i, |ui| choice_card_toggle(ui, pal, tone, Icon::agent(b), agent_name(b), text, on)).clicked() {
+                            *act = Some(Act::Toggle(b));
                         }
                     }
-                    hint(ui, pal, "You can add the others later in Settings.");
+                    hint(ui, pal, "Pick one or more: they all work together on this phone, one after another. You can add others later in Settings.");
+                    let n = picked.len();
+                    let label = match n {
+                        0 => "Pick at least one agent".to_owned(),
+                        1 => "Continue with 1 agent".to_owned(),
+                        n => format!("Continue with {n} agents"),
+                    };
+                    actions(ui, |ui| {
+                        if btn(ui, pal, Kind::Primary, Size::Md, Some(Icon::ChevronRight), &label, n > 0).clicked() {
+                            *act = Some(Act::Continue);
+                        }
+                    });
                 });
             }
             Stage::Termux => {
@@ -370,7 +412,7 @@ impl NaronApp {
                 section_text(ui, pal, &format!("{name} is not installed yet. Naron installs it in Termux with its own installer; this takes a few minutes."));
                 let running = self.settings_live.setup_running;
                 actions(ui, |ui| {
-                    if btn(ui, pal, Kind::Primary, Size::Md, None, &format!("Install {name}"), !running && facts.connected).clicked() {
+                    if btn(ui, pal, Kind::Primary, Size::Md, None, &install_label(facts, name), !running && facts.connected).clicked() {
                         *act = Some(Act::InstallAgent);
                     }
                 });
@@ -383,7 +425,10 @@ impl NaronApp {
             }
             Stage::SignIn => self.signin_stage(ui, pal, ctx, facts, live, act),
             Stage::Ready => {
-                notice_box(ui, pal, pal.success, Icon::Check, &format!("{name} is installed and signed in on this phone."));
+                let all = facts.agents.iter().map(|b| agent_name(*b)).collect::<Vec<_>>().join(", ");
+                let text = if facts.agents.len() > 1 { format!("{all} are installed and signed in on this phone. Pick between them in the chat whenever you like.") } else { format!("{name} is installed and signed in on this phone.") };
+                notice_box(ui, pal, pal.success, Icon::Check, &text);
+                super::motion::burst(ui, ctx, pal);
                 actions(ui, |ui| {
                     if btn(ui, pal, Kind::Primary, Size::Md, Some(Icon::Chat), "Open the chat", true).clicked() {
                         *act = Some(Act::OpenChat);
@@ -504,6 +549,11 @@ impl NaronApp {
         }
     }
 
+    /// Every agent picked for setup (builds from before several could be picked saved just one).
+    fn setup_agents(&self) -> Vec<Backend> {
+        if self.settings.setup_agents.is_empty() { self.settings.setup_agent.into_iter().collect() } else { self.settings.setup_agents.clone() }
+    }
+
     /// The facts as they are now. Starts the next probe when one is due.
     fn phone_facts(&mut self) -> Facts {
         if let Some(f) = self.onboarding.as_ref().and_then(|s| s.phone.demo.clone()) {
@@ -511,26 +561,30 @@ impl NaronApp {
         }
         let termux = platform::is_termux_installed();
         let permission = termux && self.termux_permission();
-        let agent = self.settings.setup_agent;
+        let agents = self.setup_agents();
         let connected = self.conn.status() == crate::connection::Status::Connected && !self.conn.held();
-        let installed = agent.and_then(|b| {
-            let info = self.settings_live.version_info.as_ref().and_then(|v| v.get("agents")).and_then(|a| a.get(b.as_str())).and_then(|i| i.get("installed")).and_then(|x| x.as_bool());
+        let installed_of = |app: &Self, b: Backend| -> Option<bool> {
+            let info = app.settings_live.version_info.as_ref().and_then(|v| v.get("agents")).and_then(|a| a.get(b.as_str())).and_then(|i| i.get("installed")).and_then(|x| x.as_bool());
             if connected {
-                let available = self.settings.target(crate::settings::PHONE_ID).is_some_and(|t| self.conn.agent_availability(t, b) == AgentAvailability::Available);
+                let available = app.settings.target(crate::settings::PHONE_ID).is_some_and(|t| app.conn.agent_availability(t, b) == AgentAvailability::Available);
                 Some(info.unwrap_or(false) || available)
             } else {
-                match self.onboarding.as_ref().and_then(|s| s.phone.reply.as_ref()) {
+                match app.onboarding.as_ref().and_then(|s| s.phone.reply.as_ref()) {
                     Some(Reply::Ok(p)) => Some(p.agent(b)),
                     _ => None,
                 }
             }
-        });
-        let signed_in = agent.is_some_and(|b| {
-            self.settings_live.auth_status.get(&b).copied().unwrap_or(false) && matches!(b, Backend::Claude | Backend::Codex)
-                || self.onboarding.as_ref().is_some_and(|s| s.phone.signin_confirmed)
-        });
+        };
+        let signed_of = |app: &Self, b: Backend| -> bool {
+            app.settings_live.auth_status.get(&b).copied().unwrap_or(false) && matches!(b, Backend::Claude | Backend::Codex)
+                || app.onboarding.as_ref().is_some_and(|s| s.phone.signed.contains(&b))
+        };
+        // The first agent that is not installed and signed in yet is the one in hand; all done: the last.
+        let agent = agents.iter().copied().find(|b| !(installed_of(self, *b) == Some(true) && signed_of(self, *b))).or(agents.last().copied());
+        let installed = agent.and_then(|b| installed_of(self, b));
+        let signed_in = agent.is_some_and(|b| signed_of(self, b));
         let Some(setup) = self.onboarding.as_mut().map(|s| &mut s.phone) else {
-            return Facts { agent, termux, permission, reply: None, connected, installed, signed_in };
+            return Facts { agent, agents, termux, permission, reply: None, connected, installed, signed_in };
         };
         // Termux can be asked only when it is there, allowed, and no question is open.
         if termux && permission && setup.asked.is_none() && setup.polling() {
@@ -541,7 +595,7 @@ impl NaronApp {
             setup.probed_at = Some(Instant::now());
         }
         let reply = if termux && permission { setup.reply.clone() } else { None };
-        Facts { agent, termux, permission, reply, connected, installed, signed_in }
+        Facts { agent, agents, termux, permission, reply, connected, installed, signed_in }
     }
 
     /// Before the bridge step nothing connects or starts: the connection stays held, so there is no
@@ -575,13 +629,29 @@ impl NaronApp {
 
     fn phone_act(&mut self, act: Act, ctx: &egui::Context) {
         match act {
-            Act::Pick(b) => {
-                self.settings.setup_agent = Some(b);
-                self.settings.agent = b;
-                self.settings.active_target = crate::settings::PHONE_ID.into();
-                self.settings.run_on_phone = true;
-                self.mark_dirty();
-                self.save_now();
+            Act::Toggle(b) => {
+                if let Some(s) = self.onboarding.as_mut() {
+                    match s.phone.picked.iter().position(|x| *x == b) {
+                        Some(i) => {
+                            s.phone.picked.remove(i);
+                        }
+                        None => s.phone.picked.push(b),
+                    }
+                }
+            }
+            Act::Continue => {
+                let mut picked = self.onboarding.as_ref().map(|s| s.phone.picked.clone()).unwrap_or_default();
+                // Kimi signs in inside its own terminal and ends setup there: it goes last.
+                picked.sort_by_key(|b| *b == Backend::Kimi);
+                if let Some(first) = picked.first().copied() {
+                    self.settings.setup_agent = Some(first);
+                    self.settings.setup_agents = picked;
+                    self.settings.agent = first;
+                    self.settings.active_target = crate::settings::PHONE_ID.into();
+                    self.settings.run_on_phone = true;
+                    self.mark_dirty();
+                    self.save_now();
+                }
             }
             Act::OpenUrl(url) => platform::open_url(ctx, url),
             Act::Recheck => self.termux_permission = None,
@@ -633,18 +703,25 @@ impl NaronApp {
                 if let Some(b) = self.settings.setup_agent {
                     if b == Backend::Kimi {
                         // Kimi signs in inside its own terminal: setup ends there.
-                        self.finish_phone_setup(true);
+                        self.finish_phone_setup(true, Backend::Kimi);
                     } else {
                         self.start_auth(b);
                     }
                 }
             }
             Act::SignedIn => {
-                if let Some(s) = self.onboarding.as_mut() {
-                    s.phone.signin_confirmed = true;
+                if let Some(s) = self.onboarding.as_mut()
+                    && let Some(b) = self.settings.setup_agent
+                {
+                    s.phone.signed.push(b);
                 }
             }
-            Act::OpenChat => self.finish_phone_setup(false),
+            Act::OpenChat => {
+                let first = self.setup_agents().first().copied().or(self.settings.setup_agent);
+                if let Some(b) = first {
+                    self.finish_phone_setup(false, b);
+                }
+            }
             Act::ToggleLog => {
                 if let Some(s) = self.onboarding.as_mut() {
                     s.phone.log_open = !s.phone.log_open;
@@ -659,8 +736,7 @@ impl NaronApp {
     }
 
     /// The agent is ready: a chat with it. `sign_in_first`: Kimi's terminal sign-in instead.
-    fn finish_phone_setup(&mut self, sign_in_first: bool) {
-        let Some(backend) = self.settings.setup_agent else { return };
+    fn finish_phone_setup(&mut self, sign_in_first: bool, backend: Backend) {
         self.onboarding = None;
         platform::hide_keyboard();
         self.conn.release();
@@ -755,13 +831,21 @@ fn waiting(ui: &mut Ui, pal: &Palette, ctx: &egui::Context, text: &str) {
     });
 }
 
+/// "Install Codex", or with several agents which one this is: "Install Codex (2 of 3)".
+fn install_label(f: &Facts, name: &str) -> String {
+    match f.agent.and_then(|a| f.agents.iter().position(|x| *x == a)) {
+        Some(i) if f.agents.len() > 1 => format!("Install {name} ({} of {})", i + 1, f.agents.len()),
+        _ => format!("Install {name}"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use probe::Probe;
 
     fn facts() -> Facts {
-        Facts { agent: Some(Backend::Claude), termux: true, permission: true, reply: Some(Reply::Ok(Probe { props: true, ..Probe::default() })), connected: false, installed: None, signed_in: false }
+        Facts { agent: Some(Backend::Claude), agents: vec![Backend::Claude], termux: true, permission: true, reply: Some(Reply::Ok(Probe { props: true, ..Probe::default() })), connected: false, installed: None, signed_in: false }
     }
 
     #[test]

@@ -1075,6 +1075,15 @@ pub(crate) fn valid_hex(s: &str) -> Option<Color32> {
 
 /// A tappable card for one of a few big choices: tone tile with an icon, title, a sentence, chevron.
 pub(crate) fn choice_card(ui: &mut Ui, pal: &Palette, tone: Tone, icon: Icon, title: &str, text: &str) -> Response {
+    choice_card_with(ui, pal, tone, icon, title, text, None)
+}
+
+/// A choice card that can be ticked (pick several): a ring that fills with a check when `on`.
+pub(crate) fn choice_card_toggle(ui: &mut Ui, pal: &Palette, tone: Tone, icon: Icon, title: &str, text: &str, on: bool) -> Response {
+    choice_card_with(ui, pal, tone, icon, title, text, Some(on))
+}
+
+fn choice_card_with(ui: &mut Ui, pal: &Palette, tone: Tone, icon: Icon, title: &str, text: &str, tick: Option<bool>) -> Response {
     let w = ui.available_width();
     let text_w = (w - 16.0 - 40.0 - 12.0 - 8.0 - 16.0 - 12.0).max(80.0);
     let tg = TextStyle::web(Family::Display, Weight::W700, 16.0).line_height(1.3).galley_wrapped(ui, title, pal.text, text_w);
@@ -1090,6 +1099,15 @@ pub(crate) fn choice_card(ui: &mut Ui, pal: &Palette, tone: Tone, icon: Icon, ti
     theme::gradient_rect(p, r, radius, &Gradient::new(90.0, &[(0.0, fade(c, 0.14)), (0.8, Color32::TRANSPARENT), (1.0, Color32::TRANSPARENT)]));
     let active = resp.hovered() || resp.has_focus();
     p.rect_stroke(r, radius, Stroke::new(1.0, fade(c, if active { 0.65 } else { 0.32 })), egui::StrokeKind::Inside);
+    let on = tick.map_or(0.0, |on| {
+        let t = if fx::Fx::of(ui.ctx()).none() { f32::from(on) } else { ui.ctx().animate_bool_with_time(resp.id, on, 0.16) };
+        if on { resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, true, title)); }
+        t
+    });
+    if on > 0.0 {
+        theme::gradient_rect(p, r, radius, &Gradient::new(90.0, &[(0.0, fade(c, 0.22 * on)), (1.0, fade(pal.tone_2(tone), 0.10 * on))]));
+        p.rect_stroke(r, radius, Stroke::new(1.5, fade(c, 0.9 * on)), egui::StrokeKind::Inside);
+    }
     let tile = Rect::from_min_size(pos2(r.left() + 16.0, r.center().y - 20.0), vec2(40.0, 40.0));
     icon_tile(p, pal, tone, icon, tile, 18.0);
     let x = tile.right() + 12.0;
@@ -1097,7 +1115,16 @@ pub(crate) fn choice_card(ui: &mut Ui, pal: &Palette, tone: Tone, icon: Icon, ti
     let th = tg.size().y;
     p.galley(pos2(x, y), tg, pal.text);
     p.galley(pos2(x, y + th + 2.0), sg, pal.text_secondary);
-    paint_icon(p, Icon::ChevronRight, pos2(r.right() - 12.0 - 8.0, r.center().y), 16.0, pal.text_muted);
+    if tick.is_some() {
+        let centre = pos2(r.right() - 12.0 - 8.0, r.center().y);
+        p.circle_filled(centre, 11.0 * on, c);
+        p.circle_stroke(centre, 11.0, Stroke::new(1.5, mix(c, on, pal.text_muted)));
+        if on > 0.0 {
+            paint_icon(p, Icon::Check, centre, 14.0, pal.bg[0]);
+        }
+    } else {
+        paint_icon(p, Icon::ChevronRight, pos2(r.right() - 12.0 - 8.0, r.center().y), 16.0, pal.text_muted);
+    }
     resp
 }
 

@@ -7,6 +7,7 @@
 
 mod api;
 mod computer;
+mod motion;
 mod phone;
 mod welcome;
 
@@ -371,6 +372,10 @@ mod tests {
         h.run_steps(30);
         h.get_by_label("Codex").click();
         h.run_steps(30);
+        h.set_size(vec2(320.0, 1100.0)); // the whole list on screen: the button sits below the cards
+        h.run_steps(5);
+        h.get_by_label("Continue with 1 agent").click();
+        h.run_steps(30);
         assert_eq!(h.state().settings.setup_agent, Some(naron_proto::Backend::Codex));
         // Without Termux the next step is installing it, and nothing connects or starts.
         assert!(h.state().conn.held() && h.state().conn.error_text().is_none());
@@ -379,6 +384,29 @@ mod tests {
         assert_eq!(page(&h), Some(Page::Phone), "after a restart");
         h.get_by_label("Get Termux from F-Droid");
         assert_eq!(h.state().settings.setup_agent, Some(naron_proto::Backend::Codex));
+    }
+
+    #[test]
+    fn several_agents_can_be_picked_and_kimi_comes_last() {
+        use naron_proto::Backend::{Claude, Codex, Kimi};
+        let mut h = launch(fresh());
+        h.get_by_label("On this phone").click();
+        h.run_steps(30);
+        for name in ["Kimi Code", "Claude Code", "Codex"] {
+            h.get_by_label(name).click();
+            h.run_steps(10);
+        }
+        // A second tap takes an agent off again.
+        h.get_by_label("Codex").click();
+        h.run_steps(10);
+        h.get_by_label("Codex").click();
+        h.run_steps(10);
+        h.set_size(vec2(320.0, 1100.0));
+        h.run_steps(5);
+        h.get_by_label("Continue with 3 agents").click();
+        h.run_steps(30);
+        let s = &h.state().settings;
+        assert_eq!((s.setup_agents.clone(), s.setup_agent), (vec![Claude, Codex, Kimi], Some(Claude)));
     }
 
     #[test]

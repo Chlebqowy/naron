@@ -703,6 +703,10 @@ pub struct Settings {
     pub no_bridge: bool,
     /// The agent chosen on the phone installer's first step: what it installs and signs in to.
     pub setup_agent: Option<Backend>,
+    /// Every agent picked on that step, in the order Naron installs and signs them in (the chosen
+    /// ones are combined on this phone). `setup_agent` is the one being set up now.
+    #[serde(default)]
+    pub setup_agents: Vec<Backend>,
 }
 
 impl Default for Settings {
@@ -743,6 +747,7 @@ impl Default for Settings {
             setup_step: SetupStep::Done,
             no_bridge: false,
             setup_agent: None,
+            setup_agents: Vec::new(),
         }
     }
 }
