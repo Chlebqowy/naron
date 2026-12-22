@@ -116,7 +116,7 @@ pub(super) fn burst(ui: &mut Ui, ctx: &Context, pal: &Palette) {
     }
 }
 
-/// Setup's own sky shape: four thin orbits, one per agent, nested round a point above the top
+/// Setup's own sky shape: five thin orbits, one per agent and one for the local model, nested round a point above the top
 /// right corner. Each is a single clean line in its own colour, spaced apart, so none blend; a
 /// small moon travels each one. Still with motion off.
 pub(super) fn orbits(ui: &Ui, rect: Rect) {
@@ -129,11 +129,12 @@ pub(super) fn orbits(ui: &Ui, rect: Rect) {
     let painter = ui.painter().with_clip_rect(rect);
     let vmax = rect.width().max(rect.height()) / 100.0;
     let centre = pos2(rect.right() + 6.0 * vmax, rect.top() - 8.0 * vmax);
-    let agents = [crate::backdrop::Agent::Agy, crate::backdrop::Agent::Claude, crate::backdrop::Agent::Codex, crate::backdrop::Agent::Kimi];
+    use crate::backdrop::Agent as A;
+    let agents = [A::Agy, A::Claude, A::Codex, A::Kimi, A::Local];
     for (i, agent) in agents.into_iter().enumerate() {
         let hue = theme::agent_hues(agent)[0];
         let k = i as f32;
-        let (rx, ry) = ((52.0 + 19.0 * k) * vmax, (30.0 + 11.0 * k) * vmax);
+        let (rx, ry) = ((46.0 + 17.0 * k) * vmax, (27.0 + 10.0 * k) * vmax);
         let tilt = (-24.0 + 3.0 * k + 0.6 * (time * 0.05 + k).sin()).to_radians();
         let (s, c) = tilt.sin_cos();
         let at = |t: f32| -> Pos2 {
@@ -145,6 +146,14 @@ pub(super) fn orbits(ui: &Ui, rect: Rect) {
         let moon = at(std::f32::consts::PI * 0.55 + time * (0.06 - 0.01 * k) + k * 1.7);
         painter.circle_filled(moon, 7.0, fade(hue, 0.07));
         painter.circle_filled(moon, 2.6, fade(hue, 0.75));
+    }
+    // Below the lines: the limb of a planet rising from the bottom edge, in the local model's green.
+    let green = theme::agent_hues(A::Local)[1];
+    let r = rect.width().max(rect.height() * 0.6) * 1.05;
+    let limb = pos2(rect.center().x - 0.12 * rect.width(), rect.bottom() - 15.0 * vmax + r);
+    painter.circle_filled(limb, r, fade(green, 0.07));
+    for (n, grow) in [0.0, 3.0, 7.0, 13.0].into_iter().enumerate() {
+        painter.circle_stroke(limb, r + grow, Stroke::new(if n == 0 { 1.2 } else { 1.0 }, fade(green, [0.55, 0.22, 0.10, 0.04][n])));
     }
 }
 
