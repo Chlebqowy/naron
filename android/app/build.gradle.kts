@@ -19,6 +19,8 @@ android {
         targetSdk = 35
         versionCode = 210
         versionName = "2.1.0"
+        // CameraX ships helper libraries for four ABIs; Naron supports these two.
+        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
 
     // Two apps from one project: "web" = legacy WebView app (io.github.chlebqowy.naron.web);
