@@ -131,7 +131,7 @@ pub(crate) fn section_head(
     let h = text_h.max(36.0);
     let (r, _) = ui.allocate_exact_size(vec2(w, h), Sense::hover());
     let tile = Rect::from_min_size(pos2(r.left(), r.center().y - 18.0), vec2(36.0, 36.0));
-    icon_tile(ui.painter(), pal, tone, icon, tile, 16.0);
+    icon_tile(ui.painter(), (pal.tone(tone), pal.tone_2(tone)), icon, tile, 16.0);
     let mut y = r.center().y - text_h / 2.0;
     let x = tile.right() + 12.0;
     let th = tg.size().y;
@@ -1075,15 +1075,15 @@ pub(crate) fn valid_hex(s: &str) -> Option<Color32> {
 
 /// A tappable card for one of a few big choices: tone tile with an icon, title, a sentence, chevron.
 pub(crate) fn choice_card(ui: &mut Ui, pal: &Palette, tone: Tone, icon: Icon, title: &str, text: &str) -> Response {
-    choice_card_with(ui, pal, tone, icon, title, text, None)
+    choice_card_with(ui, pal, (pal.tone(tone), pal.tone_2(tone)), icon, title, text, None)
 }
 
 /// A choice card that can be ticked (pick several): a ring that fills with a check when `on`.
-pub(crate) fn choice_card_toggle(ui: &mut Ui, pal: &Palette, tone: Tone, icon: Icon, title: &str, text: &str, on: bool) -> Response {
-    choice_card_with(ui, pal, tone, icon, title, text, Some(on))
+pub(crate) fn choice_card_toggle(ui: &mut Ui, pal: &Palette, hues: [Color32; 2], icon: Icon, title: &str, text: &str, on: bool) -> Response {
+    choice_card_with(ui, pal, (hues[0], hues[1]), icon, title, text, Some(on))
 }
 
-fn choice_card_with(ui: &mut Ui, pal: &Palette, tone: Tone, icon: Icon, title: &str, text: &str, tick: Option<bool>) -> Response {
+fn choice_card_with(ui: &mut Ui, pal: &Palette, (c, c2): (Color32, Color32), icon: Icon, title: &str, text: &str, tick: Option<bool>) -> Response {
     let w = ui.available_width();
     let text_w = (w - 16.0 - 40.0 - 12.0 - 8.0 - 16.0 - 12.0).max(80.0);
     let tg = TextStyle::web(Family::Display, Weight::W700, 16.0).line_height(1.3).galley_wrapped(ui, title, pal.text, text_w);
@@ -1092,7 +1092,6 @@ fn choice_card_with(ui: &mut Ui, pal: &Palette, tone: Tone, icon: Icon, title: &
     let (rect, resp) = ui.allocate_exact_size(vec2(w, (text_h + 28.0).max(72.0)), Sense::click());
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, title));
     let r = if resp.is_pointer_button_down_on() { rect.shrink2(rect.size() * 0.01) } else { rect };
-    let c = pal.tone(tone);
     let p = ui.painter();
     let radius = pal.corners.card;
     p.rect_filled(r, radius, pal.glass);
@@ -1105,11 +1104,11 @@ fn choice_card_with(ui: &mut Ui, pal: &Palette, tone: Tone, icon: Icon, title: &
         t
     });
     if on > 0.0 {
-        theme::gradient_rect(p, r, radius, &Gradient::new(90.0, &[(0.0, fade(c, 0.22 * on)), (1.0, fade(pal.tone_2(tone), 0.10 * on))]));
+        theme::gradient_rect(p, r, radius, &Gradient::new(90.0, &[(0.0, fade(c, 0.22 * on)), (1.0, fade(c2, 0.10 * on))]));
         p.rect_stroke(r, radius, Stroke::new(1.5, fade(c, 0.9 * on)), egui::StrokeKind::Inside);
     }
     let tile = Rect::from_min_size(pos2(r.left() + 16.0, r.center().y - 20.0), vec2(40.0, 40.0));
-    icon_tile(p, pal, tone, icon, tile, 18.0);
+    icon_tile(p, (c, c2), icon, tile, 18.0);
     let x = tile.right() + 12.0;
     let y = r.center().y - text_h / 2.0;
     let th = tg.size().y;
@@ -1129,9 +1128,8 @@ fn choice_card_with(ui: &mut Ui, pal: &Palette, tone: Tone, icon: Icon, title: &
 }
 
 /// The rounded tone tile an icon sits on (section heads, choice cards).
-fn icon_tile(p: &egui::Painter, pal: &Palette, tone: Tone, icon: Icon, tile: Rect, size: f32) {
-    let c = pal.tone(tone);
-    let wash = Gradient::new(135.0, &[(0.0, fade(c, 0.24)), (1.0, fade(pal.tone_2(tone), 0.24))]);
+fn icon_tile(p: &egui::Painter, (c, c2): (Color32, Color32), icon: Icon, tile: Rect, size: f32) {
+    let wash = Gradient::new(135.0, &[(0.0, fade(c, 0.24)), (1.0, fade(c2, 0.24))]);
     theme::gradient_rect(p, tile, 10.0, &wash);
     paint_icon(p, icon, tile.center(), size, c);
 }

@@ -14,7 +14,6 @@ use crate::connection::AgentAvailability;
 use crate::fx;
 use crate::settings::SetupStep;
 use crate::style::{Icon, Palette};
-use crate::theme::Tone;
 use crate::tos::{TosAction, TosSubject};
 use crate::widgets::*;
 use crate::{NaronApp, TERMUX_ALLOW_CMD, platform};
@@ -338,9 +337,9 @@ impl NaronApp {
                         if b == Backend::Agy && cfg!(target_arch = "x86_64") {
                             continue;
                         }
-                        let (tone, text) = agent_blurb(b);
+                        let (hues, text) = agent_blurb(b);
                         let on = picked.contains(&b);
-                        if super::motion::reveal(ui, "agent", 1 + i, |ui| choice_card_toggle(ui, pal, tone, Icon::agent(b), agent_name(b), text, on)).clicked() {
+                        if super::motion::reveal(ui, "agent", 1 + i, |ui| choice_card_toggle(ui, pal, hues, Icon::agent(b), agent_name(b), text, on)).clicked() {
                             *act = Some(Act::Toggle(b));
                         }
                     }
@@ -789,13 +788,14 @@ fn agent_name(b: Backend) -> &'static str {
     }
 }
 
-fn agent_blurb(b: Backend) -> (Tone, &'static str) {
+fn agent_blurb(b: Backend) -> ([egui::Color32; 2], &'static str) {
+    let hues = crate::theme::agent_hues(crate::agent_of(b));
     match b {
-        Backend::Claude => (Tone::Edit, "Anthropic's coding agent. Sign in with a Claude subscription or Console account."),
-        Backend::Codex => (Tone::Read, "OpenAI's coding agent. Sign in with ChatGPT or an API key."),
-        Backend::Agy => (Tone::Exec, "Google's Antigravity agent. Sign in with a Google account."),
-        Backend::Kimi => (Tone::Edit, "Moonshot's Kimi Code. Sign in with a Kimi membership."),
-        Backend::Local => (Tone::Read, ""),
+        Backend::Claude => (hues, "Anthropic's coding agent. Sign in with a Claude subscription or Console account."),
+        Backend::Codex => (hues, "OpenAI's coding agent. Sign in with ChatGPT or an API key."),
+        Backend::Agy => (hues, "Google's Antigravity agent. Sign in with a Google account."),
+        Backend::Kimi => (hues, "Moonshot's Kimi Code. Sign in with a Kimi membership."),
+        Backend::Local => (hues, ""),
     }
 }
 

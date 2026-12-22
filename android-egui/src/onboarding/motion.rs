@@ -71,8 +71,11 @@ pub(super) fn rail(ui: &mut Ui, pal: &Palette, step: usize, total: usize) {
         p.rect_filled(seg, 3.0, fade(pal.text_muted, 0.22));
         let fill = (shown + 1.0 - i as f32).clamp(0.0, 1.0);
         if fill > 0.0 {
+            // One gradient spans the whole bar; each segment shows its own slice of it.
             let part = Rect::from_min_size(seg.min, vec2(w * fill, seg.height()));
-            theme::gradient_rect(p, part, 3.0, &Gradient::new(90.0, &[(0.0, pal.agent[0]), (1.0, pal.agent[1])]));
+            let at = |x: f32| mix_c(pal.agent[0], pal.agent[1], ((x - rect.left()) / rect.width()).clamp(0.0, 1.0));
+            let g = Gradient::new(90.0, &[(0.0, at(part.left())), (1.0, at(part.right()))]);
+            theme::gradient_rect(p, part, 3.0, &g);
         }
     }
     if fx.full() && step < total {
@@ -111,4 +114,12 @@ pub(super) fn burst(ui: &mut Ui, ctx: &Context, pal: &Palette) {
         let life = (1.0 - age / LIFE).clamp(0.0, 1.0);
         painter.circle_filled(at, 1.5 + (i % 3) as f32 * 0.9, fade(colours[i % colours.len()], life));
     }
+}
+
+fn mix_c(a: egui::Color32, b: egui::Color32, t: f32) -> egui::Color32 {
+    egui::Color32::from_rgb(
+        (a.r() as f32 + (b.r() as f32 - a.r() as f32) * t) as u8,
+        (a.g() as f32 + (b.g() as f32 - a.g() as f32) * t) as u8,
+        (a.b() as f32 + (b.b() as f32 - a.b() as f32) * t) as u8,
+    )
 }

@@ -615,11 +615,8 @@ pub fn base_tokens_with_accent(
     t
 }
 
-/// The ten animated tokens' CSS values for `agent` in `mode`, exactly as `theme.css` declares
-/// them (incl. Custom's `color-mix` ramp and backdrop hues). The backdrop's springs should
-/// target these. Order = `fx::TOKENS`.
-pub fn base_tokens(mode: ThemeMode, agent: Agent, custom: &CustomPalette) -> [Color32; 10] {
-    let ramp: [u32; 7] = match agent {
+const fn agent_ramp(agent: Agent) -> [u32; 7] {
+    match agent {
         Agent::Agy => [
             0x36bdd8, 0x2887ed, 0x6b5cff, 0x7fd6ee, 0x17739f, 0x1f5fcc, 0x5240d6,
         ],
@@ -635,7 +632,21 @@ pub fn base_tokens(mode: ThemeMode, agent: Agent, custom: &CustomPalette) -> [Co
         Agent::Local => [
             0x5eead4, 0x10b981, 0x0ea5e9, 0x6ee7b7, 0x0f766e, 0x0d8a61, 0x0369a1,
         ],
-    };
+    }
+}
+
+/// An agent's own two main colours (its ring/planet hues), the same in every theme.
+pub fn agent_hues(agent: Agent) -> [Color32; 2] {
+    let r = agent_ramp(agent);
+    [hex(r[0]), hex(r[1])]
+}
+
+/// The ten animated tokens' CSS values for `agent` in `mode`, exactly as `theme.css` declares
+/// them (incl. Custom's `color-mix` ramp and backdrop hues). The backdrop's springs should
+/// target these. Order = `fx::TOKENS`.
+pub fn base_tokens(mode: ThemeMode, agent: Agent, custom: &CustomPalette) -> [Color32; 10] {
+    let ramp = agent_ramp(agent);
+
     let mut t = [T; 10];
     for (o, v) in t.iter_mut().zip(ramp) {
         *o = hex(v);

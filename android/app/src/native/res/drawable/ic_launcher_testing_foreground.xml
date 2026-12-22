@@ -5,38 +5,38 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Naron Testing: one ring segment in each agent's colour (Claude, Codex, Antigravity, Kimi) around a planet. -->
+    <!-- Naron Testing: one ring segment in each agent's own colour (Claude, Codex, Antigravity, Kimi) around a planet. -->
     <path
         android:pathData="M80.00,37.12 A31,31 0 0,1 76.67,75.14"
-        android:strokeColor="#F97316"
+        android:strokeColor="#F0A35E"
         android:strokeWidth="6"
         android:strokeLineCap="round"
         android:fillColor="#00000000" />
     <path
         android:pathData="M70.88,80.00 A31,31 0 0,1 32.86,76.67"
-        android:strokeColor="#38BDF8"
+        android:strokeColor="#C084FC"
         android:strokeWidth="6"
         android:strokeLineCap="round"
         android:fillColor="#00000000" />
     <path
         android:pathData="M28.00,70.88 A31,31 0 0,1 31.33,32.86"
-        android:strokeColor="#34D399"
+        android:strokeColor="#36BDD8"
         android:strokeWidth="6"
         android:strokeLineCap="round"
         android:fillColor="#00000000" />
     <path
         android:pathData="M37.12,28.00 A31,31 0 0,1 75.14,31.33"
-        android:strokeColor="#A78BFA"
+        android:strokeColor="#FDE047"
         android:strokeWidth="6"
         android:strokeLineCap="round"
         android:fillColor="#00000000" />
     <path android:pathData="M54,54m-15,0a15,15 0 1,1 30,0a15,15 0 1,1 -30,0">
         <aapt:attr name="android:fillColor">
             <gradient android:startX="40" android:startY="40" android:endX="68" android:endY="68" android:type="linear">
-                <item android:offset="0" android:color="#F97316" />
-                <item android:offset="0.35" android:color="#38BDF8" />
-                <item android:offset="0.7" android:color="#34D399" />
-                <item android:offset="1" android:color="#A78BFA" />
+                <item android:offset="0" android:color="#F0A35E" />
+                <item android:offset="0.35" android:color="#C084FC" />
+                <item android:offset="0.7" android:color="#36BDD8" />
+                <item android:offset="1" android:color="#FDE047" />
             </gradient>
         </aapt:attr>
     </path>
