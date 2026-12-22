@@ -21,7 +21,7 @@ Repo: https://github.com/Chlebqowy/naron.git
 Builds:
   - versionName: '3.3.1'
     versionCode: 3030100
-    commit: 2d384c845276df25200e41c8d571651e2f899592
+    commit: ccae9a0719c9f1d0e1596dda87049fc1adb0df64
     subdir: android/app
     gradle:
       - native
