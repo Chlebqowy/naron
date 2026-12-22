@@ -7,7 +7,7 @@ name, verifies the signing certificate, and normalizes tag names (such as `v3.2.
 to match Android’s `versionName`. F-Droid checks its own signed index.
 The official F-Droid catalog is separate. This setup uses static GitHub Pages hosting.
 
-The stable release is 3.3+2 at `v3.3.0+2`. Preview releases stay off both channels.
+The stable release is 3.3.1 at `v3.3.1`. Preview releases stay off both channels.
 The initial debug builds of 3.2 use a different key. Back up data before uninstalling them.
 Subsequent release builds can update each other across these channels.
 
