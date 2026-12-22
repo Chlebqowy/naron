@@ -21,8 +21,8 @@
     <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
 
     <application
-        android:icon="@mipmap/ic_launcher_egui"
-        android:label="Naron"
+        android:icon="${naronIcon}"
+        android:label="${naronLabel}"
         tools:replace="android:icon,android:label">
         <!-- Scans a pairing QR code and returns its text, nothing else. -->
         <activity
@@ -149,8 +149,8 @@
             android:name=".LauncherClaude"
             android:enabled="true"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher_egui"
-            android:label="Naron"
+            android:icon="${naronIcon}"
+            android:label="${naronLabel}"
             android:targetActivity=".EguiActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -162,7 +162,7 @@
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher"
-            android:label="Naron"
+            android:label="${naronLabel}"
             android:targetActivity=".EguiActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -174,7 +174,7 @@
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_codex"
-            android:label="Naron"
+            android:label="${naronLabel}"
             android:targetActivity=".EguiActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -186,7 +186,7 @@
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_kimi"
-            android:label="Naron"
+            android:label="${naronLabel}"
             android:targetActivity=".EguiActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -198,7 +198,7 @@
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_local"
-            android:label="Naron"
+            android:label="${naronLabel}"
             android:targetActivity=".EguiActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

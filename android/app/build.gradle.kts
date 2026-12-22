@@ -21,6 +21,7 @@ android {
         versionName = "2.1.0"
         // CameraX ships helper libraries for four ABIs; Naron supports these two.
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
+        manifestPlaceholders += mapOf("naronLabel" to "Naron", "naronIcon" to "@mipmap/ic_launcher_egui")
     }
 
     // Two apps from one project: "web" = legacy WebView app (io.github.chlebqowy.naron.web);
@@ -43,7 +44,11 @@ android {
     buildTypes {
         debug {
             // `-PnaronIdSuffix=.test` installs a debug build next to the installed Naron (own data, own signature).
-            (findProperty("naronIdSuffix") as String?)?.let { applicationIdSuffix = it }
+            (findProperty("naronIdSuffix") as String?)?.let {
+                applicationIdSuffix = it
+                // Its own name and icon (a ring in every agent's colour), so it is told apart from the real Naron.
+                manifestPlaceholders += mapOf("naronLabel" to "Naron Testing", "naronIcon" to "@mipmap/ic_launcher_testing")
+            }
         }
         release {
             isMinifyEnabled = false
