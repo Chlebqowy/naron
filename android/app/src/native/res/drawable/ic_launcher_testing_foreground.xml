@@ -1,29 +1,91 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- A flask with one flat layer per agent (Antigravity, Claude, Codex, Kimi, top to bottom): the
-     colours sit side by side and never blend. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <group>
-        <clip-path android:pathData="M47,26 L61,26 L61,45 L78,76 Q80,83 73,83 L35,83 Q28,83 30,76 L47,45 Z" />
-        <path android:pathData="M20,50 L88,50 L88,60 L20,60 Z" android:fillColor="#36BDD8" />
-        <path android:pathData="M20,60 L88,60 L88,69 L20,69 Z" android:fillColor="#F0A35E" />
-        <path android:pathData="M20,69 L88,69 L88,77 L20,77 Z" android:fillColor="#C084FC" />
-        <path android:pathData="M20,77 L88,77 L88,86 L20,86 Z" android:fillColor="#FDE047" />
+
+    <!-- Naron Testing: the base icon's orbit, chevron and satellite, with the agents' colours
+         running round the ring (Antigravity, Claude, Codex, Kimi). -->
+
+    <!-- Back ring, thin, the other way round -->
+    <group android:pivotX="54" android:pivotY="54" android:rotation="28">
+        <path
+            android:pathData="M26,54 A28,11 0 1,1 82,54 A28,11 0 1,1 26,54 Z"
+            android:strokeWidth="1.6"
+            android:strokeLineCap="round"
+            android:fillColor="#00000000">
+            <aapt:attr name="android:strokeColor">
+                <gradient android:startX="26" android:startY="60" android:endX="82" android:endY="48" android:type="linear">
+                    <item android:offset="0" android:color="#80FDE047" />
+                    <item android:offset="1" android:color="#80C084FC" />
+                </gradient>
+            </aapt:attr>
+        </path>
     </group>
+
+    <!-- Main orbit ring -->
+    <group android:pivotX="54" android:pivotY="54" android:rotation="-28">
+        <path
+            android:pathData="M24,54 A30,13 0 1,1 84,54 A30,13 0 1,1 24,54 Z"
+            android:strokeWidth="3.4"
+            android:strokeLineCap="round"
+            android:fillColor="#00000000">
+            <aapt:attr name="android:strokeColor">
+                <gradient android:startX="24" android:startY="46" android:endX="84" android:endY="62" android:type="linear">
+                    <item android:offset="0" android:color="#36BDD8" />
+                    <item android:offset="0.33" android:color="#F0A35E" />
+                    <item android:offset="0.66" android:color="#C084FC" />
+                    <item android:offset="1" android:color="#FDE047" />
+                </gradient>
+            </aapt:attr>
+        </path>
+    </group>
+
+    <!-- Core disc with a gradient rim -->
     <path
-        android:pathData="M47,26 L61,26 L61,45 L78,76 Q80,83 73,83 L35,83 Q28,83 30,76 L47,45 Z"
-        android:strokeColor="#F2F0FA"
-        android:strokeWidth="3"
+        android:fillColor="#232632"
+        android:strokeWidth="1.6"
+        android:pathData="M54,54m-18,0a18,18 0,1 1,36 0a18,18 0,1 1,-36 0">
+        <aapt:attr name="android:strokeColor">
+            <gradient android:startX="36" android:startY="36" android:endX="72" android:endY="72" android:type="linear">
+                <item android:offset="0" android:color="#2887ED" />
+                <item android:offset="0.5" android:color="#D946EF" />
+                <item android:offset="1" android:color="#EAB308" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Terminal chevron -->
+    <path
+        android:pathData="M46,45.5 L56.5,54 L46,62.5"
+        android:strokeWidth="3.8"
+        android:strokeLineCap="round"
         android:strokeLineJoin="round"
-        android:fillColor="#00000000" />
+        android:fillColor="#00000000">
+        <aapt:attr name="android:strokeColor">
+            <gradient android:startX="46" android:startY="45" android:endX="57" android:endY="63" android:type="linear">
+                <item android:offset="0" android:color="#FFFFFF" />
+                <item android:offset="1" android:color="#D8E4FF" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Prompt cursor -->
     <path
-        android:pathData="M43,26 L65,26"
-        android:strokeColor="#F2F0FA"
-        android:strokeWidth="3"
-        android:strokeLineCap="round" />
-    <path android:pathData="M54,38 m-2,0 a2,2 0 1,0 4,0 a2,2 0 1,0 -4,0" android:fillColor="#99F2F0FA" />
-    <path android:pathData="M58,32 m-1.4,0 a1.4,1.4 0 1,0 2.8,0 a1.4,1.4 0 1,0 -2.8,0" android:fillColor="#66F2F0FA" />
+        android:pathData="M58,61.5 L64.5,61.5"
+        android:strokeWidth="3.4"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000">
+        <aapt:attr name="android:strokeColor">
+            <gradient android:startX="58" android:startY="61" android:endX="65" android:endY="62" android:type="linear">
+                <item android:offset="0" android:color="#F0A35E" />
+                <item android:offset="1" android:color="#ED7665" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Satellite -->
+    <path android:fillColor="#E2E9FF" android:pathData="M78.5,39.5m-3.6,0a3.6,3.6 0,1 1,7.2 0a3.6,3.6 0,1 1,-7.2 0" />
 </vector>

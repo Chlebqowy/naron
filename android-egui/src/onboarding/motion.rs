@@ -150,10 +150,10 @@ pub(super) fn orbits(ui: &Ui, rect: Rect) {
     // Below the lines: the limb of a planet rising from the bottom edge, in the local model's green.
     let green = theme::agent_hues(A::Local)[1];
     let r = rect.width().max(rect.height() * 0.6) * 1.05;
-    let limb = pos2(rect.center().x - 0.12 * rect.width(), rect.bottom() - 15.0 * vmax + r);
-    painter.circle_filled(limb, r, fade(green, 0.07));
+    let limb = pos2(rect.center().x - 0.12 * rect.width(), rect.bottom() - 5.0 * vmax + r);
+    painter.circle_filled(limb, r, fade(green, 0.025));
     for (n, grow) in [0.0, 3.0, 7.0, 13.0].into_iter().enumerate() {
-        painter.circle_stroke(limb, r + grow, Stroke::new(if n == 0 { 1.2 } else { 1.0 }, fade(green, [0.55, 0.22, 0.10, 0.04][n])));
+        painter.circle_stroke(limb, r + grow, Stroke::new(if n == 0 { 1.2 } else { 1.0 }, fade(green, [0.28, 0.10, 0.04, 0.0][n])));
     }
 }
 
