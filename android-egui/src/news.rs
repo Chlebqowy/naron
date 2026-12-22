@@ -1,11 +1,14 @@
 //! What the agents' CLIs announce, as a card over the empty chat of the matching agent, like the
 //! line the CLI shows at start: the Claude Code letter (`letter.rs` shows it), the Codex Recap
-//! (`recap.rs` plays it) and a new Gemini model. The bridge reports the first two
-//! (`bridge:news`, `bridge/news.mjs`); the model shows in agy's own list. Closing a card or using
-//! it keeps it away; `/letter` and `/recap` work regardless.
+//! (`recap.rs` plays it), a newer version of the CLI itself (`update:<agent>:<version>`, opening
+//! Settings → Accounts, where each agent has Update) and a new Gemini model. The bridge reports the
+//! first three (`bridge:news`, `bridge/news.mjs`); the model shows in agy's own list. Closing a card or using
+//! it keeps it away (an update's id has its version, so it returns for the next one); `/letter` and
+//! `/recap` work regardless.
 
 use crate::composer::{self, ModelOption};
 use crate::keep_running::notice_card;
+use crate::settings_ui::SettingsTab;
 use crate::letter::{LetterAct, LetterText, LetterView, Motion};
 use crate::recap::{self, RecapView, Stats};
 use crate::style::{self, ButtonKind, Icon, Palette, button};
@@ -106,7 +109,13 @@ impl NaronApp {
     /// The card, above the empty chat.
     pub(crate) fn news_notice(&mut self, ui: &mut egui::Ui, pal: &Palette) {
         let Some(news) = self.news_card() else { return };
-        let icon = if news.letter.is_some() { Icon::Mail } else { Icon::agent(self.settings.agent) };
+        let icon = if news.letter.is_some() {
+            Icon::Mail
+        } else if news.id.starts_with("update:") {
+            Icon::Refresh
+        } else {
+            Icon::agent(self.settings.agent)
+        };
         let mut open = false;
         let mut close = false;
         notice_card(ui, pal, pal.agent[0], icon, &news.title, &news.body, |ui| {
@@ -119,6 +128,8 @@ impl NaronApp {
                 self.open_letter(&ctx);
             } else if news.id.starts_with("recap:") {
                 self.open_recap(&ctx);
+            } else if news.id.starts_with("update:") {
+                self.open_settings(SettingsTab::Accounts);
             } else {
                 self.use_helium();
             }
@@ -243,8 +254,10 @@ mod tests {
             {"id": "letter:x", "agent": "claude", "title": "T", "letter": {"front": "Dear", "back": ""}, "later": 1},
             {"id": 7},
             {"id": "recap:2026", "agent": "codex", "seen": true},
+            {"id": "update:claude:2.1.360", "agent": "claude", "title": "Claude Code 2.1.360 is out", "action": "Open Accounts"},
         ]}));
-        assert_eq!(news.len(), 2);
+        assert_eq!(news.len(), 3);
+        assert_eq!(news[2].id, "update:claude:2.1.360");
         assert_eq!(news[0].letter.as_ref().map(|w| w.front.as_str()), Some("Dear"));
         assert!(news[1].seen && news[1].letter.is_none());
         assert!(parse(&serde_json::json!({})).is_empty());

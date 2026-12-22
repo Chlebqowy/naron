@@ -28,6 +28,7 @@ How changes are saved:
 Each row has two buttons, which need a bridge connection:
 - **"Install" / "Update"**. If consent is needed, a centered Terms of Service and AI notice opens. On short screens, scroll inside the notice to reach "I agree…" and "Agree & continue". Install progress appears in a log box.
 - **"Sign in" / "Re-auth"**. For Kimi, this switches to Kimi and opens the Shell tab with Kimi's own TUI so the user can sign in there.
+- When a newer version of Claude Code, Codex or Kimi Code is out, a card "<Agent> <version> is out" shows above that agent's empty chat with "Open Accounts" (here) and "Not now". "Not now" hides it until the next version. The bridge learns the newest version from the public npm registry at most every six hours and sends nothing about the user; `NARON_NO_UPDATE_CHECK=1` on the bridge turns the check off.
 
 On Termux, if Codex reports an unsupported sandbox or “Permission denied (os error 13)” during the sandbox check, Naron tests its own helper with the selected restrictions. If startup still fails, use `/update-bridge`, then **Update** for Codex to rebuild the helper. Include both the Codex probe and Naron helper messages in a bug report. Older kernels without seccomp notification file-descriptor support require a Linux bridge for those modes.
 

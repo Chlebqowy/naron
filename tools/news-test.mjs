@@ -8,7 +8,7 @@ import path from 'node:path';
 import net from 'node:net';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { newsArgs, newsLetter, newsRecap, newsVersionAtLeast } from '../bridge/news.mjs';
+import { newsArgs, newsLetter, newsRecap, newsUpdate, newsLatest, newsVersionAtLeast } from '../bridge/news.mjs';
 
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'naron-news-'));
 const now = Date.parse('2026-12-22T12:00:00Z');
@@ -45,6 +45,7 @@ async function realBridge() {
       XDG_CONFIG_HOME: path.join(home, '.config'),
       XDG_DATA_HOME: path.join(home, '.local', 'share'),
       XDG_STATE_HOME: path.join(home, '.local', 'state'),
+      NARON_NO_UPDATE_CHECK: '1',
       AGY_BIN: path.join(home, 'missing'),
       KIMI_BIN: path.join(home, 'missing'),
       CLAUDE_BIN: fake('claude', '2.1.354 (Claude Code)'),
@@ -77,6 +78,29 @@ async function realBridge() {
 }
 
 try {
+  // A newer CLI is announced once per version: the id carries it, so closing the card hides only that one.
+  const update = newsUpdate('claude', '2.1.354 (Claude Code)', '2.1.360');
+  assert.equal(update.id, 'update:claude:2.1.360');
+  assert.equal(update.agent, 'claude');
+  assert.match(update.body, /2\.1\.354/);
+  assert.notEqual(newsUpdate('claude', '2.1.354', '2.2.0').id, update.id);
+  assert.equal(newsUpdate('claude', '2.1.360', '2.1.360'), null);
+  assert.equal(newsUpdate('codex', 'codex-cli 0.200.0', '0.199.9'), null);
+  assert.equal(newsUpdate('codex', 'not a version', '0.199.9'), null);
+  assert.equal(newsUpdate('agy', '1.0.0', '2.0.0'), null);
+  // The registry is asked once for the three CLIs, a prerelease is not "latest", and the answer is kept.
+  let asked = [];
+  const registry = async (url) => { asked.push(url); return { version: url.includes('codex') ? '0.201.0-beta.1' : '3.0.1' }; };
+  let versions = await newsLatest({ env: {}, now: 1_000, fetchJson: registry });
+  assert.deepEqual(versions, { claude: '3.0.1', kimi: '3.0.1' });
+  assert.deepEqual(asked.map((u) => u.replace('https://registry.npmjs.org/', '')).sort(), ['@anthropic-ai/claude-code/latest', '@moonshot-ai/kimi-code/latest', '@openai/codex/latest']);
+  await newsLatest({ env: {}, now: 2_000, fetchJson: registry });
+  assert.equal(asked.length, 3, 'a failed one is not asked again at once');
+  asked = [];
+  versions = await newsLatest({ env: {}, now: 1_000 + 31 * 60_000, fetchJson: async () => { throw new Error('offline'); } });
+  assert.deepEqual(versions, {}, 'an offline check says nothing');
+  assert.deepEqual(await newsLatest({ env: { NARON_NO_UPDATE_CHECK: '1' }, now: 9e9, fetchJson: registry }), {});
+  assert.equal(asked.length, 0, 'the check can be turned off');
   assert.ok(newsVersionAtLeast('2.1.352 (Claude Code)', [2, 1, 352]));
   assert.ok(newsVersionAtLeast('codex-cli 0.180.0', [0, 179, 0]));
   assert.ok(!newsVersionAtLeast('2.1.112 (Claude Code)', [2, 1, 352]));

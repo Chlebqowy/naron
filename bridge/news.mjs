@@ -1,7 +1,9 @@
 // What the agents' own CLIs announce at start, for the app to announce too: the letter from the
-// Claude Code team (`/letter`) and the yearly Codex Recap. Only this machine's CLI state is read;
-// nothing is fetched and nothing is written. The letter's words come from Claude Code's cached
-// feature flags, so its window and text are always Anthropic's. `tools/news-test.mjs` tests it.
+// Claude Code team (`/letter`) and the yearly Codex Recap. Only this machine's CLI state is read
+// and nothing is written; the one thing fetched is the latest version of each CLI from the public
+// npm registry, for the update notice (`newsUpdate`; `NARON_NO_UPDATE_CHECK=1` turns it off). The
+// letter's words come from Claude Code's cached feature flags, so its window and text are always
+// Anthropic's. `tools/news-test.mjs` tests it.
 // APK build: server.mjs inlines this file, so keep every top-level name unique (`news…`).
 import fs from 'node:fs';
 import os from 'node:os';
@@ -117,6 +119,63 @@ export function newsRecap(version, { env = process.env, home = os.homedir(), now
     body: 'Your year in Codex',
     action: 'Watch now',
     seen: new RegExp(`^\\s*(?:tui\\.)?recap_${year}_seen\\s*=\\s*true`, 'm').test(config),
+  };
+}
+
+/** The npm package each CLI is published as; Settings → Accounts installs and updates from it. */
+const NEWS_PACKAGES = { claude: '@anthropic-ai/claude-code', codex: '@openai/codex', kimi: '@moonshot-ai/kimi-code' };
+const NEWS_NAMES = { claude: 'Claude Code', codex: 'Codex', kimi: 'Kimi Code' };
+const NEWS_LATEST_FRESH_MS = 6 * 3600_000;
+const NEWS_LATEST_RETRY_MS = 30 * 60_000;
+let newsLatestCache = { at: 0, ok: false, versions: {} };
+
+/** `x.y.z` of a version string as numbers, or null. */
+function newsTriplet(text) {
+  const m = /(\d+)\.(\d+)\.(\d+)/.exec(String(text || ''));
+  return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
+}
+
+/**
+ * The latest stable version of each CLI (`{claude, codex, kimi}`, whatever could be read), asked of
+ * the npm registry at most every six hours (half an hour after a failure). Sends nothing about the
+ * user. `{}` when the check is turned off.
+ */
+export async function newsLatest({ env = process.env, now = Date.now(), fetchJson = newsFetchJson } = {}) {
+  if (env.NARON_NO_UPDATE_CHECK === '1') return {};
+  const age = now - newsLatestCache.at;
+  if (age < (newsLatestCache.ok ? NEWS_LATEST_FRESH_MS : NEWS_LATEST_RETRY_MS) && newsLatestCache.at) return newsLatestCache.versions;
+  const versions = {};
+  await Promise.all(Object.entries(NEWS_PACKAGES).map(async ([agent, name]) => {
+    try {
+      const version = (await fetchJson(`https://registry.npmjs.org/${name}/latest`))?.version;
+      if (newsTriplet(version) && !/-/.test(version)) versions[agent] = version;
+    } catch {}
+  }));
+  newsLatestCache = { at: now, ok: Object.keys(versions).length === Object.keys(NEWS_PACKAGES).length, versions };
+  return versions;
+}
+
+async function newsFetchJson(url) {
+  const res = await fetch(url, { headers: { accept: 'application/json', 'user-agent': 'Naron' }, signal: AbortSignal.timeout(8000) });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
+/**
+ * The notice that an agent's CLI has a newer version, or null. `installed` is `--version`'s output,
+ * `latest` the newest version. The id carries the version, so closing the card keeps it away only
+ * until the next release.
+ */
+export function newsUpdate(agent, installed, latest) {
+  const mine = newsTriplet(installed);
+  const newest = newsTriplet(latest);
+  if (!NEWS_NAMES[agent] || !mine || !newest || newsVersionAtLeast(installed, newest)) return null;
+  return {
+    id: `update:${agent}:${newest.join('.')}`,
+    agent,
+    title: `${NEWS_NAMES[agent]} ${newest.join('.')} is out`,
+    body: `You have ${mine.join('.')}. You can update it in Settings → Accounts.`,
+    action: 'Open Accounts',
   };
 }
 

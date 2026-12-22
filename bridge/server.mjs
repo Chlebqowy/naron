@@ -34,7 +34,7 @@ import {
   imageClaudeContent, imageList, imageMarkdown, imageNotShown, imagePrompt, imageRead, imageResolvePath,
   imageSave, imageStripData, imageStripMarkdown,
 } from './images.mjs';
-import { newsArgs, newsLetter, newsRecap } from './news.mjs';
+import { newsArgs, newsLetter, newsRecap, newsUpdate, newsLatest } from './news.mjs';
 import { recapStats } from './recap.mjs';
 import {
   readBwrapSources, syncBwrapSources, prependPathDir, runCodexSandboxProbe,
@@ -8148,15 +8148,30 @@ function refreshAgentStatus(force = false) {
     acp.broadcast({ type: 'bridge:codex_error', error: errs.codex });
     acp.broadcast({ type: 'bridge:kimi_error', error: errs.kimi });
     acp.broadcast({ type: 'bridge:news', news: agentNews() });
+    refreshLatestCli();
     if (claude.available) refreshClaudeModels(false).catch(() => {});
     return { agy, claude, codex, kimi };
   });
 }
 
+/** The newest version of each CLI, as far as the registry told (`news.mjs`). */
+let latestCliVersions = {};
+
+/** Asks for the newest versions (cached for hours) and tells the clients when that changes the news. */
+function refreshLatestCli() {
+  newsLatest().then((versions) => {
+    if (JSON.stringify(versions) === JSON.stringify(latestCliVersions)) return;
+    latestCliVersions = versions;
+    acp.broadcast({ type: 'bridge:news', news: agentNews() });
+  }).catch(() => {});
+}
+
 /** What the CLIs announce now (`news.mjs`); empty until their versions are known. */
 function agentNews() {
   try {
-    return [newsLetter(cachedCliStatus(config.claudeBin).stdout), newsRecap(cachedCliStatus(config.codexBin).stdout)].filter(Boolean);
+    const updates = [['claude', config.claudeBin], ['codex', config.codexBin], ['kimi', config.kimiBin]]
+      .map(([agent, bin]) => newsUpdate(agent, cachedCliStatus(bin).stdout, latestCliVersions[agent]));
+    return [newsLetter(cachedCliStatus(config.claudeBin).stdout), newsRecap(cachedCliStatus(config.codexBin).stdout), ...updates].filter(Boolean);
   } catch (err) {
     bridgeLog('news', 'Could not read the CLIs\' announcements', err?.message || String(err));
     return [];
