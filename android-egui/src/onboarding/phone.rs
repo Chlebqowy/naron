@@ -332,7 +332,7 @@ impl NaronApp {
             Stage::Agent => {
                 let picked = self.onboarding.as_ref().map(|s| s.phone.picked.clone()).unwrap_or_default();
                 col(ui, 12.0, |ui| {
-                    for (i, b) in [Backend::Claude, Backend::Codex, Backend::Agy, Backend::Kimi].into_iter().enumerate() {
+                    for (i, b) in [Backend::Agy, Backend::Claude, Backend::Codex, Backend::Kimi].into_iter().enumerate() {
                         // Antigravity has no Android x86_64 build.
                         if b == Backend::Agy && cfg!(target_arch = "x86_64") {
                             continue;

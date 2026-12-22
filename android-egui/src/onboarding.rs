@@ -202,7 +202,7 @@ impl NaronApp {
         if self.conn.agent_availability(&target, self.settings.agent) == AgentAvailability::Available {
             return;
         }
-        let found = [Backend::Claude, Backend::Codex, Backend::Agy, Backend::Kimi]
+        let found = [Backend::Agy, Backend::Claude, Backend::Codex, Backend::Kimi]
             .into_iter()
             .find(|b| self.conn.agent_availability(&target, *b) == AgentAvailability::Available);
         if let Some(agent) = found {
@@ -233,6 +233,7 @@ impl NaronApp {
                 shown = presence;
             }
         }
+        motion::lights(ui, ui.clip_rect());
         let width = (safe.width() - 32.0).clamp(1.0, PAGE_W);
         let x = safe.center().x - width / 2.0;
         // The text of Back, not its invisible box, lines up with the page.

@@ -5,7 +5,7 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Naron Testing: one ring segment in each agent's own colour (Claude, Codex, Antigravity, Kimi) around a planet. -->
+    <!-- Naron Testing: one ring segment in each agent's own colour (Antigravity, Claude, Codex, Kimi, clockwise from the top) around a planet. -->
     <path
         android:pathData="M80.00,37.12 A31,31 0 0,1 76.67,75.14"
         android:strokeColor="#F0A35E"
@@ -20,13 +20,13 @@
         android:fillColor="#00000000" />
     <path
         android:pathData="M28.00,70.88 A31,31 0 0,1 31.33,32.86"
-        android:strokeColor="#36BDD8"
+        android:strokeColor="#FDE047"
         android:strokeWidth="6"
         android:strokeLineCap="round"
         android:fillColor="#00000000" />
     <path
         android:pathData="M37.12,28.00 A31,31 0 0,1 75.14,31.33"
-        android:strokeColor="#FDE047"
+        android:strokeColor="#36BDD8"
         android:strokeWidth="6"
         android:strokeLineCap="round"
         android:fillColor="#00000000" />
@@ -35,8 +35,8 @@
             <gradient android:startX="40" android:startY="40" android:endX="68" android:endY="68" android:type="linear">
                 <item android:offset="0" android:color="#F0A35E" />
                 <item android:offset="0.35" android:color="#C084FC" />
-                <item android:offset="0.7" android:color="#36BDD8" />
-                <item android:offset="1" android:color="#FDE047" />
+                <item android:offset="0.7" android:color="#FDE047" />
+                <item android:offset="1" android:color="#36BDD8" />
             </gradient>
         </aapt:attr>
     </path>

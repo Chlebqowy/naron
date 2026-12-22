@@ -123,3 +123,28 @@ fn mix_c(a: egui::Color32, b: egui::Color32, t: f32) -> egui::Color32 {
         (a.b() as f32 + (b.b() as f32 - a.b() as f32) * t) as u8,
     )
 }
+
+/// Setup's own backdrop: four soft lights, one per agent, drifting slowly over the theme's backdrop.
+pub(super) fn lights(ui: &Ui, rect: Rect) {
+    let ctx = ui.ctx();
+    let fx = Fx::of(ctx);
+    let t = if still(ctx) { 0.0 } else { fx.time as f32 };
+    let p = ui.painter();
+    let agents = [crate::backdrop::Agent::Agy, crate::backdrop::Agent::Claude, crate::backdrop::Agent::Codex, crate::backdrop::Agent::Kimi];
+    for (i, a) in agents.into_iter().enumerate() {
+        let k = i as f32 * std::f32::consts::FRAC_PI_2;
+        let c = pos2(
+            rect.center().x + rect.width() * 0.42 * (t * 0.11 + k).cos(),
+            rect.center().y + rect.height() * 0.38 * (t * 0.083 + k * 1.7).sin(),
+        );
+        let col = crate::theme::agent_hues(a)[0];
+        let r = rect.width().max(rect.height() * 0.5) * 0.7;
+        for s in 0..32 {
+            let f = 1.0 - s as f32 / 32.0;
+            p.circle_filled(c, r * f, fade(col, 0.0125));
+        }
+    }
+    if fx.full() {
+        fx.animate(ctx);
+    }
+}
