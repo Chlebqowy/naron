@@ -233,7 +233,6 @@ impl NaronApp {
                 shown = presence;
             }
         }
-        motion::lights(ui, ui.clip_rect());
         let width = (safe.width() - 32.0).clamp(1.0, PAGE_W);
         let x = safe.center().x - width / 2.0;
         // The text of Back, not its invisible box, lines up with the page.
