@@ -121,12 +121,12 @@ val bundleBridge by tasks.registering {
                     .replace("export function bridgeTlsIdentity", "function bridgeTlsIdentity")
                 val identityImport = "import { bridgeTlsIdentity } from './tls-identity.mjs';"
                 check(source.contains(identityImport))
-                val storageImport = "import { migrateStorage } from './storage.mjs';"
-                check(source.contains(storageImport))
+                val storageImport = Regex("import \\{[^}]*\\} from './storage.mjs';").find(source)!!.value
                 val storage = src.resolve("storage.mjs").readText().lineSequence()
                     .filterNot { it.startsWith("import ") }
                     .joinToString("\n")
                     .replace("export function ", "function ")
+                    .replace("export const ", "const ")
                 val discoveryImport = "import { discoverSkills } from './skills.mjs';"
                 check(source.contains(discoveryImport))
                 val discovery = src.resolve("skills.mjs").readText().lineSequence()
