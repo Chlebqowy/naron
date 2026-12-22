@@ -1,4 +1,4 @@
-First-time setup: a welcome page, then connect a computer by scanning a QR code, set up this phone step by step (pick several agents), or start with an API key.
-The phone setup checks what is done, repairs interrupted installs and carries on by itself.
-The standalone bridge shows a pairing QR code and asks you to confirm in its terminal.
-Setup scripts share a lock and report their progress and failures.
+First-time setup: connect a computer by QR code, set up this phone step by step, or start with an API key. It repairs interrupted installs and carries on by itself.
+A card tells you when Claude Code, Codex or Kimi Code has a newer version.
+Termux files go to the XDG folders; an install in ~/.naron keeps it.
+Naron Testing is a separate app that installs next to Naron with its own folders and ports.
