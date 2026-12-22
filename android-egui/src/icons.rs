@@ -104,6 +104,8 @@ icons! {
     Image => "image", 16;
     /// A camera (scan a pairing QR code). Native only.
     Camera => "camera", 16;
+    /// Envelope (the letter). Native only.
+    Mail => "mail", 16;
 }
 
 impl Icon {

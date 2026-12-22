@@ -277,7 +277,7 @@ impl NaronApp {
                 .to_owned();
         }
         let default = match agent {
-            Backend::Agy => "Gemini 4 Neon",
+            Backend::Agy => "Gemini Neon",
             Backend::Claude => "Sonnet",
             Backend::Codex => crate::composer::fallback_models_for(agent)[0].label,
             Backend::Kimi => "Kimi K2.5",
@@ -2866,7 +2866,7 @@ mod tests {
         assert_eq!(session_initials("Fix SQLite lock"), "FS");
         assert_eq!(session_initials("  "), "?");
         assert_eq!(
-            shorten_model_label("Sonnet (latest)", "claude-sonnet-5-5"),
+            shorten_model_label("Sonnet (latest)", "claude-sonnet-5-6"),
             "Sonnet"
         );
         assert_eq!(

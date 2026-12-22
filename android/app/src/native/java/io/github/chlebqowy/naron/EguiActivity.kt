@@ -57,6 +57,7 @@ import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import com.google.androidgamesdk.GameActivity
 import java.io.File
 import java.net.URL
@@ -536,6 +537,21 @@ class EguiActivity : GameActivity() {
             getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(focused.windowToken, 0)
             focused.clearFocus()
             fieldLayer.requestFocus()
+        }
+        return true
+    }
+
+    /** Rust: hides the system bars while the Codex Recap plays; a swipe from the edge shows them. */
+    @Suppress("unused") // called through JNI
+    fun hideSystemBars(on: Boolean): Boolean {
+        runOnUiThread {
+            val bars = WindowInsetsControllerCompat(window, window.decorView)
+            if (on) {
+                bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                bars.hide(WindowInsetsCompat.Type.systemBars())
+            } else {
+                bars.show(WindowInsetsCompat.Type.systemBars())
+            }
         }
         return true
     }

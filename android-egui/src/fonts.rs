@@ -208,6 +208,8 @@ const GROTESK_500: &[u8] = include_bytes!("../assets/fonts/SpaceGrotesk-Medium.t
 const GROTESK_700: &[u8] = include_bytes!("../assets/fonts/SpaceGrotesk-Bold.ttf");
 const MONO_400: &[u8] = include_bytes!("../assets/fonts/JetBrainsMono-Regular.ttf");
 const MONO_700: &[u8] = include_bytes!("../assets/fonts/JetBrainsMono-Bold.ttf");
+/// Caveat Medium (OFL), Latin and Cyrillic: the handwriting of `letter.rs`.
+const CAVEAT_500: &[u8] = include_bytes!("../assets/fonts/Caveat-Medium.ttf");
 const NOTO_EMOJI: &[u8] = include_bytes!("../assets/fonts/NotoEmoji.ttf");
 /// Nerd Font symbols (v3.4.0, MIT/OFL): the Termux rice prompt capsules and icons in the terminal tabs.
 const NERD_SYMBOLS: &[u8] = include_bytes!("../assets/fonts/SymbolsNerdFontMono-Regular.ttf");
@@ -226,6 +228,7 @@ pub fn definitions(mode: FontMode) -> FontDefinitions {
     };
     add("noto_emoji", FontData::from_static(NOTO_EMOJI));
     add("nerd_symbols", FontData::from_static(NERD_SYMBOLS));
+    add("caveat-500", FontData::from_static(CAVEAT_500));
     let faces: Faces = match mode {
         FontMode::System => system_faces(&mut add),
         FontMode::Default => [
@@ -274,6 +277,8 @@ pub fn definitions(mode: FontMode) -> FontDefinitions {
     }
     let sans = defs.families[&FontFamily::Name(family_name(Family::Sans, Weight::W400).into())].clone();
     let mono = defs.families[&FontFamily::Name(family_name(Family::Mono, Weight::W400).into())].clone();
+    let hand = std::iter::once("caveat-500".to_owned()).chain(sans.iter().cloned()).collect();
+    defs.families.insert(FontFamily::Name(crate::letter::HAND.into()), hand);
     defs.families.insert(FontFamily::Proportional, sans);
     defs.families.insert(FontFamily::Monospace, mono);
     defs
