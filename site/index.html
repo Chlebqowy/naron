@@ -237,6 +237,19 @@
     <div class="card" id="signing">
       <b>Already installed the original 3.2 APK?</b> The earlier debug build uses a different signing key. Back up your data before uninstalling it, then install the release build. Uninstalling clears local app data.
     </div>
+    <h2 id="testing">Naron Testing</h2>
+    <div class="card">
+      <p><b>A separate app, not a nightly.</b> Naron Testing (<code>io.github.chlebqowy.naron.test</code>) is for trying changes before they reach a release. It installs <b>next to</b> Naron: it does not replace it, and it does not update it.</p>
+      <ul class="features">
+        <li><b>Its own everything in the app.</b> Settings, conversations and sign-ins are separate from Naron's.</li>
+        <li><b>Its own folders and ports in Termux.</b> Its bridge lives in <code>~/.local/share/naron-testing</code> and <code>~/.local/state/naron-testing</code>, listens on ports 8797 and 8798 instead of 8787 and 8788, does not start with the phone, and has its own <code>naron-testing-start-bridge</code> and <code>naron-testing-edit</code> commands.</li>
+        <li><b>It can break things.</b> Termux's packages and the agent CLIs (with their sign-ins and settings) are shared with Naron, and so is the terminal look. Installing, updating or changing them in Naron Testing changes them for Naron too. Builds can be unfinished.</li>
+      </ul>
+      <p class="note">Install it only if you want that. Keep Naron for daily work. Naron Testing builds are signed with a debug key, so Android treats them as a different app from Naron and Obtainium cannot pin a certificate for them.</p>
+      <div class="actions">
+        <a class="btn" href="https://github.com/Chlebqowy/naron/releases?q=testing">Naron Testing downloads</a>
+      </div>
+    </div>
     <h2>Getting started</h2>
     <div class="card">
       <b>Fastest start: Direct API (30 seconds, no Termux or PC)</b>

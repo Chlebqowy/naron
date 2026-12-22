@@ -2,9 +2,34 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
+/** `""` for Naron, `testing` for Naron Testing: a separate app with its own data (`NARON_INSTANCE`, set by its launcher). */
+export const NARON_INSTANCE = (process.env.NARON_INSTANCE || '').replace(/[^a-z0-9-]/gi, '');
+/** The name of the config, data and state folders, and of the older launcher folder in the home folder (`.naron`). */
+export const NARON_DIR = NARON_INSTANCE ? `naron-${NARON_INSTANCE}` : 'naron';
+
 function absoluteBase(variable, fallback) {
   const value = process.env[variable];
   return value && path.isAbsolute(value) ? value : fallback;
+}
+
+/**
+ * The launcher folder (`start-bridge.sh`, `bridge/`, the setup status, locks). New installs use
+ * `<data>/naron/launcher`; one whose launcher is already in the older `~/.naron` stays there.
+ * The first of those holding `start-bridge.sh` wins and the folder is never mixed. The launcher
+ * exports it as `NARON_HOME`, which wins here so the bridge always agrees with it. Keep in step
+ * with `naron_resolve_home` in `naron-setup-lib.sh`.
+ */
+export function launcherDir(home, dataBase) {
+  const given = process.env.NARON_HOME;
+  if (given && path.isAbsolute(given)) return given;
+  const xdg = path.join(dataBase, NARON_DIR, 'launcher');
+  const candidates = [xdg, path.join(home, '.local', 'share', NARON_DIR, 'launcher'), legacyLauncher(home)];
+  return candidates.find((dir) => fs.existsSync(path.join(dir, 'start-bridge.sh'))) ?? xdg;
+}
+
+/** The folder the apps used before the XDG ones. */
+function legacyLauncher(home) {
+  return path.join(home, `.${NARON_DIR}`);
 }
 
 export function storagePaths(home = os.homedir()) {
@@ -25,11 +50,12 @@ export function storagePaths(home = os.homedir()) {
       ? path.join(library, 'State')
       : absoluteBase('XDG_STATE_HOME', path.join(home, '.local', 'state'));
   return {
-    config: path.join(configBase, 'naron'),
-    state: path.join(stateBase, 'naron'),
-    cloud: path.join(dataBase, 'naron', 'cloud'),
-    locations: path.join(dataBase, 'naron', 'cloud-locations'),
-    launcher: path.join(home, '.naron'),
+    config: path.join(configBase, NARON_DIR),
+    state: path.join(stateBase, NARON_DIR),
+    cloud: path.join(dataBase, NARON_DIR, 'cloud'),
+    locations: path.join(dataBase, NARON_DIR, 'cloud-locations'),
+    launcher: launcherDir(home, dataBase),
+    legacyLauncher: legacyLauncher(home),
     configBase,
     dataBase,
     stateBase,
@@ -72,6 +98,12 @@ function removeEmptyStorageDir(dir) {
 
 export function migrateStorage(home = os.homedir()) {
   const storage = storagePaths(home);
+  // A separate app starts empty: the legacy folders below belong to the regular Naron.
+  if (NARON_INSTANCE) {
+    const names = ['logs', 'sessions.json', 'usage-limits.json', 'tls-identity.json',
+      'ORBIT_CAPABILITIES.md', 'setup.log', 'naron-shell.rc', 'bridge-update'];
+    return { ...storage, files: Object.fromEntries(names.map((name) => [name, path.join(storage.state, name)])) };
+  }
   const legacyConfigs = [
     path.join(storage.configBase, 'agy-pocket'),
     path.join(home, '.config', 'agy-pocket'),
@@ -95,7 +127,10 @@ export function migrateStorage(home = os.homedir()) {
       if (oldState === storage.state) continue;
       moveStorageEntry(path.join(oldState, name), path.join(storage.state, name));
     }
-    state[name] = moveStorageEntry(path.join(storage.launcher, name), path.join(storage.state, name));
+    // Files an older setup left in either launcher folder; the one in use is not touched otherwise.
+    for (const dir of new Set([storage.legacyLauncher, storage.launcher])) {
+      state[name] = moveStorageEntry(path.join(dir, name), path.join(storage.state, name));
+    }
   }
   for (const oldState of legacyStates) {
     moveStorageEntry(path.join(oldState, 'orbit-shell.rc'), path.join(storage.state, 'naron-shell.rc'));
@@ -103,6 +138,7 @@ export function migrateStorage(home = os.homedir()) {
   }
   // PC installations can shed the directory completely. Termux still needs its launcher.
   removeEmptyStorageDir(storage.launcher);
+  removeEmptyStorageDir(storage.legacyLauncher);
   moveStorageEntry(path.join(storage.dataBase, 'orbit', 'cloud'), storage.cloud);
   moveStorageEntry(path.join(storage.dataBase, 'orbit', 'cloud-locations'), storage.locations);
   removeEmptyStorageDir(path.join(storage.dataBase, 'orbit'));

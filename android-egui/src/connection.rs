@@ -223,7 +223,7 @@ impl Connection {
                             self.drop_notice.connected();
                         }
                         ConnState::Disconnected { error } => {
-                            // Logcat keeps the time; the bridge logs its side in ~/.naron/logs/bridge.log.
+                            // Logcat keeps the time; the bridge logs its side in its logs folder (~/.local/state/naron/logs).
                             if matches!(self.state, Some(ConnState::Connected)) {
                                 log::warn!("bridge connection dropped: {error}");
                             } else if self.last_error.as_ref() != Some(error) {

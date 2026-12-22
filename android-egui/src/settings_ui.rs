@@ -1610,8 +1610,9 @@ impl NaronApp {
                 });
             }
             field(ui, pal, &[("Bridge URL", false)], |ui| {
+                let local = format!("http://127.0.0.1:{}", platform::local_port());
                 let h = if phone {
-                    "http://127.0.0.1:8787"
+                    local.as_str()
                 } else {
                     "https://100.64.0.12:8787"
                 };
@@ -3546,6 +3547,21 @@ impl NaronApp {
         }
         const SUPPORT_EMAIL: &str = "subpage_commute_0t@icloud.com";
         const TRACKER: &str = "https://github.com/Chlebqowy/naron/issues";
+        if platform::is_testing() {
+            section(ui, pal, |ui| {
+                section_head(ui, pal, Tone::Web, Icon::Alert, "Naron Testing", None);
+                hint(
+                    ui,
+                    pal,
+                    "This is a separate app, not a nightly of Naron. It installs next to Naron and keeps its own settings, bridge folders and ports in Termux, so Naron keeps working as it is.",
+                );
+                hint(
+                    ui,
+                    pal,
+                    "It can still break things. Termux's packages and the agent CLIs with their sign-ins are shared with Naron, and so is the terminal look. Installing or updating them here changes them there too.",
+                );
+            });
+        }
         col(ui, 12.0, |ui| {
             section_head(
                 ui,

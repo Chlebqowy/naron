@@ -20,7 +20,7 @@ import { execFile, execFileSync, spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { bridgeTlsIdentity } from './tls-identity.mjs';
-import { migrateStorage } from './storage.mjs';
+import { migrateStorage, storagePaths, NARON_INSTANCE } from './storage.mjs';
 import { discoverSkills } from './skills.mjs';
 import { promptInstructions, cleanGeneratedTitle, createTitleFilter } from './title.mjs';
 import { pushAppConfig, pullAppConfig } from './config-host.mjs';
@@ -206,8 +206,9 @@ function changedFilesSince(cwd, since, commands) {
 }
 
 const isTermuxEnv = Boolean(process.env.TERMUX_VERSION || (process.env.PREFIX || '').includes('com.termux'));
-const PHONE_LOCAL_PORT = 8787;
-const PHONE_LAN_PORT = 8788;
+// Naron Testing is a separate app with its own ports (`NARON_INSTANCE`, see storage.mjs).
+const PHONE_LOCAL_PORT = NARON_INSTANCE ? 8797 : 8787;
+const PHONE_LAN_PORT = NARON_INSTANCE ? 8798 : 8788;
 
 // CLI / env configuration
 function parseArgs(argv) {
@@ -873,7 +874,7 @@ function startCodexProxy() {
 }
 
 const BWRAP_SRC_DIR = path.join(storage.state, 'bwrap-src');
-const TERMUX_BWRAP_BIN_DIR = path.join(os.homedir(), '.naron', 'bin');
+const TERMUX_BWRAP_BIN_DIR = path.join(storage.launcher, 'bin');
 const TERMUX_BWRAP_BIN = path.join(TERMUX_BWRAP_BIN_DIR, 'bwrap');
 
 function termuxBwrapSources() {
@@ -3337,7 +3338,7 @@ class AcpManager {
     if (isTermuxEnv && process.arch !== 'arm64') {
       hint = termuxAgyArchitectureHint;
     } else if (combined.includes('enoent') || combined.includes('not found')) {
-      hint = 'The `agy` binary was not found on PATH. Install it in Termux and restart ~/.naron/start-bridge.sh.';
+      hint = 'The `agy` binary was not found on PATH. Install it in Termux and restart ' + (NARON_INSTANCE ? 'naron-testing-start-bridge' : 'naron-start-bridge') + '.';
     } else if (combined.includes('ld-linux') || combined.includes('glibc')) {
       hint = 'Missing Termux glibc loader. Install glibc via Termux pacman (`gpkg` repo) and re-run the agy installer.';
     } else if (combined.includes('login') || combined.includes('unauth') || combined.includes('credential')) {
@@ -6619,7 +6620,7 @@ function refreshAuthStatus() {
 // is still alive: "running" without one means the setup was interrupted.
 function readSetupStatus() {
   try {
-    const status = JSON.parse(fs.readFileSync(path.join(os.homedir(), '.naron', 'setup-status.json'), 'utf8'));
+    const status = JSON.parse(fs.readFileSync(path.join(storage.launcher, 'setup-status.json'), 'utf8'));
     let alive = false;
     if (Number.isInteger(status.pid) && status.pid > 0) {
       try { process.kill(status.pid, 0); alive = true; } catch (err) { alive = err.code === 'EPERM'; }
@@ -6679,7 +6680,7 @@ const NARON_TERMUX_BLOCK_START = '# >>> naron-termux-appearance >>>';
 const NARON_TERMUX_BLOCK_END = '# <<< naron-termux-appearance <<<';
 
 function termuxAppearancePaths(homeDir = os.homedir()) {
-  const stateDir = path.join(homeDir, '.naron', 'termux-appearance');
+  const stateDir = path.join(storagePaths(homeDir).launcher, 'termux-appearance');
   return {
     homeDir,
     stateDir,
@@ -7123,7 +7124,10 @@ function naronBashProfileBlock() {
   ].join('\n');
 }
 
-function naronBashBlock() {
+function naronBashBlock(homeDir = os.homedir()) {
+  // The appearance files sit in the launcher folder, wherever that is: the block names it in full.
+  const appearance = termuxAppearancePaths(homeDir).stateDir.replace(/'/g, "'\\''");
+  const A = `'${appearance}'`;
   return [
     'export PATH="$HOME/.local/bin:$PATH"',
     'if [[ -z "${USER:-}" ]]; then export USER="$(id -un)"; fi',
@@ -7142,8 +7146,8 @@ function naronBashBlock() {
     '  fi',
     '  export LC_CTYPE="$LANG"',
     'fi',
-    'if [ -f "$HOME/.naron/termux-appearance/state.env" ]; then',
-    '  source "$HOME/.naron/termux-appearance/state.env"',
+    'if [ -f ' + A + '/state.env ]; then',
+    '  source ' + A + '/state.env',
     'fi',
     'if [[ $- == *i* ]]; then',
     '  export HISTCONTROL=ignoreboth',
@@ -7153,13 +7157,13 @@ function naronBashBlock() {
     '  if [ -f "$HOME/.local/share/blesh/ble.sh" ]; then',
     '    source "$HOME/.local/share/blesh/ble.sh" --noattach',
     '  fi',
-    '  if [ -f "$HOME/.naron/termux-appearance/theme.sh" ]; then',
-    '    source "$HOME/.naron/termux-appearance/theme.sh"',
+    '  if [ -f ' + A + '/theme.sh ]; then',
+    '    source ' + A + '/theme.sh',
     '  fi',
     '  _NARON_THEME_SIG="${NARON_THEME:-}:${NARON_AGENT:-}:${NARON_ACCENT:-}"',
     '  _naron_sync_theme() {',
-    '    local _env="$HOME/.naron/termux-appearance/state.env"',
-    '    local _th="$HOME/.naron/termux-appearance/theme.sh"',
+    '    local _env=' + A + '/state.env',
+    '    local _th=' + A + '/theme.sh',
     '    [ -f "$_env" ] || return 0',
     '    source "$_env" 2>/dev/null || true',
     '    local _sig="${NARON_THEME:-}:${NARON_AGENT:-}:${NARON_ACCENT:-}"',
@@ -7200,8 +7204,8 @@ function naronBashBlock() {
     '  # The Naron Bash startup file sets the in-terminal prompt for the Shell tab.',
     '  if [ -z "${NARON_APP_SHELL-}" ]; then',
     '    # Plain prompt (no right side) unless ble.sh can draw the right prompt.',
-    '    if [ -z "${BLE_VERSION-}" ] && [ -f "$HOME/.naron/termux-appearance/starship-plain.toml" ]; then',
-    '      export STARSHIP_CONFIG="$HOME/.naron/termux-appearance/starship-plain.toml"',
+    '    if [ -z "${BLE_VERSION-}" ] && [ -f ' + A + '/starship-plain.toml ]; then',
+    '      export STARSHIP_CONFIG=' + A + '/starship-plain.toml',
     '    else',
     '      unset STARSHIP_CONFIG',
     '    fi',
@@ -7471,7 +7475,7 @@ async function applyTermuxAppearance(opts = {}, homeDir = os.homedir(), internal
   logs.push(`Wrote ${p.themeSh} (ble.sh faces, fzf, bat, ls/eza colours)`);
 
   const prevBashrc = fs.existsSync(p.bashrc) ? fs.readFileSync(p.bashrc, 'utf8') : '';
-  const nextBashrc = upsertMarkedBlock(prevBashrc, NARON_TERMUX_BLOCK_START, NARON_TERMUX_BLOCK_END, naronBashBlock());
+  const nextBashrc = upsertMarkedBlock(prevBashrc, NARON_TERMUX_BLOCK_START, NARON_TERMUX_BLOCK_END, naronBashBlock(homeDir));
   fs.writeFileSync(p.bashrc, nextBashrc, 'utf8');
   logs.push(`Updated ${p.bashrc} (Starship + ble.sh + eza/bat/fzf + fastfetch greeting + Naron env)`);
 
@@ -8515,7 +8519,7 @@ wssAcp.on('connection', (ws, req) => {
           }
           reply({ type: 'bridge:restarting' });
           acp.broadcast({ type: 'bridge:restarting' });
-          const startScript = path.join(os.homedir(), '.naron', 'start-bridge.sh');
+          const startScript = path.join(storage.launcher, 'start-bridge.sh');
           setTimeout(() => {
             flowCutOffAll();
             try { acp.proc?.kill('SIGTERM'); } catch {}
@@ -8554,7 +8558,7 @@ wssAcp.on('connection', (ws, req) => {
           if (!setupScript) {
             reply({
               type: 'bridge:error',
-              message: 'termux-setup.sh not found in ~/.naron/bridge/. Run it once in Termux first.',
+              message: `termux-setup.sh not found in ${path.join(storage.launcher, 'bridge')}. Run it once in Termux first.`,
             });
             break;
           }
@@ -8997,7 +9001,7 @@ wssAcp.on('connection', (ws, req) => {
               });
               child.unref();
             } else {
-              const startScript = path.join(os.homedir(), '.naron', 'start-bridge.sh');
+              const startScript = path.join(storage.launcher, 'start-bridge.sh');
               const child = spawn(bashBin, [startScript, '--restart'], {
                 detached: true,
                 stdio: 'ignore',
@@ -9559,7 +9563,7 @@ wssAcp.on('connection', (ws, req) => {
             type: 'bridge:lan_enabling',
             pairing: getPairingInfo(true, { host: '0.0.0.0', port, identity, token: tok }),
           });
-          const startScript = path.join(os.homedir(), '.naron', 'start-bridge.sh');
+          const startScript = path.join(storage.launcher, 'start-bridge.sh');
           setTimeout(() => {
             flowCutOffAll();
             try { acp.proc?.kill('SIGTERM'); } catch {}

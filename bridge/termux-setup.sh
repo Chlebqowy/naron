@@ -6,9 +6,17 @@ echo "=== Naron Termux Setup ==="
 # One setup at a time, a status file for Naron, a storage check and package repair. A copy of the
 # bridge without the library (an update from an older bridge drops unknown files) still sets up.
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+# Naron Testing is a separate app: its own folders (naron-testing), ports and launcher, so it can be
+# installed next to Naron and break nothing there. The app sets NARON_INSTANCE=testing; a copy run
+# by hand is told by where it is.
+case "$SCRIPT_DIR" in *naron-testing*) : "${NARON_INSTANCE:=testing}" ;; esac
+export NARON_INSTANCE="${NARON_INSTANCE:-}"
+if [ -n "$NARON_INSTANCE" ]; then LOCAL_PORT=8797; else LOCAL_PORT=8787; fi
 if [ -f "$SCRIPT_DIR/naron-setup-lib.sh" ]; then
   . "$SCRIPT_DIR/naron-setup-lib.sh"
 else
+  # The launcher folder holds bridge/ (or bridge-bootstrap/, the first time).
+  NARON_HOME="${NARON_HOME:-$(dirname "$SCRIPT_DIR")}"; export NARON_HOME
   naron_begin() { :; }; naron_stage() { :; }; naron_step() { :; }; naron_need() { :; }; naron_done() { :; }
   naron_fail() { echo "[naron] $2" >&2; exit 1; }; naron_pkg_repair() { :; }
   naron_run() { local m="$1"; shift; "$@" || naron_fail other "$m"; }
@@ -101,9 +109,9 @@ else
 fi
 termux-reload-settings || true
 
-# 3. Install bridge files to ~/.naron/bridge
+# 3. Install bridge files to $NARON_HOME/bridge
 naron_stage bridge "Installing the Naron bridge"
-DEST="$HOME/.naron/bridge"
+DEST="$NARON_HOME/bridge"
 mkdir -p "$DEST"
 for f in package.json server.mjs skills.mjs title.mjs config-host.mjs telemetry.mjs session-flow.mjs images.mjs news.mjs recap.mjs bwrap.mjs tls-identity.mjs storage.mjs naron-setup-lib.sh pty-helper.py install-agy.sh install-claude.sh install-codex.sh install-kimi.sh termux-setup.sh bridge-version.txt; do
   if [ -f "$SCRIPT_DIR/$f" ] && [ "$SCRIPT_DIR/$f" != "$DEST/$f" ]; then
@@ -134,16 +142,19 @@ fi
 
 # 4. Create the launcher script called by Android RUN_COMMAND intent & Termux:Boot
 # Supports: --restart, --lan (HTTPS sharing), --local (stop sharing), --token <tok>, --port <p>
-LAUNCHER="$HOME/.naron/start-bridge.sh"
-cat > "$LAUNCHER" <<'EOF'
-#!/data/data/com.termux/files/usr/bin/bash
+LAUNCHER="$NARON_HOME/start-bridge.sh"
+# The instance is fixed here; everything else the launcher takes from where it lives.
+{ printf '#!/data/data/com.termux/files/usr/bin/bash\nINSTANCE=%q\n' "$NARON_INSTANCE"; cat <<'EOF'
 export PATH="$PREFIX/bin:$HOME/.local/bin:$PATH"
 export DISABLE_AUTOUPDATER=1
 # $SHELL is left alone here: the bridge sets bash for the agent commands it starts.
-LEGACY="$HOME/.naron"
+# This launcher keeps to its own folder, bridge and ports (Naron Testing has its own).
+LEGACY="$(dirname "$(readlink -f "$0")")"
+export NARON_INSTANCE="$INSTANCE" NARON_HOME="$LEGACY"
+if [ -n "$INSTANCE" ]; then LOCAL_PORT=8797; LAN_PORT=8798; else LOCAL_PORT=8787; LAN_PORT=8788; fi
 case "${XDG_STATE_HOME:-}" in
-  /*) STATE="$XDG_STATE_HOME/naron" ;;
-  *) STATE="$HOME/.local/state/naron" ;;
+  /*) STATE="$XDG_STATE_HOME/naron${INSTANCE:+-$INSTANCE}" ;;
+  *) STATE="$HOME/.local/state/naron${INSTANCE:+-$INSTANCE}" ;;
 esac
 PIDFILE="$LEGACY/bridge.pid"
 LOGFILE="$STATE/bridge.log"
@@ -176,7 +187,7 @@ if [ -n "$LOCAL_TOKEN" ]; then
 fi
 
 # A managed restart keeps the previous sharing mode. Migrate the former LAN port
-# because 8787 now belongs to the same-device HTTP listener.
+# because $LOCAL_PORT now belongs to the same-device HTTP listener.
 if [ "$RESTART" -eq 1 ] && [ "$MODE_SPECIFIED" -eq 0 ] && [ -f "$ARGSFILE" ]; then
   mapfile -t previous < "$ARGSFILE"
   for ((i = 0; i < ${#previous[@]}; i++)); do
@@ -186,17 +197,17 @@ if [ "$RESTART" -eq 1 ] && [ "$MODE_SPECIFIED" -eq 0 ] && [ -f "$ARGSFILE" ]; th
       --token) [ -n "$TOKEN" ] || TOKEN="${previous[i+1]:-}"; i=$((i + 1)) ;;
     esac
   done
-  if [ "$LAN" -eq 1 ] && [ "$PORT" = 8787 ]; then PORT=8788; fi
+  if [ "$LAN" -eq 1 ] && [ "$PORT" = "$LOCAL_PORT" ]; then PORT=$LAN_PORT; fi
 fi
 
 if [ "$LAN" -eq 1 ]; then
-  PORT="${PORT:-8788}"
-  if [ "$PORT" = 8787 ]; then
-    echo 'Port 8787 is reserved for this phone. Use port 8788 for LAN sharing.' >&2
+  PORT="${PORT:-$LAN_PORT}"
+  if [ "$PORT" = "$LOCAL_PORT" ]; then
+    echo "Port $LOCAL_PORT is reserved for this phone. Use port $LAN_PORT for LAN sharing." >&2
     exit 1
   fi
 else
-  PORT="${PORT:-8787}"
+  PORT="${PORT:-$LOCAL_PORT}"
 fi
 
 # Without a wake lock Android suspends the bridge and its agents once the screen is off.
@@ -211,7 +222,7 @@ bridge_alive() {
 start_node() {
   local args
   mapfile -t args < "$ARGSFILE"
-  cd "$HOME/.naron/bridge" || return 1
+  cd "$LEGACY/bridge" || return 1
   nohup node server.mjs "${args[@]}" >> "$LOGFILE" 2>&1 8>&- 9>&- &
   echo $! > "$PIDFILE"
 }
@@ -221,7 +232,7 @@ start_node() {
 # Gives up after 5 starts that didn't last 5 minutes.
 keep_termux_service() {
   [ "$KEEP_ALIVE" -eq 1 ] || return 0
-  exec 9>"$HOME/.naron/bridge-service.lock"
+  exec 9>"$LEGACY/bridge-service.lock"
   flock -n 9 || return 0
   local misses=0 healthy=0 revived=0
   while true; do
@@ -250,14 +261,18 @@ keep_termux_service() {
 }
 
 # One start at a time: the app and the loop above may both notice a dead bridge.
-exec 8>"$HOME/.naron/bridge-start.lock"
+exec 8>"$LEGACY/bridge-start.lock"
 flock -w 10 8
 
 if [ "$RESTART" -eq 1 ]; then
   if [ -f "$PIDFILE" ]; then
     kill "$(cat "$PIDFILE")" 2>/dev/null || true
   fi
-  pkill -f "node server.mjs" 2>/dev/null || true
+  # Only this app's bridge: Naron and Naron Testing both run `node server.mjs`.
+  for pid in $(pgrep -f "node server.mjs" 2>/dev/null); do
+    [ "$(readlink "/proc/$pid/cwd" 2>/dev/null)" = "$LEGACY/bridge" ] && kill "$pid" 2>/dev/null
+  done
+  true
   sleep 1 8>&-
 elif bridge_alive; then
   flock -u 8
@@ -299,11 +314,15 @@ start_node
 flock -u 8
 keep_termux_service
 EOF
+} > "$LAUNCHER"
 chmod +x "$LAUNCHER"
+# A fixed name for the launcher, wherever the folder is: `naron-start-bridge --restart`.
+ln -sf "$LAUNCHER" "$PREFIX/bin/naron${NARON_INSTANCE:+-$NARON_INSTANCE}-start-bridge"
 
 # `naron-edit <file>` in the Termux app: bring Naron up with the file in its editor.
 # (Naron's own Shell tab defines a function of the same name that needs no app launch.)
-cat > "$PREFIX/bin/naron-edit" <<'EOF'
+EDIT_BIN="$PREFIX/bin/naron${NARON_INSTANCE:+-$NARON_INSTANCE}-edit"
+cat > "$EDIT_BIN" <<'EOF'
 #!/data/data/com.termux/files/usr/bin/bash
 if [ "$#" -ne 1 ] || [ -z "$1" ]; then
   echo 'usage: naron-edit <file>' >&2
@@ -323,13 +342,18 @@ if [ "$status" -ne 0 ] || [[ $out == *Error* ]]; then
   exit 1
 fi
 EOF
-chmod +x "$PREFIX/bin/naron-edit"
+# Naron Testing's command opens Naron Testing, not Naron.
+[ -z "$NARON_INSTANCE" ] || sed -i 's|io\.github\.chlebqowy\.naron/|io.github.chlebqowy.naron.test/|' "$EDIT_BIN"
+chmod +x "$EDIT_BIN"
 rm -f "$PREFIX/bin/orbit-edit"
 
 # 5. Optional Termux:Boot auto-start
-mkdir -p "$HOME/.termux/boot"
-ln -sf "$LAUNCHER" "$HOME/.termux/boot/naron-bridge.sh"
-rm -f "$HOME/.termux/boot/agy-pocket-bridge.sh"
+# (Naron Testing does not start with the phone.)
+if [ -z "$NARON_INSTANCE" ]; then
+  mkdir -p "$HOME/.termux/boot"
+  ln -sf "$LAUNCHER" "$HOME/.termux/boot/naron-bridge.sh"
+  rm -f "$HOME/.termux/boot/agy-pocket-bridge.sh"
+fi
 
 # 6. Keep an existing Termux Claude Code install from auto-updating into a build that can't run here
 if command -v claude >/dev/null 2>&1; then
@@ -346,7 +370,7 @@ if ! command -v agy >/dev/null 2>&1; then
   echo ""
   echo "NOTE: 'agy' was not found on PATH yet."
   echo "To install Google's Antigravity CLI, run:"
-  echo "  bash ~/.naron/bridge/install-agy.sh"
+  echo "  bash $NARON_HOME/bridge/install-agy.sh"
   echo "Then authenticate with: agy acp --login"
 else
   echo "Found agy at: $(command -v agy)"
@@ -356,7 +380,7 @@ echo ""
 echo "Starting bridge..."
 "$LAUNCHER" --restart 7>&-
 for _ in {1..10}; do
-  if curl -fs --max-time 1 http://127.0.0.1:8787/health; then
+  if curl -fs --max-time 1 "http://127.0.0.1:$LOCAL_PORT/health"; then
     echo ""
     echo "Setup complete!"
     echo ""
@@ -370,8 +394,8 @@ for _ in {1..10}; do
   sleep 1
 done
 case "${XDG_STATE_HOME:-}" in
-  /*) STATE="$XDG_STATE_HOME/naron" ;;
-  *) STATE="$HOME/.local/state/naron" ;;
+  /*) STATE="$XDG_STATE_HOME/naron${NARON_INSTANCE:+-$NARON_INSTANCE}" ;;
+  *) STATE="$HOME/.local/state/naron${NARON_INSTANCE:+-$NARON_INSTANCE}" ;;
 esac
 echo "The bridge did not become ready. Recent output from $STATE/bridge.log:" >&2
 tail -n 20 "$STATE/bridge.log" >&2

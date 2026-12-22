@@ -8,6 +8,8 @@ import path from 'node:path';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync, execFileSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { storagePaths } from '../bridge/storage.mjs';
+for (const name of ['NARON_HOME', 'NARON_INSTANCE', 'XDG_DATA_HOME']) delete process.env[name];
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const src = fs.readFileSync(path.join(here, '..', 'bridge', 'server.mjs'), 'utf8');
@@ -17,9 +19,9 @@ assert.ok(a > 0 && b > a, 'rice section markers not found');
 const body = src.slice(a, b);
 const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
 const rice = await new AsyncFunction(
-  'fs', 'path', 'os', 'spawn', 'spawnSync', 'execFileSync', 'isTermuxEnv',
+  'fs', 'path', 'os', 'spawn', 'spawnSync', 'execFileSync', 'isTermuxEnv', 'storagePaths',
   `${body}\nreturn { applyTermuxAppearance, restoreTermuxAppearance, getTermuxAppearanceStatus, naronStarshipConfig, naronShellTheme, naronFastfetchConfig, naronBashBlock, termuxAppearancePaths, riceColors, contrastRatio };`,
-)(fs, path, os, spawn, spawnSync, execFileSync, false);
+)(fs, path, os, spawn, spawnSync, execFileSync, false, storagePaths);
 
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'naron-rice-'));
 const read = (p) => fs.readFileSync(p, 'utf8');

@@ -1342,7 +1342,7 @@ impl NaronApp {
                                     ui,
                                     pal,
                                     "Starting Termux bridge…",
-                                    "Launching ~/.naron/start-bridge.sh in Termux.",
+                                    "Starting the bridge in Termux.",
                                     None,
                                 );
                             }
@@ -2598,7 +2598,7 @@ impl NaronApp {
             if self.conn.start_termux(&target, &ctx, true) {
                 self.toast("Sent start command to Termux");
             } else {
-                platform::copy_to_clipboard(&ctx, "~/.naron/start-bridge.sh --restart");
+                platform::copy_to_clipboard(&ctx, &format!("{} --restart", platform::start_command()));
                 platform::open_termux();
                 self.toast("Copied start command & opened Termux");
             }

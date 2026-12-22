@@ -59,7 +59,7 @@ impl BridgeTarget {
             id: PHONE_ID.into(),
             kind: TargetKind::Phone,
             label: "Phone".into(),
-            url: "http://127.0.0.1:8787".into(),
+            url: format!("http://127.0.0.1:{}", crate::platform::local_port()),
             hide_url: false,
             deck_paired: false,
             fingerprint: None,

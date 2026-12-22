@@ -180,7 +180,8 @@ Default highlights:
 
 ## About
 
-- **"Report an issue"** appears first, for bug reports and feature requests alike, with "Report on GitHub", "View issues" and "Email". See [Reporting Naron issues](#reporting-naron-issues).
+- **"Naron Testing"** appears first, in Naron Testing only: a separate app that installs next to Naron with its own settings, Termux folders and ports. It can still break things, because Termux packages, the agent CLIs with their sign-ins and the terminal look are shared with Naron.
+- **"Report an issue"** comes next, for bug reports and feature requests alike, with "Report on GitHub", "View issues" and "Email". See [Reporting Naron issues](#reporting-naron-issues).
 - **"Acrux on desktop"** links to the desktop app when its site is reachable.
 - **"Diagnostics"**:
   - "Record terminal sessions to a separate log" (off by default).

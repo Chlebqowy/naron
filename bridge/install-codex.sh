@@ -19,7 +19,7 @@ naron_begin agent:codex "Installing Codex" 600
 setup_termux_bwrap() {
   [ "$IS_TERMUX" -eq 1 ] || return 0
   local true_bin="${PREFIX:-/data/data/com.termux/files/usr}/bin/true"
-  local bin_dir="$HOME/.naron/bin"
+  local bin_dir="${NARON_HOME:-$HOME/.local/share/naron${NARON_INSTANCE:+-$NARON_INSTANCE}/launcher}/bin"
   local clean_path
   clean_path="$(printf '%s' "$PATH" | awk -v RS=: -v ORS=: -v rm="$bin_dir" '$0 != "" && $0 != rm' | sed 's/:$//')"
 
@@ -31,8 +31,8 @@ setup_termux_bwrap() {
 
   local state_dir
   case "${XDG_STATE_HOME:-}" in
-    /*) state_dir="$XDG_STATE_HOME/naron" ;;
-    *) state_dir="$HOME/.local/state/naron" ;;
+    /*) state_dir="$XDG_STATE_HOME/naron${NARON_INSTANCE:+-$NARON_INSTANCE}" ;;
+    *) state_dir="$HOME/.local/state/naron${NARON_INSTANCE:+-$NARON_INSTANCE}" ;;
   esac
   local src_dir="$state_dir/bwrap-src"
 

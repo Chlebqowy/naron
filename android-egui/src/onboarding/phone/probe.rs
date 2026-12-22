@@ -6,21 +6,22 @@ use crate::platform::TermuxAnswer;
 use naron_proto::Backend;
 
 /// Prints `key=value` lines. Safe to run at any time, also while a setup runs: it takes no lock.
-pub(super) const SCRIPT: &str = r#"H="$HOME"; S="$H/.naron/setup-status.json"
+/// `$NARON_HOME` (the launcher folder) and `$NARON_LOCAL_PORT` come from the shell the app starts it in.
+pub(super) const SCRIPT: &str = r#"H="$HOME"; S="$NARON_HOME/setup-status.json"
 export PATH="$PREFIX/bin:$H/.local/bin:$PATH"
 has() { command -v "$1" >/dev/null 2>&1 && echo 1 || echo 0; }
 echo "probe=1"
 echo "props=$(grep -qE '^allow-external-apps *= *true' "$H/.termux/termux.properties" 2>/dev/null && echo 1 || echo 0)"
 echo "node=$(has node)"
-echo "bridge=$([ -f "$H/.naron/bridge/server.mjs" ] && [ -d "$H/.naron/bridge/node_modules/ws" ] && echo 1 || echo 0)"
-echo "health=$(curl -fs --max-time 2 http://127.0.0.1:8787/health >/dev/null 2>&1 && echo 1 || echo 0)"
+echo "bridge=$([ -f "$NARON_HOME/bridge/server.mjs" ] && [ -d "$NARON_HOME/bridge/node_modules/ws" ] && echo 1 || echo 0)"
+echo "health=$(curl -fs --max-time 2 http://127.0.0.1:$NARON_LOCAL_PORT/health >/dev/null 2>&1 && echo 1 || echo 0)"
 echo "free_mb=$(df -Pk "$PREFIX" 2>/dev/null | awk 'NR==2{print int($4/1024)}')"
 for a in claude codex agy kimi; do echo "agent_$a=$(has $a)"; done
 pid=$(sed -n 's/.*"pid":\([0-9]*\).*/\1/p' "$S" 2>/dev/null)
 echo "alive=$([ -n "$pid" ] && kill -0 "$pid" 2>/dev/null && echo 1 || echo 0)"
 echo "status=$(cat "$S" 2>/dev/null | tr -d '\n')""#;
 
-/// `~/.naron/setup-status.json`, as the setup scripts write it.
+/// `setup-status.json` in the launcher folder, as the setup scripts write it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct SetupStatus {
     pub stage: String,

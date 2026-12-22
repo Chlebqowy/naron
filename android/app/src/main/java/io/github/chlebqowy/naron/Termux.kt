@@ -17,28 +17,65 @@ import android.os.Handler
  */
 object Termux {
     const val PERMISSION_RUN = "com.termux.permission.RUN_COMMAND"
-    const val BRIDGE_SCRIPT = "/data/data/com.termux/files/home/.naron/start-bridge.sh"
-    const val SETUP_SCRIPT = "/data/data/com.termux/files/home/.naron/bridge/termux-setup.sh"
+    private const val APP_ID = "io.github.chlebqowy.naron"
     private const val BASH = "/data/data/com.termux/files/usr/bin/bash"
+
+    /**
+     * `""` for Naron (and the legacy web app), `"testing"` for Naron Testing: a separate app that
+     * gets its own folders, ports and commands in Termux, so it breaks nothing in Naron.
+     */
+    fun instance(ctx: Context): String = if (ctx.packageName == APP_ID || ctx.packageName == "$APP_ID.web") "" else "testing"
+
+    /** The port of the same-device bridge listener of this app. */
+    fun localPort(ctx: Context): Int = if (instance(ctx).isEmpty()) 8787 else 8797
+
+    /**
+     * Shell that sets `NARON_INSTANCE`, `NARON_HOME` (the launcher folder: `start-bridge.sh`, `bridge/`),
+     * `NARON_LOCAL_PORT` and `NARON_APP_ID`. A new install lives in the XDG data folder
+     * (`~/.local/share/naron/launcher`); one that already has its launcher in the folder the apps used
+     * before (`~/.naron`) stays there. The folder is never mixed: the first of these that holds
+     * `start-bridge.sh` is the one, so every command, script and the bridge agree. Keep in step with
+     * `naron_resolve_home` in `bridge/naron-setup-lib.sh` and `launcherDir` in `bridge/storage.mjs`.
+     */
+    fun env(ctx: Context): String {
+        val instance = instance(ctx)
+        return "NARON_INSTANCE='$instance'; _n=\"naron\${NARON_INSTANCE:+-\$NARON_INSTANCE}\"; " +
+            "case \"\${XDG_DATA_HOME:-}\" in /*) _x=\"\$XDG_DATA_HOME/\$_n/launcher\" ;; *) _x= ;; esac; NARON_HOME=; " +
+            "for _d in \"\$_x\" \"\$HOME/.local/share/\$_n/launcher\" \"\$HOME/.\$_n\"; do " +
+            "[ -n \"\$_d\" ] && [ -f \"\$_d/start-bridge.sh\" ] && { NARON_HOME=\$_d; break; }; done; " +
+            "[ -n \"\$NARON_HOME\" ] || NARON_HOME=\"\${_x:-\$HOME/.local/share/\$_n/launcher}\"; " +
+            "NARON_LOCAL_PORT=${localPort(ctx)}; NARON_APP_ID='${ctx.packageName}'; " +
+            "export NARON_INSTANCE NARON_HOME NARON_LOCAL_PORT NARON_APP_ID; "
+    }
 
     /** Starts the bridge (or, with [restart], restarts it); `--keep-alive` holds Termux's service. */
     fun startBridge(ctx: Context, restart: Boolean = false, token: String = ""): Boolean {
         val args = if (restart) arrayOf("--restart", "--keep-alive") else arrayOf("--keep-alive")
-        return runScript(ctx, BRIDGE_SCRIPT, if (isToken(token)) args + arrayOf("--local-token", token) else args)
+        return runScript(
+            ctx,
+            BASH,
+            arrayOf("-c", env(ctx) + "exec \"\$NARON_HOME/start-bridge.sh\" \"\$@\"", "naron-start") +
+                if (isToken(token)) args + arrayOf("--local-token", token) else args,
+        )
     }
 
     private fun isToken(token: String) = token.matches(Regex("[A-Za-z0-9._-]+"))
 
     /** Shell that leaves [token] where the bridge reads it, or nothing. */
     private fun saveToken(token: String) = if (!isToken(token)) "" else
-        "D=\"\${XDG_STATE_HOME:-\$HOME/.local/state}/naron\"; " +
+        "D=\"\${XDG_STATE_HOME:-\$HOME/.local/state}/\$_n\"; " +
             "(umask 077; mkdir -p \"\$D\" && printf '%s\\n' '$token' > \"\$D/local.token\"); "
 
     /** Re-runs the installed termux-setup.sh (never a /sdcard staging copy: it can be stale). */
     fun runSetup(ctx: Context, token: String = ""): Boolean = runScript(
         ctx,
         BASH,
-        arrayOf("-lc", saveToken(token) + "if [ -f $SETUP_SCRIPT ]; then bash $SETUP_SCRIPT; else $BRIDGE_SCRIPT --restart; fi"),
+        arrayOf(
+            "-lc",
+            env(ctx) + saveToken(token) +
+                "if [ -f \"\$NARON_HOME/bridge/termux-setup.sh\" ]; then bash \"\$NARON_HOME/bridge/termux-setup.sh\"; " +
+                "else \"\$NARON_HOME/start-bridge.sh\" --restart; fi",
+        ),
     )
 
     /** The bundled bridge's build tag (`assets/bridge/bridge-version.txt`), or "". */
@@ -83,16 +120,16 @@ object Termux {
         // strings cost two bytes a character), so it goes over in small background commands that each
         // write one part. The visible session waits for all of them, then unpacks.
         val parts = payload.chunked(60_000)
-        val dir = "\$HOME/.naron/bootstrap-parts"
-        val write = "mkdir -p \"$dir\" && printf '%s' \"\$2\" > \"$dir/\$1.tmp\" && mv \"$dir/\$1.tmp\" \"$dir/\$1\""
+        val dir = "\$NARON_HOME/bootstrap-parts"
+        val write = env(ctx) + "mkdir -p \"$dir\" && printf '%s' \"\$2\" > \"$dir/\$1.tmp\" && mv \"$dir/\$1.tmp\" \"$dir/\$1\""
         if (parts.indices.any { i ->
                 !runScript(ctx, BASH, arrayOf("-c", write, "naron-part", "part-%03d".format(i), parts[i]), background = true)
             }) return false
-        val setup = "set -e; " + saveToken(token) + "echo 'Naron: unpacking bridge files…'; " +
+        val setup = "set -e; " + env(ctx) + saveToken(token) + "echo 'Naron: unpacking bridge files…'; " +
             "D=\"$dir\"; n=${parts.size}; t=0; " +
             "while [ \"\$(ls \"\$D\"/part-??? 2>/dev/null | wc -l)\" -lt \"\$n\" ] && [ \$t -lt 120 ]; do sleep 1; t=\$((t+1)); done; " +
             "[ \"\$(ls \"\$D\"/part-??? 2>/dev/null | wc -l)\" -eq \"\$n\" ] || { echo 'Naron: the files did not arrive. Try again.'; exit 1; }; " +
-            "B=\"\$HOME/.naron/bridge-bootstrap\"; mkdir -p \"\$B\"; cd \"\$B\"; " +
+            "B=\"\$NARON_HOME/bridge-bootstrap\"; mkdir -p \"\$B\"; cd \"\$B\"; " +
             "cat \"\$D\"/part-??? | base64 -d | tar -xzf -; rm -rf \"\$D\"; bash termux-setup.sh"
         val session = "if bash -c \"\$1\" naron-setup; then " +
             "echo 'Naron: setup finished. Switch back to Naron: it carries on by itself.'; else " +
@@ -146,7 +183,7 @@ object Termux {
      * error code instead of running it.
      */
     fun runForResult(ctx: Context, script: String, pending: android.app.PendingIntent): Boolean =
-        runScript(ctx, BASH, arrayOf("-c", script), pending = pending)
+        runScript(ctx, BASH, arrayOf("-c", env(ctx) + script), pending = pending)
 
     fun runScript(
         ctx: Context,

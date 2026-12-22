@@ -341,7 +341,7 @@ fn build(state: &str, now: f64) -> Snapshot {
         }
         "error" => {
             s.status = Status::Offline;
-            s.error = Some("Could not reach naron bridge at http://127.0.0.1:8787. Start Termux or run ~/.naron/start-bridge.sh, then retry.".into());
+            s.error = Some("Could not reach naron bridge at http://127.0.0.1:8787. Start Termux or run naron-start-bridge, then retry.".into());
         }
         "permission" => {
             s.target = TargetKind::Pc;

@@ -14,8 +14,9 @@ fs.mkdirSync(bin);
 const free = (mb) => fs.writeFileSync(path.join(bin, 'df'), `#!/bin/sh\necho "Filesystem 1M-blocks Used Available Use% Mounted"\necho "x 1000 1 $((${mb} * 1024)) 1% /"\n`, { mode: 0o755 });
 free(5000);
 const env = { ...process.env, HOME: home, PREFIX: path.join(home, 'prefix'), TMPDIR: path.join(home, 'prefix', 'tmp'), PATH: `${bin}:${process.env.PATH}` };
-delete env.NARON_SETUP_LOCKED;
-const status = () => JSON.parse(fs.readFileSync(path.join(home, '.naron', 'setup-status.json'), 'utf8'));
+for (const name of ['NARON_SETUP_LOCKED', 'NARON_HOME', 'NARON_INSTANCE', 'XDG_DATA_HOME']) delete env[name];
+const launcher = path.join(home, '.local', 'share', 'naron', 'launcher');
+const status = () => JSON.parse(fs.readFileSync(path.join(launcher, 'setup-status.json'), 'utf8'));
 const run = (script, extra = {}) => spawnSync('bash', ['-c', `set -euo pipefail; . ${lib}; ${script}`], { env: { ...env, ...extra }, encoding: 'utf8' });
 
 try {
@@ -74,7 +75,7 @@ try {
   assert.equal(r.status, 0);
   // Quotes and newlines in a message never break the file.
   run('naron_begin packages "a \\"quoted\\" line\\nnext" 0; naron_done "x"');
-  JSON.parse(fs.readFileSync(path.join(home, '.naron', 'setup-status.json'), 'utf8'));
+  JSON.parse(fs.readFileSync(path.join(launcher, 'setup-status.json'), 'utf8'));
   console.log('setup-lib ok');
 } finally {
   fs.rmSync(home, { recursive: true, force: true });

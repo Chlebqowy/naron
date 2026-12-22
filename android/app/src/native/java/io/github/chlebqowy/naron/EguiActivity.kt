@@ -488,6 +488,10 @@ class EguiActivity : GameActivity() {
     @Suppress("unused") // called through JNI
     fun getAppBuildTag(): String = Termux.bundledBuildTag(this)
 
+    /** Rust: `testing` for Naron Testing (its own Termux folders and ports), else empty. */
+    @Suppress("unused") // called through JNI
+    fun getInstance(): String = Termux.instance(this)
+
     /** Rust: JSON map of bundled bridge assets filename -> base64 for `bridge:update_files`. */
     @Suppress("unused") // called through JNI
     fun getBundledBridgeJson(): String = try {

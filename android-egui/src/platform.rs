@@ -14,6 +14,21 @@ static FONT_SCALE: std::sync::atomic::AtomicU32 =
 #[cfg(target_os = "android")]
 static FONT_WEIGHT_ADJUSTMENT: AtomicI32 = AtomicI32::new(0);
 
+/// Naron Testing is a separate app: its own Termux folders, ports and commands.
+pub fn is_testing() -> bool {
+    instance().is_some()
+}
+
+/// The port of this app's same-device bridge listener (Naron Testing has its own).
+pub fn local_port() -> u16 {
+    if is_testing() { 8797 } else { 8787 }
+}
+
+/// The Termux command that starts this app's bridge (`termux-setup.sh` links it into `$PREFIX/bin`).
+pub fn start_command() -> &'static str {
+    if is_testing() { "naron-testing-start-bridge" } else { "naron-start-bridge" }
+}
+
 /// The Android text scale, independent of the density used for control sizes.
 pub fn font_scale() -> f32 {
     #[cfg(target_os = "android")]
@@ -373,6 +388,9 @@ mod desktop {
     pub fn app_build_tag() -> Option<String> {
         None
     }
+    pub fn instance() -> Option<String> {
+        None
+    }
     pub fn bundled_bridge_json() -> Option<String> {
         None
     }
@@ -467,6 +485,11 @@ mod android {
 
     pub fn app_build_tag() -> Option<String> {
         call_string("getAppBuildTag")
+    }
+
+    /// `testing` in Naron Testing.
+    pub fn instance() -> Option<String> {
+        call_string("getInstance")
     }
 
     pub fn bundled_bridge_json() -> Option<String> {

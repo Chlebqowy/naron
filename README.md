@@ -32,7 +32,7 @@ A mobile-first Android client (60 fps native Rust/egui) and lightweight zero-nat
 - **Any-to-any connections**:
   - **Phone ↔ Local Termux** (`127.0.0.1:8787`)
   - **Phone ↔ PC** over LAN or Tailscale using the included PC bridge (`bridge/start-pc.ps1` / `node server.mjs --lan`)
-  - **Phone ↔ Phone** (`~/.naron/start-bridge.sh --lan` or one-tap **Enable LAN hosting** + QR pairing in Settings)
+  - **Phone ↔ Phone** (`naron-start-bridge --lan` or one-tap **Enable LAN hosting** + QR pairing in Settings)
   - **PC ↔ PC** (multiple peer targets with Bearer token auth)
 - **Native Chat · Files · Editor · Shell tabs**:
   - **Chat**: Markdown with syntax-highlighted fenced code blocks, collapsible thinking blocks, categorized tool-call cards with nested sub-agents, plan step timelines, tool approvals & `AskUserQuestion` cards, slash commands, model/mode/effort pills, and rolling 5h/7d usage meters.
@@ -61,6 +61,16 @@ Running Naron locally on Android requires:
 
 > **Automatic bridge updates:** Naron bundles the matching `bridge/` scripts inside the Android APK. After initial setup, whenever you update Naron to a newer version, it automatically syncs the updated bridge files into Termux and restarts `termux-setup.sh` for you.
 
+## Naron Testing
+
+Naron Testing (`io.github.chlebqowy.naron.test`) is a **separate app, not a nightly build**. It installs next to Naron without replacing or updating it, and is for trying changes before a release.
+
+- **Separate:** its settings and data in the app, its folders in Termux (`~/.local/share/naron-testing` and `~/.local/state/naron-testing`), its bridge ports (8797 and 8798 instead of 8787 and 8788), and its `naron-testing-start-bridge` and `naron-testing-edit` commands. It does not start with the phone.
+- **Shared, so it can break things:** Termux's packages, the agent CLIs with their sign-ins and settings, and the terminal look. Changing them in Naron Testing changes them for Naron as well.
+- Build it with `-PnaronIdSuffix=.test` (debug build). Releases signed with a debug key cannot be pinned by certificate in Obtainium.
+
+Naron keeps its Termux files in the XDG folders by default (`~/.local/share/naron/launcher`, `~/.local/state/naron`). An install that already has its launcher in `~/.naron` keeps using it: one folder is chosen per install and never mixed (`node tools/launcher-dir-test.mjs`).
+
 ## Building:
 
 ### Android
@@ -77,7 +87,7 @@ If Android kills the phone bridge, Termux starts it again, and if the whole of T
 
 The bridge holds Termux's wake lock while it runs, so agents keep working with the screen off (this uses more battery). If your phone still closes it, set Termux's battery usage to **Unrestricted**; some makers (OnePlus, Xiaomi, Samsung) also need background activity allowed, and Android 14+ has **Disable child process restrictions** in Developer options.
 
-To let another phone or PC connect to this phone, run `~/.naron/start-bridge.sh --lan` in Termux.
+To let another phone or PC connect to this phone, run `naron-start-bridge --lan` in Termux.
 
 ### Desktop
 

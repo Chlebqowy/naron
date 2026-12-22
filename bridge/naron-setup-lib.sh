@@ -13,11 +13,27 @@
 #   naron_done "<message>"                    report "done"
 #   naron_pkg_repair                          finish or undo a dpkg/apt run that was interrupted
 #
-# The status file is ~/.naron/setup-status.json, written atomically (Naron reads it through Termux
-# and the bridge serves it as `setup:status`); the output of the run is kept in ~/.naron/setup.log. Fields: v, stage, state (running|done|failed), error, message, pid, updated.
+# The status file is setup-status.json in the launcher folder ($NARON_HOME), written atomically (Naron reads it through Termux
+# and the bridge serves it as `setup:status`); the output of the run is kept in setup.log beside it. Fields: v, stage, state (running|done|failed), error, message, pid, updated.
 # A "running" file whose pid is gone means the setup was interrupted (the bridge reports that).
 
-NARON_HOME="${HOME}/.naron"
+# Naron's launcher folder (start-bridge.sh, bridge/, the status file, locks). A new install lives in
+# the XDG data folder, ~/.local/share/naron/launcher; one that already has its launcher in the older
+# ~/.naron stays there. The folder is never mixed: the first of these that holds start-bridge.sh is
+# the one, and the app exports the answer as NARON_HOME so every script, the launcher and the bridge
+# agree. Naron Testing is a separate app (NARON_INSTANCE=testing, set by the app) with its own
+# folders (naron-testing, ~/.naron-testing) and ports. Keep in step with `env` in Termux.kt and
+# `launcherDir` in storage.mjs.
+naron_resolve_home() {
+  local n="naron${NARON_INSTANCE:+-$NARON_INSTANCE}" x="" d
+  case "${XDG_DATA_HOME:-}" in /*) x="$XDG_DATA_HOME/$n/launcher" ;; esac
+  for d in "$x" "$HOME/.local/share/$n/launcher" "$HOME/.$n"; do
+    if [ -n "$d" ] && [ -f "$d/start-bridge.sh" ]; then printf '%s' "$d"; return; fi
+  done
+  printf '%s' "${x:-$HOME/.local/share/$n/launcher}"
+}
+NARON_HOME="${NARON_HOME:-$(naron_resolve_home)}"
+export NARON_HOME
 NARON_STATUS="${NARON_HOME}/setup-status.json"
 NARON_LOCK="${NARON_HOME}/setup.lock"
 NARON_LOG="${NARON_HOME}/setup.log"
