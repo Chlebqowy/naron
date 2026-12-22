@@ -226,6 +226,7 @@ impl NaronApp {
         let Some((page, revisit)) = self.onboarding.as_ref().map(|s| (s.page, s.revisit)) else { return };
         self.chat.clear_selection();
         let ctx = ui.ctx().clone();
+        motion::orbits(ui, ui.clip_rect());
         let mut shown = fx::Presence::SHOWN;
         for p in Page::ALL {
             let presence = fx::presence(&ctx, Id::unique(("setup-page", p as u8)), p == page, Motion::Float);

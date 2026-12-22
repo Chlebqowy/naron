@@ -116,6 +116,38 @@ pub(super) fn burst(ui: &mut Ui, ctx: &Context, pal: &Palette) {
     }
 }
 
+/// Setup's own sky shape: four thin orbits, one per agent, nested round a point above the top
+/// right corner. Each is a single clean line in its own colour, spaced apart, so none blend; a
+/// small moon travels each one. Still with motion off.
+pub(super) fn orbits(ui: &Ui, rect: Rect) {
+    use egui::{Pos2, Shape, Stroke};
+    let ctx = ui.ctx();
+    let time = if still(ctx) { 0.0 } else { Fx::of(ctx).time as f32 };
+    if !still(ctx) {
+        ctx.request_repaint_after(std::time::Duration::from_millis(33));
+    }
+    let painter = ui.painter().with_clip_rect(rect);
+    let vmax = rect.width().max(rect.height()) / 100.0;
+    let centre = pos2(rect.right() + 6.0 * vmax, rect.top() - 8.0 * vmax);
+    let agents = [crate::backdrop::Agent::Agy, crate::backdrop::Agent::Claude, crate::backdrop::Agent::Codex, crate::backdrop::Agent::Kimi];
+    for (i, agent) in agents.into_iter().enumerate() {
+        let hue = theme::agent_hues(agent)[0];
+        let k = i as f32;
+        let (rx, ry) = ((52.0 + 19.0 * k) * vmax, (30.0 + 11.0 * k) * vmax);
+        let tilt = (-24.0 + 3.0 * k + 0.6 * (time * 0.05 + k).sin()).to_radians();
+        let (s, c) = tilt.sin_cos();
+        let at = |t: f32| -> Pos2 {
+            let (x, y) = (rx * t.cos(), ry * t.sin());
+            centre + vec2(x * c - y * s, x * s + y * c)
+        };
+        let pts: Vec<Pos2> = (0..=120).map(|n| at(n as f32 / 120.0 * std::f32::consts::TAU)).collect();
+        painter.add(Shape::line(pts, Stroke::new(1.0, fade(hue, 0.32))));
+        let moon = at(std::f32::consts::PI * 0.55 + time * (0.06 - 0.01 * k) + k * 1.7);
+        painter.circle_filled(moon, 7.0, fade(hue, 0.07));
+        painter.circle_filled(moon, 2.6, fade(hue, 0.75));
+    }
+}
+
 fn mix_c(a: egui::Color32, b: egui::Color32, t: f32) -> egui::Color32 {
     egui::Color32::from_rgb(
         (a.r() as f32 + (b.r() as f32 - a.r() as f32) * t) as u8,
