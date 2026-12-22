@@ -117,6 +117,27 @@ pub fn take_open_apps() -> bool {
     OPEN_APPS.swap(false, Ordering::Relaxed)
 }
 
+/// Termux's answer to a command run with [`termux_query`]: the command's own output and exit code,
+/// and Termux's error code (`err`, 0 when it ran it; without `allow-external-apps` it refuses).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TermuxAnswer {
+    pub exit: i32,
+    pub err: i32,
+    pub errmsg: String,
+    pub stdout: String,
+    pub stderr: String,
+}
+
+impl TermuxAnswer {
+    #[cfg_attr(not(target_os = "android"), allow(dead_code))]
+    pub(crate) fn from_json(json: &str) -> Option<Self> {
+        let v: serde_json::Value = serde_json::from_str(json).ok()?;
+        let text = |k: &str| v.get(k).and_then(|x| x.as_str()).unwrap_or_default().to_owned();
+        let num = |k: &str| v.get(k).and_then(|x| x.as_i64()).unwrap_or(-1) as i32;
+        Some(Self { exit: num("exit"), err: num("err"), errmsg: text("errmsg"), stdout: text("stdout"), stderr: text("stderr") })
+    }
+}
+
 /// What the QR scanner returned: the text, or why there is none ("denied", "blocked", "no_camera", "failed", "cancelled").
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Scan {
@@ -243,6 +264,15 @@ mod desktop {
     }
     pub fn open_termux() -> bool {
         false
+    }
+    pub fn is_termux_installed() -> bool {
+        false
+    }
+    pub fn termux_query(_id: u32, _script: &str) -> bool {
+        false
+    }
+    pub fn take_termux_result(_id: u32) -> Option<super::TermuxAnswer> {
+        None
     }
     pub fn open_termux_settings() -> bool {
         false
@@ -492,6 +522,33 @@ mod android {
 
     pub fn open_termux() -> bool {
         call_bool("openTermux", "()Z", &[])
+    }
+
+    /// Whether the Termux app is installed.
+    pub fn is_termux_installed() -> bool {
+        call_bool("isTermuxInstalled", "()Z", &[])
+    }
+
+    /// Runs `script` in a background Termux session; the answer comes back as [`take_termux_result`].
+    pub fn termux_query(id: u32, script: &str) -> bool {
+        with_activity("runTermuxQuery", |env, activity| {
+            let arg = env.new_string(script)?;
+            env.call_method(activity, "runTermuxQuery", "(ILjava/lang/String;)Z", &[JValue::Int(id as i32), JValue::Object(&arg)])?.z()
+        })
+        .unwrap_or(false)
+    }
+
+    /// Termux's answer to [`termux_query`] `id`, once.
+    pub fn take_termux_result(id: u32) -> Option<super::TermuxAnswer> {
+        let json = with_activity("takeTermuxResult", |env, activity| {
+            let obj = env.call_method(activity, "takeTermuxResult", "(I)Ljava/lang/String;", &[JValue::Int(id as i32)])?.l()?;
+            if obj.is_null() {
+                return Ok(String::new());
+            }
+            let s: String = env.get_string(&JString::from(obj))?.into();
+            Ok(s)
+        })?;
+        super::TermuxAnswer::from_json(&json)
     }
 
     /// Android's app page for Termux (battery usage, background activity).

@@ -699,6 +699,8 @@ pub struct Settings {
     /// No bridge was set up (yet, or at all with only an API key): Naron neither connects to nor
     /// starts one until the user asks for it.
     pub no_bridge: bool,
+    /// The agent chosen on the phone installer's first step: what it installs and signs in to.
+    pub setup_agent: Option<Backend>,
 }
 
 impl Default for Settings {
@@ -737,6 +739,7 @@ impl Default for Settings {
             autoresume: false,
             setup_step: SetupStep::Done,
             no_bridge: false,
+            setup_agent: None,
         }
     }
 }

@@ -448,6 +448,18 @@ class EguiActivity : GameActivity() {
     @Suppress("unused") // called through JNI
     fun openTermux(): Boolean = Termux.open(this)
 
+    /** Rust: whether the Termux app is installed. */
+    @Suppress("unused") // called through JNI
+    fun isTermuxInstalled(): Boolean = Termux.isInstalled(this)
+
+    /** Rust: runs [script] in Termux and keeps its result under [id] ([takeTermuxResult]). */
+    @Suppress("unused") // called through JNI
+    fun runTermuxQuery(id: Int, script: String): Boolean = TermuxResults.run(this, id, script)
+
+    /** Rust: the JSON result of [runTermuxQuery] once Termux answered, else null. */
+    @Suppress("unused") // called through JNI
+    fun takeTermuxResult(id: Int): String? = TermuxResults.take(id)
+
     /** Rust: Android's app page for Termux, where its battery use is set. */
     @Suppress("unused") // called through JNI
     fun openTermuxSettings(): Boolean = openSettings(

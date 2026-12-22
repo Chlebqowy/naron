@@ -85,7 +85,7 @@ val copyNaronFonts by tasks.registering(Copy::class) {
 // bash on the phone) and a build tag `<bridge version>-<content hash>`: deterministic, and it
 // changes whenever a file does, which is what makes the app push an update to Termux.
 val bridgeFiles = listOf(
-    "package.json", "server.mjs", "skills.mjs", "title.mjs", "config-host.mjs", "telemetry.mjs", "session-flow.mjs", "images.mjs", "bwrap.mjs", "pty-helper.py", "termux-setup.sh",
+    "package.json", "server.mjs", "skills.mjs", "title.mjs", "config-host.mjs", "telemetry.mjs", "session-flow.mjs", "images.mjs", "bwrap.mjs", "pty-helper.py", "termux-setup.sh", "naron-setup-lib.sh",
     "install-agy.sh", "install-claude.sh", "install-codex.sh", "install-kimi.sh",
 )
 val bundleBridge by tasks.registering {

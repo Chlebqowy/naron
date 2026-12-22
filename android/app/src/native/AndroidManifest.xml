@@ -30,6 +30,10 @@
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|density|uiMode|fontScale"
             android:exported="false"
             android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" />
+        <!-- Termux's answer to a command Naron ran (see TermuxResults). -->
+        <receiver
+            android:name=".TermuxResultReceiver"
+            android:exported="false" />
         <activity
             android:name=".EguiActivity"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard|density|uiMode|fontScale|fontWeightAdjustment"

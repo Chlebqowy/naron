@@ -86,8 +86,9 @@ pub enum Effects {
     None,
 }
 
-/// The command that lets other apps run Termux commands (web `TERMUX_ALLOW_CMD`).
-const TERMUX_ALLOW_CMD: &str = "mkdir -p ~/.termux && echo 'allow-external-apps = true' >> ~/.termux/termux.properties && termux-reload-settings";
+/// The command that lets other apps run Termux commands (web `TERMUX_ALLOW_CMD`). Safe to run again:
+/// it sets the line instead of adding another.
+const TERMUX_ALLOW_CMD: &str = "mkdir -p ~/.termux && touch ~/.termux/termux.properties && { grep -q '^allow-external-apps' ~/.termux/termux.properties && sed -i 's/^allow-external-apps.*/allow-external-apps = true/' ~/.termux/termux.properties || echo 'allow-external-apps = true' >> ~/.termux/termux.properties; } && termux-reload-settings";
 
 fn agent_of(b: Backend) -> Agent {
     match b {

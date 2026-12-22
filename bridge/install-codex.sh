@@ -8,6 +8,14 @@ if [ -n "${TERMUX_VERSION:-}" ] || [[ "${PREFIX:-}" == *com.termux* ]]; then IS_
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 
+# One setup at a time, a status file for Naron, a storage check (naron-setup-lib.sh). A bridge older
+# than this script drops the library from an update: then the script simply runs without it.
+. "$SCRIPT_DIR/naron-setup-lib.sh" 2>/dev/null || {
+  for f in naron_begin naron_stage naron_step naron_need naron_done naron_pkg_repair; do eval "$f() { :; }"; done
+  naron_fail() { echo "$2" >&2; exit 1; }; naron_run() { shift; "$@"; }
+}
+naron_begin agent:codex "Installing Codex" 600
+
 setup_termux_bwrap() {
   [ "$IS_TERMUX" -eq 1 ] || return 0
   local true_bin="${PREFIX:-/data/data/com.termux/files/usr}/bin/true"
@@ -106,6 +114,7 @@ NODE
 
 if [ "${1:-}" = "--setup-bwrap" ]; then
   setup_termux_bwrap
+  naron_done "The Codex sandbox helper is ready"
   exit 0
 fi
 
@@ -165,6 +174,7 @@ if command -v codex >/dev/null 2>&1; then
   echo "Installed codex at: $(command -v codex)"
   if codex --version; then
     echo "Done! Sign in by opening the TUI tab (CLI: codex) or running 'codex login'."
+    naron_done "Codex is installed"
   else
     echo ""
     echo "NOTE: 'codex' installed but failed to run on this device. Check the output above,"

@@ -9,6 +9,14 @@ export PREFIX="${PREFIX:-/data/data/com.termux/files/usr}"
 export PATH="$PREFIX/bin:$HOME/.local/bin:$HOME/bin:$PATH"
 export DEBIAN_FRONTEND=noninteractive
 
+# One setup at a time, a status file for Naron, a storage check (naron-setup-lib.sh). A bridge older
+# than this script drops the library from an update: then the script simply runs without it.
+. "$(dirname "$0")/naron-setup-lib.sh" 2>/dev/null || {
+  for f in naron_begin naron_stage naron_step naron_need naron_done naron_pkg_repair; do eval "$f() { :; }"; done
+  naron_fail() { echo "$2" >&2; exit 1; }; naron_run() { shift; "$@"; }
+}
+naron_begin agent:agy "Installing Antigravity" 500
+
 case "$(uname -m)" in
   aarch64|arm64) ;;
   *) echo "Google's Antigravity CLI for Android needs ARM64. Detected $(uname -m)." >&2; exit 1 ;;
@@ -65,6 +73,7 @@ if command -v agy >/dev/null 2>&1; then
   agy --version 2>&1 | grep -v "logging before" || true
   echo "Done! Installed agy at: $(command -v agy)"
   echo "Next: open the TUI tab (with CLI: agy) or Termux and run 'agy acp --login' to sign in."
+  naron_done "Antigravity is installed"
 else
   echo "Installer finished, but 'agy' was not found on PATH."
   exit 1

@@ -144,6 +144,13 @@ Request builders in `request.rs`, typed events in `ServerEvent` (all replies car
 - `setup:install_agy|claude|codex` (existing `setup_install`) -> `setup:accepted`; progress is broadcast:
   `setup:started {target?, update?}`, `setup:log {text}`, `setup:done {target, ok, exitCode,
   <target>Available}`; `setup:update {target}` behaves the same with `update:true`.
+  Every installer (and `termux-setup.sh`) takes one shared lock (`~/.naron/setup.lock`), so a second
+  one exits at once with "Another Naron setup is already running" (code 75) and leaves the status file
+  alone. `setup:status` -> `setup:status {status, alive, interrupted}`: `status` is
+  `~/.naron/setup-status.json` (`{v, stage, state: running|done|failed, error: network|storage|
+  dependency|other, message, pid, updated}`) or null, `alive` whether its pid still runs, and
+  `interrupted` is `state == running` without a live process. The run's output is kept in
+  `~/.naron/setup.log`. Naron's phone installer reads the same file through Termux before a bridge exists.
 - Web client state to mirror (localStorage): `naron.sync.v1` = `SyncConfig`, `naron.cloud.v1` =
   `CloudConfig` (Rust: `sync::SyncConfig`, `sync::CloudConfig`, each with `configure_request()`).
 

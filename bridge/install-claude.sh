@@ -5,6 +5,14 @@ export PATH="$PREFIX/bin:$HOME/.local/bin:$HOME/bin:$PATH"
 export DISABLE_AUTOUPDATER=1
 export DEBIAN_FRONTEND=noninteractive
 
+# One setup at a time, a status file for Naron, a storage check (naron-setup-lib.sh). A bridge older
+# than this script drops the library from an update: then the script simply runs without it.
+. "$(dirname "$0")/naron-setup-lib.sh" 2>/dev/null || {
+  for f in naron_begin naron_stage naron_step naron_need naron_done naron_pkg_repair; do eval "$f() { :; }"; done
+  naron_fail() { echo "$2" >&2; exit 1; }; naron_run() { shift; "$@"; }
+}
+naron_begin agent:claude "Installing Claude Code" 1000
+
 # Claude Code on Termux.
 # Since 2.1.113 @anthropic-ai/claude-code ships only native binaries (no android build). The
 # Linux glibc builds (arm64 and x64) need a glibc loader at the standard path their ELF header
@@ -224,6 +232,7 @@ if command -v claude >/dev/null 2>&1; then
   echo "Done! Installed claude at: $(command -v claude)"
   DISABLE_AUTOUPDATER=1 claude --version
   echo "Next: open the TUI tab (with CLI: claude) or Termux and run 'claude' once to sign in."
+  naron_done "Claude Code is installed"
 else
   echo "Installer finished, but 'claude' was not found on PATH."
   exit 1

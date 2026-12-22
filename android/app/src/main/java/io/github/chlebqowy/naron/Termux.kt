@@ -79,19 +79,25 @@ object Termux {
         } catch (_: Exception) {
             return false
         }
-        val chunks = payload.chunked(100_000)
+        // One intent can't carry the whole payload (Android rejects parcels around half a megabyte, and
+        // strings cost two bytes a character), so it goes over in small background commands that each
+        // write one part. The visible session waits for all of them, then unpacks.
+        val parts = payload.chunked(60_000)
+        val dir = "\$HOME/.naron/bootstrap-parts"
+        val write = "mkdir -p \"$dir\" && printf '%s' \"\$2\" > \"$dir/\$1.tmp\" && mv \"$dir/\$1.tmp\" \"$dir/\$1\""
+        if (parts.indices.any { i ->
+                !runScript(ctx, BASH, arrayOf("-c", write, "naron-part", "part-%03d".format(i), parts[i]), background = true)
+            }) return false
         val setup = "set -e; " + saveToken(token) + "echo 'Naron: unpacking bridge files…'; " +
+            "D=\"$dir\"; n=${parts.size}; t=0; " +
+            "while [ \"\$(ls \"\$D\"/part-??? 2>/dev/null | wc -l)\" -lt \"\$n\" ] && [ \$t -lt 120 ]; do sleep 1; t=\$((t+1)); done; " +
+            "[ \"\$(ls \"\$D\"/part-??? 2>/dev/null | wc -l)\" -eq \"\$n\" ] || { echo 'Naron: the files did not arrive. Try again.'; exit 1; }; " +
             "B=\"\$HOME/.naron/bridge-bootstrap\"; mkdir -p \"\$B\"; cd \"\$B\"; " +
-            "printf '%s' \"\$@\" | base64 -d | tar -xzf -; bash termux-setup.sh"
-        val session = "if bash -c \"\$1\" naron-setup \"\${@:2}\"; then " +
-            "echo 'Naron: setup finished. Switch back to Naron and tap Retry.'; else " +
-            "echo 'Naron: setup failed. See the error above, then try again from Naron.'; fi; exec bash -i"
-        val started = runScript(
-            ctx,
-            BASH,
-            arrayOf("-c", session, "naron-session", setup) + chunks.toTypedArray(),
-            background = false,
-        )
+            "cat \"\$D\"/part-??? | base64 -d | tar -xzf -; rm -rf \"\$D\"; bash termux-setup.sh"
+        val session = "if bash -c \"\$1\" naron-setup; then " +
+            "echo 'Naron: setup finished. Switch back to Naron: it carries on by itself.'; else " +
+            "echo 'Naron: setup stopped. Switch back to Naron: it says what to do, and Try again continues.'; fi; exec bash -i"
+        val started = runScript(ctx, BASH, arrayOf("-c", session, "naron-session", setup), background = false)
         if (started) {
             // Naron can open the activity even when Android blocks Termux's service from doing so.
             Handler(ctx.mainLooper).postDelayed({ open(ctx) }, 700)
@@ -125,7 +131,30 @@ object Termux {
         if (pad > 0) out.write(ByteArray(pad))
     }
 
-    fun runScript(ctx: Context, path: String, args: Array<String>?, background: Boolean = true): Boolean {
+    /** Whether the Termux app is installed (starting it reports success even when it is not). */
+    fun isInstalled(ctx: Context): Boolean = try {
+        ctx.packageManager.getPackageInfo("com.termux", 0)
+        true
+    } catch (_: Exception) {
+        false
+    }
+
+    /**
+     * Runs [script] in a background Termux session and hands the result (stdout, stderr, exit and
+     * Termux's own error code) to [pending] when it is done: the only way to read anything from
+     * Termux's private home without a bridge. Without `allow-external-apps` Termux answers with an
+     * error code instead of running it.
+     */
+    fun runForResult(ctx: Context, script: String, pending: android.app.PendingIntent): Boolean =
+        runScript(ctx, BASH, arrayOf("-c", script), pending = pending)
+
+    fun runScript(
+        ctx: Context,
+        path: String,
+        args: Array<String>?,
+        background: Boolean = true,
+        pending: android.app.PendingIntent? = null,
+    ): Boolean {
         return try {
             val intent = Intent().apply {
                 setClassName("com.termux", "com.termux.app.RunCommandService")
@@ -137,6 +166,7 @@ object Termux {
                 putExtra("com.termux.RUN_COMMAND_WORKDIR", "/data/data/com.termux/files/home")
                 putExtra("com.termux.RUN_COMMAND_BACKGROUND", background)
                 putExtra("com.termux.RUN_COMMAND_SESSION_ACTION", "0")
+                if (pending != null) putExtra("com.termux.RUN_COMMAND_PENDING_INTENT", pending)
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 ctx.startForegroundService(intent)

@@ -6611,6 +6611,21 @@ function refreshAuthStatus() {
   return Promise.all([probeClaudeAuthStatus(), probeCodexAuthStatus()]).then(() => checkAuthStatus());
 }
 
+// ~/.naron/setup-status.json as the setup scripts write it, and whether the process that wrote it
+// is still alive: "running" without one means the setup was interrupted.
+function readSetupStatus() {
+  try {
+    const status = JSON.parse(fs.readFileSync(path.join(os.homedir(), '.naron', 'setup-status.json'), 'utf8'));
+    let alive = false;
+    if (Number.isInteger(status.pid) && status.pid > 0) {
+      try { process.kill(status.pid, 0); alive = true; } catch (err) { alive = err.code === 'EPERM'; }
+    }
+    return { status, alive, interrupted: status.state === 'running' && !alive };
+  } catch {
+    return { status: null, alive: false, interrupted: false };
+  }
+}
+
 function checkAuthStatus() {
   const home = os.homedir();
   const hasFile = (...segs) => {
@@ -8910,6 +8925,7 @@ wssAcp.on('connection', (ws, req) => {
             'tls-identity.mjs',
             'pty-helper.py',
             'termux-setup.sh',
+            'naron-setup-lib.sh',
             'install-agy.sh',
             'install-claude.sh',
             'install-codex.sh',
@@ -9117,6 +9133,11 @@ wssAcp.on('connection', (ws, req) => {
           } else {
             reply({ type: 'cloud:loaded', ok: true, conversation: conv });
           }
+          break;
+        }
+        case 'setup:status': {
+          // The installers' status file (naron-setup-lib.sh): what a running or finished setup reported.
+          reply({ type: 'setup:status', ...readSetupStatus() });
           break;
         }
         case 'auth:status': {

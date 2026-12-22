@@ -3,6 +3,14 @@ set -euo pipefail
 
 export PATH="${PREFIX:-/usr}/bin:$HOME/.local/bin:$HOME/bin:$PATH"
 
+# One setup at a time, a status file for Naron, a storage check (naron-setup-lib.sh). A bridge older
+# than this script drops the library from an update: then the script simply runs without it.
+. "$(dirname "$0")/naron-setup-lib.sh" 2>/dev/null || {
+  for f in naron_begin naron_stage naron_step naron_need naron_done naron_pkg_repair; do eval "$f() { :; }"; done
+  naron_fail() { echo "$2" >&2; exit 1; }; naron_run() { shift; "$@"; }
+}
+naron_begin agent:kimi "Installing Kimi Code" 600
+
 # Moonshot's official package. The unscoped `kimi-code` on npm is someone else's tool, which
 # Naron up to 3.1 prerelease 3 installed by mistake; it also owns the `kimi` command.
 PACKAGE="@moonshot-ai/kimi-code"
@@ -49,3 +57,4 @@ fi
 
 echo "Installed kimi at: $(command -v kimi)"
 echo "Done! Open the Kimi TUI tab (or run 'kimi') and use /login to sign in."
+naron_done "Kimi Code is installed"

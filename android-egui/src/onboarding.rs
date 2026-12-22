@@ -18,6 +18,7 @@ use crate::fonts::{Family, TextStyle, Weight};
 use crate::{NaronApp, platform, theme};
 use api::ApiSetup;
 use computer::ComputerSetup;
+use phone::PhoneSetup;
 use egui::{Id, Rect, Ui, UiBuilder, pos2, vec2};
 use naron_proto::Backend;
 use naron_proto::direct_api::ApiProvider;
@@ -44,6 +45,7 @@ pub(crate) struct Onboarding {
     pub revisit: bool,
     pub api: ApiSetup,
     pub computer: ComputerSetup,
+    pub phone: PhoneSetup,
 }
 
 /// A path picked on the welcome page.
@@ -65,9 +67,14 @@ impl NaronApp {
             SetupStep::Api => Page::Api,
         };
         // A bridge was set up before the app stopped (a paired computer, a saved address): done.
-        if !self.settings.no_bridge && page != Page::Welcome {
+        if !self.settings.no_bridge && page == Page::Computer {
             self.set_step(SetupStep::Done);
             return;
+        }
+        // The installer releases the connection once it starts the bridge, which also saves "a bridge
+        // exists". Until setup is done that is not true yet: hold again, the page releases it by itself.
+        if page == Page::Phone {
+            self.conn.hold();
         }
         self.show_setup(page, false);
     }
@@ -92,7 +99,7 @@ impl NaronApp {
         self.settings.setup_step = match state {
             "not-set-up" => return,
             "setup" => SetupStep::Welcome,
-            "setup-phone" => SetupStep::Phone,
+            s if s.starts_with("setup-phone") => SetupStep::Phone,
             s if s.starts_with("setup-computer") => SetupStep::Computer,
             _ => SetupStep::Api,
         };
@@ -100,12 +107,13 @@ impl NaronApp {
         if let Some(setup) = self.onboarding.as_mut() {
             setup.api.demo_state(state);
             setup.computer.demo_state(state);
+            setup.phone.demo_state(state);
         }
     }
 
     fn show_setup(&mut self, page: Page, revisit: bool) {
         let provider = ApiProvider::from_backend(self.settings.agent);
-        self.onboarding = Some(Onboarding { page, revisit, api: ApiSetup::new(&self.settings, provider), computer: ComputerSetup::new() });
+        self.onboarding = Some(Onboarding { page, revisit, api: ApiSetup::new(&self.settings, provider), computer: ComputerSetup::new(), phone: PhoneSetup::new() });
     }
 
     /// Every frame, before connecting: first-time setup ends once a bridge is set up, wherever
@@ -117,7 +125,7 @@ impl NaronApp {
         }
         let Some(setup) = self.onboarding.as_ref().filter(|s| !s.revisit) else { return };
         // The computer page ends setup itself, once it is connected and has found the agents.
-        if !self.conn.held() && !setup.computer.busy() {
+        if !self.conn.held() && !setup.computer.busy() && !(setup.page == Page::Phone && setup.phone.busy()) {
             self.onboarding = None;
             self.set_step(SetupStep::Done);
         }
@@ -253,7 +261,7 @@ impl NaronApp {
                             }
                         }
                         Page::Computer => self.computer_page(ui, pal, live),
-                        Page::Phone => self.phone_page(ui, pal, &ctx),
+                        Page::Phone => self.phone_page(ui, pal, live),
                         Page::Api => self.api_page(ui, pal, live),
                     });
                     ui.add_space(24.0);
@@ -354,6 +362,32 @@ mod tests {
         h.run_steps(30);
         assert_eq!((page(&h), h.state().settings.setup_step), (Some(Page::Welcome), SetupStep::Welcome));
         assert_eq!(h.state().conn.status(), Status::NotSetUp);
+    }
+
+    #[test]
+    fn the_phone_installer_starts_with_the_agent_and_keeps_it() {
+        let mut h = launch(fresh());
+        h.get_by_label("On this phone").click();
+        h.run_steps(30);
+        h.get_by_label("Codex").click();
+        h.run_steps(30);
+        assert_eq!(h.state().settings.setup_agent, Some(naron_proto::Backend::Codex));
+        // Without Termux the next step is installing it, and nothing connects or starts.
+        assert!(h.state().conn.held() && h.state().conn.error_text().is_none());
+        h.get_by_label("Get Termux from F-Droid");
+        let h = launch(h.state().settings.clone());
+        assert_eq!(page(&h), Some(Page::Phone), "after a restart");
+        h.get_by_label("Get Termux from F-Droid");
+        assert_eq!(h.state().settings.setup_agent, Some(naron_proto::Backend::Codex));
+    }
+
+    #[test]
+    fn a_restart_while_the_phone_installer_runs_keeps_setup_open() {
+        // The installer released the connection (so "no bridge" was saved as false) and the app died.
+        let settings = Settings { setup_step: SetupStep::Phone, no_bridge: false, setup_agent: Some(naron_proto::Backend::Claude), ..Settings::default() };
+        let h = launch(settings);
+        assert_eq!(page(&h), Some(Page::Phone));
+        assert!(h.state().conn.held() && h.state().conn.error_text().is_none());
     }
 
     #[test]

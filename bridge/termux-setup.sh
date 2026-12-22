@@ -3,6 +3,19 @@ set -euo pipefail
 
 echo "=== Naron Termux Setup ==="
 
+# One setup at a time, a status file for Naron, a storage check and package repair. A copy of the
+# bridge without the library (an update from an older bridge drops unknown files) still sets up.
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+if [ -f "$SCRIPT_DIR/naron-setup-lib.sh" ]; then
+  . "$SCRIPT_DIR/naron-setup-lib.sh"
+else
+  naron_begin() { :; }; naron_stage() { :; }; naron_step() { :; }; naron_need() { :; }; naron_done() { :; }
+  naron_fail() { echo "[naron] $2" >&2; exit 1; }; naron_pkg_repair() { :; }
+  naron_run() { local m="$1"; shift; "$@" || naron_fail other "$m"; }
+fi
+naron_begin packages "Checking Termux" 0
+naron_pkg_repair
+
 APT_OPTS="-y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold"
 export DEBIAN_FRONTEND=noninteractive
 
@@ -54,8 +67,21 @@ fi
 
 # 1. Install runtime dependencies only if missing
 if ! command -v node >/dev/null 2>&1 || ! command -v python3 >/dev/null 2>&1 || ! command -v curl >/dev/null 2>&1; then
+  # Node, Python and Git need about 700 MB.
+  naron_need 700
+  naron_step "Installing Node.js, Python and Git (a few minutes)"
   pkg update $APT_OPTS || true
-  pkg install $APT_OPTS nodejs python git curl
+  naron_run "Could not install the Termux packages." pkg install $APT_OPTS nodejs python git curl
+fi
+
+# A fresh Termux can ship a C++ runtime older than the one node was built against ("cannot locate
+# symbol ... referenced by .../bin/node"). Upgrading the installed packages fixes that; it is done
+# only when node does not start, so a working install is left alone.
+if command -v node >/dev/null 2>&1 && ! node --version >/dev/null 2>&1; then
+  naron_step "Updating Termux's packages so Node.js can start (a few minutes)"
+  naron_pkg_repair || true
+  naron_run "Could not update the Termux packages." pkg upgrade $APT_OPTS
+  node --version >/dev/null 2>&1 || naron_fail dependency "Node.js does not start even after updating Termux's packages. Open Termux and run: pkg upgrade"
 fi
 
 # ripgrep: Claude Code's Glob/Grep tools need a system `rg` on Android (its bundled one is
@@ -76,10 +102,10 @@ fi
 termux-reload-settings || true
 
 # 3. Install bridge files to ~/.naron/bridge
+naron_stage bridge "Installing the Naron bridge"
 DEST="$HOME/.naron/bridge"
 mkdir -p "$DEST"
-SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-for f in package.json server.mjs skills.mjs title.mjs config-host.mjs telemetry.mjs session-flow.mjs images.mjs bwrap.mjs tls-identity.mjs storage.mjs pty-helper.py install-agy.sh install-claude.sh install-codex.sh install-kimi.sh termux-setup.sh bridge-version.txt; do
+for f in package.json server.mjs skills.mjs title.mjs config-host.mjs telemetry.mjs session-flow.mjs images.mjs bwrap.mjs tls-identity.mjs storage.mjs naron-setup-lib.sh pty-helper.py install-agy.sh install-claude.sh install-codex.sh install-kimi.sh termux-setup.sh bridge-version.txt; do
   if [ -f "$SCRIPT_DIR/$f" ] && [ "$SCRIPT_DIR/$f" != "$DEST/$f" ]; then
     cp "$SCRIPT_DIR/$f" "$DEST/$f"
   fi
@@ -100,7 +126,9 @@ for f in "$DEST"/*.sh; do chmod +x "$f"; done
 # Reinstall dependencies whenever package.json changed (new optional deps arrive with updates)
 PKG_SUM="$(md5sum "$DEST/package.json" 2>/dev/null | cut -d' ' -f1)"
 if [ ! -d "$DEST/node_modules/ws" ] || [ "$PKG_SUM" != "$(cat "$DEST/.package.sum" 2>/dev/null)" ]; then
-  (cd "$DEST" && npm install --omit=dev)
+  naron_need 200
+  naron_step "Installing the bridge's dependencies"
+  naron_run "Could not install the bridge's dependencies." bash -c "cd '$DEST' && npm install --omit=dev"
   echo "$PKG_SUM" > "$DEST/.package.sum"
 fi
 
@@ -326,12 +354,13 @@ fi
 
 echo ""
 echo "Starting bridge..."
-"$LAUNCHER" --restart
+"$LAUNCHER" --restart 7>&-
 for _ in {1..10}; do
   if curl -fs --max-time 1 http://127.0.0.1:8787/health; then
     echo ""
     echo "Setup complete!"
     echo ""
+    naron_done "The bridge is running"
     echo "Optional, if the bridge stops while the phone is locked:"
     echo "  - set Termux's battery usage to Unrestricted and allow its background activity"
     echo "  - Android 14+: turn on 'Disable child process restrictions' in Developer options"
@@ -346,4 +375,4 @@ case "${XDG_STATE_HOME:-}" in
 esac
 echo "The bridge did not become ready. Recent output from $STATE/bridge.log:" >&2
 tail -n 20 "$STATE/bridge.log" >&2
-exit 1
+naron_fail other "The bridge did not start. See $STATE/bridge.log in Termux."
