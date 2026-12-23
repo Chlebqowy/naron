@@ -117,9 +117,8 @@ Default highlights:
 ## Look
 
 **"Appearance & Typography"**
-- **"Color theme"**: "Naron (Dark)" (default), "Black Hole", "Starlight (Light)", "Aurora Light", "Slate (Dark Gray)", "Laptop" (warm parchment) or "Custom".
-  - Custom adds hex fields for Background, Surface, Accent and Text.
-  - Custom also adds "Agent colour schemes": accent, ink, fill and sky shades for each agent.
+- **"Color theme"**: stock themes "Naron (Dark)" (default), "Black Hole", "Starlight (Light)", "Aurora Light", "Slate (Dark Gray)" and "Laptop" (warm parchment). Editing any look setting while a stock theme is active creates and switches to a separate custom theme, leaving the stock theme untouched.
+- **"Your themes"**: lists saved custom themes and "New theme" (adds a new custom theme with Background, Surface, Accent and Text hex fields plus per-agent colour schemes). Select a custom theme to switch to it; with a custom theme selected, edit the name field and tap "Rename theme" to rename it. Theme names and internal IDs never overwrite another theme.
 - **"Colours follow the active agent"** (on by default) tints the UI by the selected agent.
 - **"Quick accent override"**: "Theme", "Gold", "Cyan", "Ember", "Violet", "Emerald", "Rust" or "Cobalt" — picks one accent ramp across the whole app without editing custom hex colours.
 - **"App icon"**: Claude, agy, Codex, Kimi or Local. This changes the Android launcher icon. Changing it restarts Naron. Save the open file, wait for the save to finish and send or clear any message draft first.

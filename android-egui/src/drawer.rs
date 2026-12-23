@@ -912,7 +912,7 @@ impl NaronApp {
             self.mark_dirty();
         }
         if a.cycle_theme {
-            self.settings.theme = self.settings.theme.next();
+            self.settings.cycle_theme(1);
             self.mark_dirty();
         }
         if let Some(id) = a.cloud_location {
@@ -1878,7 +1878,7 @@ impl NaronApp {
             ThemeMode::Laptop | ThemeMode::Custom => Icon::Palette,
         };
         let theme_btn = Rect::from_min_size(row.min, vec2(40.0, 44.0));
-        let label = format!("Theme: {}", theme_name(theme));
+        let label = format!("Theme: {}", self.settings.theme_display_name());
         if icon_button(ui, theme_btn, &label, icon, 17.0, true, pal)
             .on_hover_text(format!("{label} (tap to cycle)"))
             .clicked()

@@ -52,6 +52,8 @@ pub struct PortableSettings {
     pub look: LookPrefs,
     pub font: FontMode,
     pub custom_palette: CustomPalette,
+    pub custom_themes: Vec<crate::settings::CustomTheme>,
+    pub active_custom_theme: Option<String>,
     pub session_split: f32,
     pub editor_pref: String,
     pub shell_bash: bool,
@@ -87,6 +89,8 @@ impl PortableSettings {
             look: s.look.clone(),
             font: s.font,
             custom_palette: s.custom_palette.clone(),
+            custom_themes: s.custom_themes.clone(),
+            active_custom_theme: s.active_custom_theme.clone(),
             session_split: s.session_split,
             editor_pref: s.editor_pref.clone(),
             shell_bash: s.shell_bash,
@@ -118,6 +122,9 @@ impl PortableSettings {
         local.look = self.look.clone();
         local.font = self.font;
         local.custom_palette = self.custom_palette.clone();
+        local.custom_themes = self.custom_themes.clone();
+        local.active_custom_theme = self.active_custom_theme.clone();
+        local.repair();
         local.session_split = self.session_split;
         local.editor_pref.clone_from(&self.editor_pref);
         local.shell_bash = self.shell_bash;

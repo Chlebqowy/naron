@@ -25,6 +25,7 @@ const INDEX: &[(SettingsTab, &str, &str)] = &[
     (SettingsTab::Editor, "Terminal editor", "micro nano nvim vim visual editor command"),
     (SettingsTab::Keys, "Hardware keyboard shortcuts", "keys bindings keymap chords remap"),
     (SettingsTab::Look, "Color theme", "colour dark black hole starlight aurora slate laptop paper custom"),
+    (SettingsTab::Look, "Your themes", "custom new add rename theme fork"),
     (SettingsTab::Look, "Custom colours & Agent schemes", "hex palette background surface accent text"),
     (SettingsTab::Look, "Agent colours", "colours follow active agent"),
     (SettingsTab::Look, "Quick accent override", "gold cyan ember violet emerald rust cobalt ramp"),

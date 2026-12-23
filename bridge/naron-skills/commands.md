@@ -53,7 +53,7 @@ Naron handles the commands below itself, so they never reach the agent. Any othe
 | `/top`, `/bottom` | Scroll the conversation to the start or the latest message (`Alt+PageUp`, `Alt+PageDown`) |
 | `/hex [path]` | Opens a file in the Editor's Hex mode. With no path, switches the open file to Hex. |
 | `/login` | Opens Settings → Accounts and starts sign-in for the current agent |
-| `/theme [name]` | Sets the theme by id or name (`dark`, `black-hole`, `light`, `light-color`, `slate`, `laptop`, `custom`). With no name, cycles to the next one. An unknown name shows a toast and changes nothing. |
+| `/theme [name]` | Sets a stock theme by id or name (`dark`, `black-hole`, `light`, `light-color`, `slate`, `laptop`) or a saved custom theme by name. With no name, cycles through stock and custom themes. An unknown name shows a toast and changes nothing. |
 | `/reconnect` | Restarts the bridge if connected. Otherwise starts the Termux bridge or reconnects. |
 | `/update-bridge`, `/termux-setup` | Reruns `termux-setup.sh` on the bridge and restarts it. Needs a connection. |
 | `/sync [pull\|push\|status]` | Runs that config-sync action (the Sync tab's Pull & Apply, Commit & Push, Status) and opens Settings → Sync to show the log. Needs a connection. With no argument, just opens Settings → Sync. |

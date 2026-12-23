@@ -231,14 +231,13 @@ pub enum ThemeMode {
 }
 
 impl ThemeMode {
-    pub const ALL: [ThemeMode; 7] = [
+    pub const ALL: [ThemeMode; 6] = [
         ThemeMode::Dark,
         ThemeMode::BlackHole,
         ThemeMode::Light,
         ThemeMode::LightColor,
         ThemeMode::Slate,
         ThemeMode::Laptop,
-        ThemeMode::Custom,
     ];
 
     pub fn id(self) -> &'static str {
@@ -319,6 +318,34 @@ impl FontMode {
 /// One agent's own colours in the Custom theme, `#rrggbb` in `fx::TOKENS` order (agent-1..3,
 /// agent-ink, fill-1..3, bg-1..3). An empty entry keeps the theme's default.
 pub type AgentScheme = [String; 10];
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct CustomTheme {
+    pub id: String,
+    pub name: String,
+    pub base: ThemeMode,
+    pub look: LookPrefs,
+    pub palette: CustomPalette,
+    pub follow_agent: bool,
+    pub font: FontMode,
+    pub effects: String,
+}
+
+impl Default for CustomTheme {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            name: "Custom theme".into(),
+            base: ThemeMode::Custom,
+            look: LookPrefs::default(),
+            palette: CustomPalette::default(),
+            follow_agent: true,
+            font: FontMode::Default,
+            effects: "full".into(),
+        }
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -648,6 +675,10 @@ pub struct Settings {
     /// Agent colours on (the palette follows the agent) or off (the theme's base palette).
     pub follow_agent: bool,
     pub theme: ThemeMode,
+    /// Saved user themes, kept separate from the built-in `ThemeMode::ALL` themes.
+    pub custom_themes: Vec<CustomTheme>,
+    /// Selected entry in `custom_themes`; `None` means `theme` is an unmodified stock theme.
+    pub active_custom_theme: Option<String>,
     /// Legacy pre-`look` corners setting; migrated into `look.corners` on load.
     #[serde(skip_serializing)]
     pub corners: CornerStyle,
@@ -725,6 +756,8 @@ impl Default for Settings {
             snow_offseason_offered: false,
             follow_agent: true,
             theme: ThemeMode::Dark,
+            custom_themes: Vec::new(),
+            active_custom_theme: None,
             corners: CornerStyle::Theme,
             look: LookPrefs::default(),
             font: FontMode::Default,
@@ -856,6 +889,170 @@ impl Settings {
             self.look.corners = self.corners;
         }
         self.corners = CornerStyle::Theme;
+        self.repair_custom_themes();
+    }
+
+    pub fn active_custom(&self) -> Option<&CustomTheme> {
+        let id = self.active_custom_theme.as_deref()?;
+        self.custom_themes.iter().find(|t| t.id == id)
+    }
+
+    pub fn theme_display_name(&self) -> String {
+        self.active_custom()
+            .map(|t| t.name.clone())
+            .unwrap_or_else(|| self.theme.label().to_owned())
+    }
+
+    pub fn select_stock_theme(&mut self, mode: ThemeMode) {
+        self.active_custom_theme = None;
+        self.theme = mode;
+        self.look = LookPrefs::default();
+        self.custom_palette = CustomPalette::default();
+        self.follow_agent = true;
+        self.font = FontMode::Default;
+        self.effects = "full".into();
+    }
+
+    pub fn select_custom_theme(&mut self, id: &str) -> bool {
+        let Some(t) = self.custom_themes.iter().find(|t| t.id == id).cloned() else {
+            return false;
+        };
+        self.theme = t.base;
+        self.look = t.look;
+        self.custom_palette = t.palette;
+        self.follow_agent = t.follow_agent;
+        self.font = t.font;
+        self.effects = t.effects;
+        self.active_custom_theme = Some(t.id);
+        true
+    }
+
+    pub fn sync_active_custom_theme(&mut self) {
+        let Some(id) = self.active_custom_theme.clone() else { return };
+        if let Some(t) = self.custom_themes.iter_mut().find(|t| t.id == id) {
+            t.look = self.look.clone();
+            t.palette = self.custom_palette.clone();
+            t.follow_agent = self.follow_agent;
+            t.font = self.font;
+            t.effects = self.effects.clone();
+        }
+    }
+
+    fn unique_theme_name(&self, wanted: &str, except_id: Option<&str>) -> String {
+        let base = wanted.trim();
+        let base = if base.is_empty() { "Custom theme" } else { base };
+        let mut name = base.to_owned();
+        let mut n = 2;
+        while self.custom_themes.iter().any(|t| {
+            t.name.eq_ignore_ascii_case(&name) && Some(t.id.as_str()) != except_id
+        }) {
+            name = format!("{base} {n}");
+            n += 1;
+        }
+        name
+    }
+
+    fn unique_theme_id(&self) -> String {
+        let mut n = self.custom_themes.len() + 1;
+        loop {
+            let id = format!("custom-{n}");
+            if !self.custom_themes.iter().any(|t| t.id == id) {
+                return id;
+            }
+            n += 1;
+        }
+    }
+
+    pub fn create_custom_theme(&mut self, name: &str) -> String {
+        let id = self.unique_theme_id();
+        let name = self.unique_theme_name(name, None);
+        self.theme = ThemeMode::Custom;
+        let t = CustomTheme {
+            id: id.clone(),
+            name,
+            base: ThemeMode::Custom,
+            look: self.look.clone(),
+            palette: self.custom_palette.clone(),
+            follow_agent: self.follow_agent,
+            font: self.font,
+            effects: self.effects.clone(),
+        };
+        self.custom_themes.push(t);
+        self.active_custom_theme = Some(id.clone());
+        id
+    }
+
+    pub fn fork_current_as_custom(&mut self) -> String {
+        let base = if self.theme == ThemeMode::Custom { ThemeMode::Dark } else { self.theme };
+        let id = self.unique_theme_id();
+        let name = self.unique_theme_name(&format!("{} custom", base.label()), None);
+        let t = CustomTheme {
+            id: id.clone(),
+            name,
+            base: self.theme,
+            look: self.look.clone(),
+            palette: self.custom_palette.clone(),
+            follow_agent: self.follow_agent,
+            font: self.font,
+            effects: self.effects.clone(),
+        };
+        self.custom_themes.push(t);
+        self.active_custom_theme = Some(id.clone());
+        id
+    }
+
+    pub fn rename_custom_theme(&mut self, id: &str, name: &str) {
+        let unique = self.unique_theme_name(name, Some(id));
+        if let Some(t) = self.custom_themes.iter_mut().find(|t| t.id == id) {
+            t.name = unique;
+        }
+    }
+
+    pub fn cycle_theme(&mut self, step: isize) {
+        let len = ThemeMode::ALL.len() + self.custom_themes.len();
+        if len == 0 { return }
+        let pos = if let Some(id) = self.active_custom_theme.as_deref() {
+            self.custom_themes.iter().position(|t| t.id == id).map(|i| ThemeMode::ALL.len() + i)
+        } else {
+            ThemeMode::ALL.iter().position(|t| *t == self.theme)
+        }.unwrap_or(0);
+        let next = (pos as isize + step).rem_euclid(len as isize) as usize;
+        if next < ThemeMode::ALL.len() {
+            self.select_stock_theme(ThemeMode::ALL[next]);
+        } else {
+            let id = self.custom_themes[next - ThemeMode::ALL.len()].id.clone();
+            self.select_custom_theme(&id);
+        }
+    }
+
+    fn repair_custom_themes(&mut self) {
+        let mut i = 0;
+        while i < self.custom_themes.len() {
+            if self.custom_themes[i].id.is_empty()
+                || self.custom_themes.iter().take(i).any(|p| p.id == self.custom_themes[i].id)
+            {
+                self.custom_themes[i].id = self.unique_theme_id();
+            }
+            let id = self.custom_themes[i].id.clone();
+            let raw = self.custom_themes[i].name.clone();
+            self.custom_themes[i].name = self.unique_theme_name(&raw, Some(&id));
+            i += 1;
+        }
+        if let Some(id) = self.active_custom_theme.clone() {
+            if self.select_custom_theme(&id) {
+                return;
+            }
+            self.active_custom_theme = None;
+        }
+        if self.theme == ThemeMode::Custom
+            || self.look != LookPrefs::default()
+            || self.custom_palette != CustomPalette::default()
+            || self.font != FontMode::Default
+            || self.effects != "full"
+            || !self.follow_agent
+        {
+            self.fork_current_as_custom();
+        }
     }
 
     /// The target to fall back to: Phone, or PC when agents run on a PC bridge.
@@ -1283,6 +1480,48 @@ mod tests {
     }
 
     #[test]
+    fn custom_themes_fork_stock_rename_and_never_overwrite() {
+        let mut s = Settings::default();
+        assert_eq!(ThemeMode::ALL.len(), 6);
+        s.look.corners = CornerStyle::Rounded;
+        s.fork_current_as_custom();
+        let first_id = s.active_custom_theme.clone().unwrap();
+        assert_eq!(s.theme, ThemeMode::Dark);
+        s.look.corners = CornerStyle::Sharp;
+        s.sync_active_custom_theme();
+        assert_eq!(s.custom_themes.len(), 1);
+
+        s.select_stock_theme(ThemeMode::Dark);
+        assert_eq!(s.look.corners, CornerStyle::Theme);
+        s.look.corners = CornerStyle::Crisp;
+        s.fork_current_as_custom();
+        let second_id = s.active_custom_theme.clone().unwrap();
+        assert_ne!(first_id, second_id);
+        assert_eq!(s.custom_themes.len(), 2);
+        assert_ne!(s.custom_themes[0].name, s.custom_themes[1].name);
+
+        s.rename_custom_theme(&second_id, &s.custom_themes[0].name.clone());
+        assert_ne!(s.custom_themes[0].name, s.custom_themes[1].name);
+        s.rename_custom_theme(&second_id, "My theme");
+        assert_eq!(s.active_custom().unwrap().name, "My theme");
+
+        s.create_custom_theme("My theme");
+        assert_eq!(s.custom_themes.len(), 3);
+        assert_eq!(s.custom_themes[2].name, "My theme 2");
+        assert_eq!(s.theme, ThemeMode::Custom);
+        assert_ne!(s.active_custom_theme.as_deref(), Some(first_id.as_str()));
+        assert!(s.select_custom_theme(&first_id));
+        assert_eq!(s.look.corners, CornerStyle::Sharp);
+        s.cycle_theme(1);
+        assert_eq!(s.active_custom_theme.as_deref(), Some(second_id.as_str()));
+        s.cycle_theme(2);
+        assert_eq!(s.active_custom_theme, None);
+        assert_eq!(s.theme, ThemeMode::Dark);
+        s.cycle_theme(-1);
+        assert_eq!(s.active_custom().map(|t| t.name.as_str()), Some("My theme 2"));
+    }
+
+    #[test]
     fn pc_bridge_mode_falls_back_to_the_pc() {
         let mut s: Settings = serde_json::from_str(r#"{"activeTarget":"gone","runOnPhone":false}"#).unwrap();
         s.repair();
@@ -1302,6 +1541,7 @@ mod tests {
         s.active_target = id.clone();
         s.set_effects(Effects::Fast);
         s.follow_agent = false;
+        s.fork_current_as_custom();
         s.session_split = 0.65;
         s.composer_collapsed = true;
         s.save(&dir).unwrap();

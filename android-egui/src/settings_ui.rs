@@ -131,6 +131,7 @@ pub struct SettingsSheet {
     pub sync: SyncConfig,
     pub cloud: CloudConfig,
     pub palette: CustomPalette,
+    pub theme_name: String,
     pub editor: String,
     pub pair: String,
     deck_pair: Option<PairingRequest>,
@@ -666,6 +667,7 @@ impl NaronApp {
             sync: settings::ensure_sync_targets(&s.sync),
             cloud: settings::ensure_cloud_locations(&s.cloud),
             palette: s.custom_palette.clone(),
+            theme_name: s.active_custom().map(|t| t.name.clone()).unwrap_or_default(),
             editor: s.editor_pref.clone(),
             pair: String::new(),
             deck_pair: None,
@@ -1250,6 +1252,7 @@ impl NaronApp {
         self.conn.send(self.settings.sync.configure_request());
         self.conn.send(self.settings.cloud.configure_request());
         apply_palette(&mut self.settings.custom_palette, &s.palette);
+        self.settings.sync_active_custom_theme();
         let ed = s.editor.trim();
         self.settings.editor_pref = if ed.is_empty() {
             "auto".into()
@@ -2286,6 +2289,14 @@ impl NaronApp {
 
     fn look_tab(&mut self, ui: &mut Ui, s: &mut SettingsSheet, pal: &Palette) {
         let mut changed = false;
+        let mut theme_switched = false;
+        let start_look = (
+            self.settings.look.clone(),
+            self.settings.custom_palette.clone(),
+            self.settings.follow_agent,
+            self.settings.font,
+            self.settings.effects.clone(),
+        );
         section(ui, pal, |ui| {
             section_head(
                 ui,
@@ -2298,12 +2309,51 @@ impl NaronApp {
             field(ui, pal, &[("Color theme", false)], |ui| {
                 pills_row(ui, |ui| {
                     for t in ThemeMode::ALL {
-                        if peer_pill(ui, pal, t.label(), None, self.settings.theme == t).clicked() {
-                            self.settings.theme = t;
+                        let selected = self.settings.active_custom_theme.is_none() && self.settings.theme == t;
+                        if peer_pill(ui, pal, t.label(), None, selected).clicked() && !selected {
+                            self.settings.select_stock_theme(t);
+                            s.palette = self.settings.custom_palette.clone();
+                            s.theme_name.clear();
+                            theme_switched = true;
                             changed = true;
                         }
                     }
                 });
+            });
+            field(ui, pal, &[("Your themes", false)], |ui| {
+                pills_row(ui, |ui| {
+                    let entries: Vec<_> = self.settings.custom_themes.iter()
+                        .map(|t| (t.id.clone(), t.name.clone(), self.settings.active_custom_theme.as_deref() == Some(t.id.as_str())))
+                        .collect();
+                    for (id, name, selected) in entries {
+                        if peer_pill(ui, pal, &name, None, selected).clicked() && !selected {
+                            self.settings.select_custom_theme(&id);
+                            s.palette = self.settings.custom_palette.clone();
+                            s.theme_name = self.settings.active_custom().map(|c| c.name.clone()).unwrap_or_default();
+                            theme_switched = true;
+                            changed = true;
+                        }
+                    }
+                    if peer_pill(ui, pal, "New theme", Some(Icon::Plus), false).clicked() {
+                        self.settings.create_custom_theme("New theme");
+                        s.palette = self.settings.custom_palette.clone();
+                        s.theme_name = self.settings.active_custom().map(|c| c.name.clone()).unwrap_or_default();
+                        theme_switched = true;
+                        changed = true;
+                    }
+                });
+                if let Some(active_id) = self.settings.active_custom_theme.clone() {
+                    let live = s.fields_live;
+                    let out = input(ui, pal, live, "custom-theme-name", &mut s.theme_name, "Theme name", FieldKind::Text, false);
+                    if out.submitted || crate::style::button(ui, crate::style::ButtonKind::Secondary, None, "Rename theme", pal, true).clicked() {
+                        self.settings.rename_custom_theme(&active_id, &s.theme_name);
+                        if let Some(t) = self.settings.active_custom() {
+                            s.theme_name = t.name.clone();
+                        }
+                        changed = true;
+                    }
+                    hint(ui, pal, "Custom themes store their colours, shapes, backdrop, scale, bubble style, font and effects. Editing a stock theme creates a new theme instead of changing the stock one.");
+                }
             });
             if self.settings.theme == ThemeMode::Custom {
                 // .custom-color-grid of .color-field (hex fields: Android has no colour input)
@@ -2658,6 +2708,26 @@ impl NaronApp {
         });
 
         self.termux_appearance_section(ui, s, pal);
+
+        if !theme_switched {
+            let now_look = (
+                self.settings.look.clone(),
+                self.settings.custom_palette.clone(),
+                self.settings.follow_agent,
+                self.settings.font,
+                self.settings.effects.clone(),
+            );
+            if now_look != start_look {
+                if self.settings.active_custom_theme.is_some() {
+                    self.settings.sync_active_custom_theme();
+                } else {
+                    self.settings.fork_current_as_custom();
+                    s.palette = self.settings.custom_palette.clone();
+                    s.theme_name = self.settings.active_custom().map(|t| t.name.clone()).unwrap_or_default();
+                }
+                changed = true;
+            }
+        }
 
         if changed {
             self.mark_dirty();

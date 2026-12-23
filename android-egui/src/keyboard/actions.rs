@@ -253,9 +253,7 @@ impl NaronApp {
                 self.open_workspace_picker();
             }
             Cmd::Theme(step) => {
-                for _ in 0..if step > 0 { 1 } else { crate::settings::ThemeMode::ALL.len() - 1 } {
-                    self.settings.theme = self.settings.theme.next();
-                }
+                self.settings.cycle_theme(if step > 0 { 1 } else { -1 });
                 self.mark_dirty();
             }
             Cmd::Fold => {

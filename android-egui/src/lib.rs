@@ -1996,20 +1996,29 @@ impl NaronApp {
                 }
             }
             "/theme" => {
-                let next = if rest_text.is_empty() {
-                    Some(self.settings.theme.next())
+                if rest_text.is_empty() {
+                    self.settings.cycle_theme(1);
+                    self.mark_dirty();
+                    self.toast(format!("Theme: {}", self.settings.theme_display_name()));
                 } else {
                     let key = |t: &str| t.to_ascii_lowercase().replace([' ', '-', '_'], "");
                     let want = key(rest_text);
-                    settings::ThemeMode::ALL.into_iter().find(|t| key(t.id()) == want || key(t.label()) == want)
-                };
-                match next {
-                    Some(theme) => {
-                        self.settings.theme = theme;
+                    let custom_id = self.settings.custom_themes.iter()
+                        .find(|t| key(&t.name) == want)
+                        .map(|t| t.id.clone());
+                    let stock = settings::ThemeMode::ALL.into_iter()
+                        .find(|t| key(t.id()) == want || key(t.label()) == want);
+                    if let Some(id) = custom_id {
+                        self.settings.select_custom_theme(&id);
+                        self.mark_dirty();
+                        self.toast(format!("Theme: {}", self.settings.theme_display_name()));
+                    } else if let Some(theme) = stock {
+                        self.settings.select_stock_theme(theme);
                         self.mark_dirty();
                         self.toast(format!("Theme: {}", theme.label()));
+                    } else {
+                        self.toast(format!("Unknown theme: {rest_text}"));
                     }
-                    None => self.toast(format!("Unknown theme: {rest_text}")),
                 }
             }
             "/login" => {
