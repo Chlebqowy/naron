@@ -28,6 +28,7 @@ pub enum Mode {
     Files,
     Editor,
     Terminal,
+    Git,
     Settings,
     /// A modal is open: only Esc (the app's Back handling).
     Overlay,
@@ -41,6 +42,7 @@ pub enum Cmd {
     FilesMode,
     TerminalMode,
     EditorMode,
+    GitMode,
     Settings,
     Usage,
     Workspace,

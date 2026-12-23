@@ -32,6 +32,8 @@ pub enum DiffSource {
     Saved,
     /// Another file loaded for comparison.
     File(String),
+    /// Two explicit revision snapshots (e.g. a commit opened from the Git chart).
+    Commit { old_label: String, new_label: String },
 }
 
 /// Syntax-highlighted byte spans for one line.
@@ -57,6 +59,9 @@ pub struct DiffState {
     pub compare_text: Option<String>,
     pub compare_error: Option<String>,
     compare_req: Option<u64>,
+    /// Explicit `(old, new)` texts when `source == DiffSource::Commit { .. }`.
+    pub commit_old: Option<String>,
+    pub commit_new: Option<String>,
     /// Cached diff document and key `(old_hash, new_hash)` so diffing never runs per frame.
     doc_key: (u64, u64),
     pub doc: Option<DiffDocument>,
@@ -80,6 +85,8 @@ impl DiffState {
         self.compare_text = None;
         self.compare_error = None;
         self.compare_req = None;
+        self.commit_old = None;
+        self.commit_new = None;
         self.doc_key = (0, 0);
         self.doc = None;
         self.syntax = None;
@@ -90,6 +97,24 @@ impl DiffState {
 
     pub fn loading_compare(&self) -> bool {
         self.compare_req.is_some()
+    }
+
+    /// Loads an explicit commit `(old, new)` pair for viewing in Diff mode.
+    pub fn set_commit_diff(
+        &mut self,
+        old_label: String,
+        new_label: String,
+        old_text: String,
+        new_text: String,
+    ) {
+        self.picker_open = false;
+        self.compare_error = None;
+        self.commit_old = Some(old_text);
+        self.commit_new = Some(new_text);
+        self.source = DiffSource::Commit { old_label, new_label };
+        self.scroll = Vec2::ZERO;
+        self.scroll_to_row = None;
+        self.current_hunk = None;
     }
 
     /// Resolves which baseline label and text to compare `draft` against.
@@ -108,6 +133,9 @@ impl DiffState {
                 let label = leaf_name(path).to_owned();
                 let text = self.compare_text.as_deref().unwrap_or("");
                 (label, text)
+            }
+            DiffSource::Commit { old_label, .. } => {
+                (old_label.clone(), self.commit_old.as_deref().unwrap_or(""))
             }
         }
     }

@@ -5,7 +5,7 @@ description: Naron's Files, Editor (Vis/View/Diff/Hex/Term) and Shell tabs, thei
 
 # Files, Editor and Shell tabs
 
-The main tab bar is "Chat", "Files", "Editor", "Shell". On narrow screens only the icons show.
+The main tab bar is "Chat", "Files", "Editor", "Shell", "Git". On narrow screens only the icons show.
 
 All three of these tabs share one toolbar style:
 - **Portrait:** buttons wrap onto several lines.
@@ -162,6 +162,13 @@ A real terminal (VT100, 1500 lines of scrollback) on the bridge machine.
 **Prompt:** Naron's Bash prompt shows `path · git branch (changes) · language ❯`.
 
 **When the process ends:** a strip shows "Session ended (exit N)." with Restart.
+
+## Git
+
+Visualizes the repository's commit and branch graph (`/git`, `Alt+G`).
+- **Changed files card (top):** shows the files modified, added, deleted, or renamed in the last tapped commit with `+N -M` counts. Tapping a file opens its parent-vs-commit diff directly in the Editor's **Diff** viewer.
+- **Commit graph (bottom):** shows curved branch/merge lanes, ref badges (`HEAD`, branches, remotes, tags), commit subjects, and short hashes. Tapping a commit loads its changed files at the top.
+- **Hardware keys:** `↑`/`↓` or `j`/`k` move between commits, `r` refreshes.
 
 ## naron-edit
 

@@ -177,13 +177,14 @@ impl Scope {
     }
 
     fn overlaps(self, other: Self) -> bool {
-        const MODES: [Mode; 7] = [
+        const MODES: [Mode; 8] = [
             Mode::Composer,
             Mode::Conversation,
             Mode::Sidebar,
             Mode::Files,
             Mode::Editor,
             Mode::Terminal,
+            Mode::Git,
             Mode::Settings,
         ];
         MODES.iter().any(|&m| self.matches(m) && other.matches(m))
@@ -240,6 +241,7 @@ pub const BINDINGS: &[BindingDef] = &[
     BindingDef { group: Group::Navigation, label: "Editor (alt)", slash: "", default_key: "F4", scope: Scope::Global, cmd: Cmd::EditorMode, editable: true },
     BindingDef { group: Group::Navigation, label: "Terminal (alt)", slash: "", default_key: "F5", scope: Scope::Global, cmd: Cmd::TerminalMode, editable: true },
     BindingDef { group: Group::Navigation, label: "Files (alt)", slash: "", default_key: "Alt+F", scope: Scope::Global, cmd: Cmd::FilesMode, editable: true },
+    BindingDef { group: Group::Navigation, label: "Git graph", slash: "/git", default_key: "Alt+G", scope: Scope::Global, cmd: Cmd::GitMode, editable: true },
     // Appearance & layout
     BindingDef { group: Group::Appearance, label: "Zoom in", slash: "", default_key: "Alt+Shift+=", scope: Scope::Always, cmd: Cmd::Zoom(1), editable: true },
     BindingDef { group: Group::Appearance, label: "Zoom out", slash: "", default_key: "Alt+Shift+-", scope: Scope::Always, cmd: Cmd::Zoom(-1), editable: true },

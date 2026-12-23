@@ -43,6 +43,7 @@ impl NaronApp {
                 ViewTab::Shell => Mode::Terminal,
                 ViewTab::Editor if self.editor.open_path.is_some() && self.editor.mode == EditorMode::Terminal => Mode::Terminal,
                 ViewTab::Editor => Mode::Editor,
+                ViewTab::Git => Mode::Git,
             }
         }
     }
@@ -117,7 +118,7 @@ impl NaronApp {
                 self.composer.focus_draft = true;
                 true
             }
-            Mode::Conversation | Mode::Sidebar | Mode::Files => true,
+            Mode::Conversation | Mode::Sidebar | Mode::Files | Mode::Git => true,
             Mode::Terminal => {
                 self.send_to_terminal(text);
                 true
@@ -148,6 +149,7 @@ impl NaronApp {
             Mode::Files => !in_field && self.files_key(ctx, key, m),
             Mode::Terminal => !in_field && self.terminal_key(key, m, text),
             Mode::Editor => self.editor_key(ctx, key),
+            Mode::Git => !in_field && self.git_key(key, m),
             Mode::Settings => match key {
                 Key::ArrowUp | Key::ArrowDown if !in_field => {
                     scroll_by(ctx, if key == Key::ArrowUp { -0.25 } else { 0.25 });
@@ -231,6 +233,8 @@ impl NaronApp {
                 self.go_view(ctx, ViewTab::Editor);
                 self.editor.focus_text = true;
             }
+            Cmd::GitMode if mode == Mode::Git => self.composer_mode(ctx),
+            Cmd::GitMode => self.go_view(ctx, ViewTab::Git),
             Cmd::Settings if mode == Mode::Settings => self.close_sheet(ctx),
             Cmd::Settings => {
                 self.leave_field(ctx);
@@ -560,6 +564,31 @@ impl NaronApp {
         self.keys.reveal = true;
         ctx.request_repaint();
         true
+    }
+
+    fn git_key(&mut self, key: Key, m: Modifiers) -> bool {
+        if m.ctrl || m.alt || m.command {
+            return false;
+        }
+        match key {
+            Key::ArrowDown | Key::J => {
+                if let Some(h) = self.git_chart.move_selection(1) {
+                    self.request_commit_files(&h);
+                }
+                true
+            }
+            Key::ArrowUp | Key::K => {
+                if let Some(h) = self.git_chart.move_selection(-1) {
+                    self.request_commit_files(&h);
+                }
+                true
+            }
+            Key::R => {
+                self.refresh_git_chart();
+                true
+            }
+            _ => false,
+        }
     }
 
     fn files_key(&mut self, ctx: &Context, key: Key, m: Modifiers) -> bool {

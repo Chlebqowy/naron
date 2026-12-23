@@ -29,6 +29,7 @@ mod drawer;
 mod filename_colors;
 mod editor;
 mod external_open;
+mod git_chart;
 pub mod fonts;
 pub mod fx;
 mod guide;
@@ -133,6 +134,7 @@ pub enum ViewTab {
     Files,
     Editor,
     Shell,
+    Git,
 }
 
 /// A short message at the bottom (web `showToast`).
@@ -173,6 +175,7 @@ pub struct NaronApp {
     agent_term: terminal::TerminalSession,
     show_agent_tui: bool,
     editor: editor::EditorState,
+    git_chart: git_chart::GitChartState,
     pending_prompt: Option<(Backend, String)>,
     pending_prompt_req: Option<u64>,
     skill_request: Option<(u64, Instant)>,
@@ -301,6 +304,7 @@ impl NaronApp {
             agent_term: terminal::TerminalSession::new(),
             show_agent_tui: false,
             editor: editor::EditorState::default(),
+            git_chart: git_chart::GitChartState::default(),
             pending_prompt: None,
             pending_prompt_req: None,
             skill_request: None,
@@ -498,6 +502,13 @@ impl eframe::App for NaronApp {
         self.handle_composer_events(&events);
         self.flow_ingest(&events);
         self.handle_editor_events(&events);
+        let (git_diff, git_toast) = self.git_chart.ingest(&events);
+        if let Some(msg) = git_toast {
+            self.toast(msg);
+        }
+        if let Some(d) = git_diff {
+            self.open_commit_diff(&d.full_path, &d.old_label, &d.new_label, &d.old_content, &d.new_content);
+        }
         self.ingest_settings(&events);
         self.drawer_ingest(&events);
         self.poll_images(&events, &ctx);
@@ -780,19 +791,20 @@ impl NaronApp {
             28.0
         };
 
-        // Right-aligned `.segmented.segmented-compact` (Chat · Files · Editor · Shell)
-        let tabs: [(ViewTab, Icon, &str, &str); 4] = [
+        // Right-aligned `.segmented.segmented-compact` (Chat · Files · Editor · Shell · Git)
+        let tabs: [(ViewTab, Icon, &str, &str); 5] = [
             (ViewTab::Chat, Icon::Chat, "Chat", "Chat conversation"),
             (ViewTab::Files, Icon::Folder, "Files", "File Manager"),
             (ViewTab::Editor, Icon::Code, "Editor", "File editor"),
             (ViewTab::Shell, Icon::Shell, "Shell", "Native interactive shell"),
+            (ViewTab::Git, Icon::Branch, "Git", "Git commit graph"),
         ];
         let seg_h = if compact { 32.0 } else { 38.0 };
         let seg_pad = 2.0;
         let seg_gap = 1.0;
         let btn_h = seg_h - seg_pad * 2.0;
-        let btn_widths: [f32; 4] = if wide { [64.0, 62.0, 70.0, 62.0] } else { [34.0, 34.0, 34.0, 34.0] };
-        let seg_w: f32 = seg_pad * 2.0 + btn_widths.iter().sum::<f32>() + seg_gap * 3.0;
+        let btn_widths: [f32; 5] = if wide { [64.0, 62.0, 70.0, 62.0, 52.0] } else { [32.0, 32.0, 32.0, 32.0, 32.0] };
+        let seg_w: f32 = seg_pad * 2.0 + btn_widths.iter().sum::<f32>() + seg_gap * 4.0;
         let seg_rect = Rect::from_min_size(pos2(inner.right() - seg_w, inner.center().y - seg_h / 2.0), vec2(seg_w, seg_h));
 
         let p = ui.painter();
@@ -803,7 +815,7 @@ impl NaronApp {
             sx += width + seg_gap;
             rect
         });
-        let buttons = std::array::from_fn::<_, 4, _>(|index| {
+        let buttons = std::array::from_fn::<_, 5, _>(|index| {
             ui.interact(
                 rects[index],
                 egui::Id::unique(("topbar-tab", index)),
@@ -1377,6 +1389,9 @@ impl NaronApp {
                 ViewTab::Editor => {
                     self.editor_view(ui, pal, show_native_fields);
                 }
+                ViewTab::Git => {
+                    self.git_chart_view(ui, pal);
+                }
             }
         });
 
@@ -1539,6 +1554,7 @@ impl NaronApp {
                     self.shells.disconnect();
                     self.agent_term.disconnect();
                     self.editor.reset_for_connection();
+                    self.git_chart.reset_for_connection();
                 }
                 _ => {}
             }
@@ -2064,6 +2080,7 @@ impl NaronApp {
             }
             "/files" => self.active_tab = ViewTab::Files,
             "/shell" => self.active_tab = ViewTab::Shell,
+            "/git" => self.active_tab = ViewTab::Git,
             "/edit" | "/open" | "/editor" => self.open_editor_tab(rest_text, editor::EditorMode::Visual),
             "/settings" => match rest.first() {
                 None => self.open_settings(SettingsTab::Accounts),

@@ -406,6 +406,10 @@ fn build(state: &str, now: f64) -> Snapshot {
             s.tab = ViewTab::Files;
             s.chat.push(plan);
         }
+        "git" => {
+            s.tab = ViewTab::Git;
+            s.chat.push(plan);
+        }
         "editor-home" => {
             s.tab = ViewTab::Editor;
             s.chat.push(plan);
@@ -577,6 +581,9 @@ impl NaronApp {
             app.editor.demo_tools(&opts.editor_bar);
         } else if matches!(snap.tab, ViewTab::Files | ViewTab::Editor) {
             app.editor.initialized_browser_demo();
+        }
+        if snap.tab == ViewTab::Git {
+            app.git_chart.load_demo();
         }
 
         match opts.open {

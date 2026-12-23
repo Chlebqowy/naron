@@ -228,6 +228,21 @@ pub fn cmd_exec(kind: &str, command: Option<&str>, args: Option<&[String]>, cwd:
     obj("cmd:exec", json!({"kind": kind, "command": command, "args": args, "cwd": cwd}))
 }
 
+/// Reply: `git:log {root, headBranch, headHash, commits, refs}` (or `error`).
+pub fn git_log(cwd: Option<&str>, limit: usize) -> Value {
+    obj("git:log", json!({"cwd": cwd, "limit": limit}))
+}
+
+/// Reply: `git:commit_files {hash, files}` (or `error`).
+pub fn git_commit_files(cwd: Option<&str>, hash: &str) -> Value {
+    obj("git:commit_files", json!({"cwd": cwd, "hash": hash}))
+}
+
+/// Reply: `git:file_diff {hash, path, fullPath, oldLabel, newLabel, oldContent, newContent}` (or `error`).
+pub fn git_file_diff(cwd: Option<&str>, hash: &str, path: &str, old_path: Option<&str>) -> Value {
+    obj("git:file_diff", json!({"cwd": cwd, "hash": hash, "path": path, "oldPath": old_path}))
+}
+
 pub fn bridge_restart() -> Value {
     obj("bridge:restart", json!({}))
 }

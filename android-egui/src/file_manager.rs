@@ -14,7 +14,7 @@ use egui::{Color32, CornerRadius, Rect, RichText, Sense, pos2, vec2};
 use naron_proto::request;
 
 #[path = "file_manager/ls_colors.rs"]
-pub(super) mod ls_colors;
+pub(crate) mod ls_colors;
 
 impl NaronApp {
     pub(crate) fn browse_editor_dir(&mut self, target: Option<&str>) {

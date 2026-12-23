@@ -16,7 +16,7 @@ use crate::connection::{Connection, FileHost, Status};
 use crate::fonts::{Family, TextStyle, Weight};
 use crate::fx::{self, Fx};
 #[path = "file_manager.rs"]
-mod file_manager;
+pub(crate) mod file_manager;
 #[path = "hex_editor.rs"]
 mod hex_editor;
 mod bars;
@@ -709,7 +709,7 @@ fn parse_entries(v: Option<&Value>, dirs: bool) -> Vec<FsEntry> {
         .unwrap_or_default()
 }
 
-fn leaf_name(p: &str) -> &str {
+pub(crate) fn leaf_name(p: &str) -> &str {
     p.rsplit(['/', '\\']).find(|s| !s.is_empty()).unwrap_or(p)
 }
 
@@ -747,6 +747,37 @@ impl NaronApp {
         if !clean.is_empty() {
             self.open_editor_file(clean, mode);
         }
+    }
+
+    /// Opens a commit's `(old, new)` snapshot directly in the Editor's Diff viewer.
+    pub(crate) fn open_commit_diff(
+        &mut self,
+        full_path: &str,
+        old_label: &str,
+        new_label: &str,
+        old_content: &str,
+        new_content: &str,
+    ) {
+        if self.editor.protected() {
+            self.toast("Save the current file before opening another diff");
+            return;
+        }
+        self.editor.close_file();
+        crate::platform::hide_keyboard();
+        self.editor.bind_host(&self.conn);
+        self.editor.open_path = Some(full_path.to_owned());
+        self.editor.selected_file = Some(full_path.to_owned());
+        self.editor.load_text(new_content);
+        self.editor.unreadable = false;
+        self.editor.file_error = None;
+        self.editor.mode = EditorMode::Diff;
+        self.editor.diff.set_commit_diff(
+            old_label.to_owned(),
+            new_label.to_owned(),
+            old_content.to_owned(),
+            new_content.to_owned(),
+        );
+        self.active_tab = crate::ViewTab::Editor;
     }
 
     pub(crate) fn open_editor_file(&mut self, path: &str, mode: EditorMode) {

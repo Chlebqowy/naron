@@ -26,6 +26,7 @@ It bundles or depends on the following open-source libraries, all under MIT-comp
 - **winit / android-activity / jni / ndk-context** — MIT / Apache-2.0 License.
 - **pulldown-cmark** — MIT License — CommonMark parsing.
 - **fastframe-ui-diff** (`android-egui/src/editor/diff/`, adapted from `crates/fastframe-ui-diff` in github.com/crmne/fastframe) — MIT License — Copyright (c) 2026 Carmine Paolino. Line/word diff document, folding and diff row layout.
+- **serie** (`core/naron-core/src/git_graph.rs`, adapted from `src/graph/calc.rs` in github.com/lusingander/serie) — MIT License — Copyright (c) 2024 Kyosuke Fujimoto. Git commit graph lane and merge-edge layout engine.
 - **similar** (`similar`) — Apache License 2.0 — Copyright Armin Ronacher, Pierre-Étienne Meunier, Brandon Williams and contributors. Myers line and word diffing used by the editor's Diff mode.
 - **syntect** — MIT License — syntax and theme assets for fenced code.
 - **tokio / tokio-tungstenite** — MIT License — async runtime and WebSocket client.

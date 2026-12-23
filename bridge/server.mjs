@@ -5809,6 +5809,152 @@ function gitHeadContent(file) {
   });
 }
 
+function runGitBuf(dir, args, maxBuffer = 4 * 1024 * 1024) {
+  return new Promise((resolve) => {
+    execFile(
+      'git',
+      ['-C', dir, ...args],
+      { maxBuffer, encoding: 'buffer', timeout: 15000, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } },
+      (error, stdout, stderr) => resolve({ ok: !error, stdout: stdout || Buffer.alloc(0), stderr: stderr || Buffer.alloc(0) }),
+    );
+  });
+}
+
+async function gitRepoLog(cwd, rawLimit) {
+  const dir = resolveUserDirPath(cwd, config.workspaceRoot);
+  const top = await runGitBuf(dir, ['rev-parse', '--show-toplevel']);
+  if (!top.ok) return { error: 'Not a git repository', cwd: dir };
+  const root = top.stdout.toString('utf8').trim();
+  const limit = Math.max(1, Math.min(500, Number(rawLimit) || 250));
+  const [sym, headRev, refsRes, logRes] = await Promise.all([
+    runGitBuf(root, ['symbolic-ref', '--short', 'HEAD']),
+    runGitBuf(root, ['rev-parse', '--verify', 'HEAD']),
+    runGitBuf(root, ['for-each-ref', '--format=%(refname)%09%(objectname)%09%(*objectname)', 'refs/heads', 'refs/remotes', 'refs/tags']),
+    runGitBuf(root, ['log', '--all', '--date-order', `--max-count=${limit}`, '--format=%H%x1f%P%x1f%an%x1f%as%x1f%s%x1e']),
+  ]);
+  const headBranch = sym.ok ? sym.stdout.toString('utf8').trim() || null : null;
+  const headHash = headRev.ok ? headRev.stdout.toString('utf8').trim() || null : null;
+  const refs = [];
+  if (refsRes.ok) {
+    for (const line of refsRes.stdout.toString('utf8').split('\n')) {
+      if (!line) continue;
+      const [refname, obj, peeled] = line.split('\t');
+      const target = peeled || obj;
+      if (!refname || !target) continue;
+      if (refname.startsWith('refs/heads/')) refs.push({ kind: 'branch', name: refname.slice(11), target });
+      else if (refname.startsWith('refs/remotes/') && !refname.endsWith('/HEAD')) refs.push({ kind: 'remote', name: refname.slice(13), target });
+      else if (refname.startsWith('refs/tags/')) refs.push({ kind: 'tag', name: refname.slice(10), target });
+    }
+  }
+  const commits = [];
+  if (logRes.ok) {
+    for (const rec of logRes.stdout.toString('utf8').split('\x1e')) {
+      const trimmed = rec.replace(/^\r?\n/, '');
+      if (!trimmed) continue;
+      const [hash, parentsRaw, author, date, subject] = trimmed.split('\x1f');
+      if (!hash) continue;
+      commits.push({
+        hash,
+        parents: parentsRaw ? parentsRaw.split(' ').filter(Boolean) : [],
+        author: author || '',
+        date: date || '',
+        subject: (subject || '').trim(),
+      });
+    }
+  }
+  return { root, headBranch, headHash, commits, refs };
+}
+
+async function gitCommitFiles(cwd, rawHash) {
+  const hash = String(rawHash || '').trim();
+  if (!/^[0-9a-f]{4,64}$/i.test(hash)) return { hash, error: 'Invalid commit hash' };
+  const dir = resolveUserDirPath(cwd, config.workspaceRoot);
+  const top = await runGitBuf(dir, ['rev-parse', '--show-toplevel']);
+  if (!top.ok) return { hash, error: 'Not a git repository' };
+  const root = top.stdout.toString('utf8').trim();
+  const [stRes, numRes] = await Promise.all([
+    runGitBuf(root, ['diff-tree', '--no-commit-id', '-r', '--root', '-m', '--first-parent', '-M', '--name-status', '-z', hash]),
+    runGitBuf(root, ['diff-tree', '--no-commit-id', '-r', '--root', '-m', '--first-parent', '-M', '--numstat', '-z', hash]),
+  ]);
+  if (!stRes.ok) return { hash, error: stRes.stderr.toString('utf8').trim() || 'Could not inspect commit' };
+  const stats = new Map();
+  if (numRes.ok) {
+    const parts = numRes.stdout.toString('utf8').split('\0');
+    for (let i = 0; i < parts.length; i++) {
+      const tok = parts[i];
+      if (!tok) continue;
+      const cols = tok.split('\t');
+      if (cols.length < 3) continue;
+      const add = /^\d+$/.test(cols[0]) ? Number(cols[0]) : null;
+      const del = /^\d+$/.test(cols[1]) ? Number(cols[1]) : null;
+      let filePath = cols[2];
+      if (!filePath && i + 2 < parts.length) {
+        i += 2;
+        filePath = parts[i];
+      }
+      if (filePath) stats.set(filePath, { add, del });
+    }
+  }
+  const files = [];
+  const parts = stRes.stdout.toString('utf8').split('\0');
+  for (let i = 0; i < parts.length; i++) {
+    const code = parts[i];
+    if (!code) continue;
+    const status = code[0];
+    if (status === 'R' || status === 'C') {
+      const oldPath = parts[++i] || '';
+      const newPath = parts[++i] || '';
+      if (!newPath) continue;
+      const s = stats.get(newPath);
+      files.push({ status, path: newPath, oldPath, additions: s?.add ?? null, deletions: s?.del ?? null });
+    } else {
+      const filePath = parts[++i] || '';
+      if (!filePath) continue;
+      const s = stats.get(filePath);
+      files.push({ status, path: filePath, additions: s?.add ?? null, deletions: s?.del ?? null });
+    }
+  }
+  return { hash, files };
+}
+
+async function gitCommitFileDiff(cwd, rawHash, rawPath, rawOldPath) {
+  const hash = String(rawHash || '').trim();
+  const relPath = String(rawPath || '').replace(/^\/+/, '');
+  const oldRel = String(rawOldPath || relPath).replace(/^\/+/, '');
+  if (!/^[0-9a-f]{4,64}$/i.test(hash) || !relPath || relPath.includes('\0') || oldRel.includes('\0')) {
+    return { hash, path: relPath, error: 'Invalid commit or file path' };
+  }
+  const dir = resolveUserDirPath(cwd, config.workspaceRoot);
+  const top = await runGitBuf(dir, ['rev-parse', '--show-toplevel']);
+  if (!top.ok) return { hash, path: relPath, error: 'Not a git repository' };
+  const root = top.stdout.toString('utf8').trim();
+  const short = hash.slice(0, 7);
+  const parentRes = await runGitBuf(root, ['rev-parse', '--verify', '--quiet', `${hash}^`]);
+  const parentHash = parentRes.ok ? parentRes.stdout.toString('utf8').trim() : null;
+  const readBlob = async (rev, p) => {
+    if (!rev) return { text: '', missing: true };
+    const res = await runGitBuf(root, ['show', `${rev}:${p}`], 2 * 1024 * 1024);
+    if (!res.ok) return { text: '', missing: true };
+    if (res.stdout.length > 2 * 1024 * 1024 || res.stdout.includes(0) || !isUtf8(res.stdout)) {
+      return { binary: true };
+    }
+    return { text: res.stdout.toString('utf8'), missing: false };
+  };
+  const [oldBlob, newBlob] = await Promise.all([readBlob(parentHash, oldRel), readBlob(hash, relPath)]);
+  if (oldBlob.binary || newBlob.binary) {
+    return { hash, path: relPath, error: 'Binary or oversized file cannot be shown in Diff viewer.' };
+  }
+  return {
+    hash,
+    path: relPath,
+    fullPath: path.join(root, relPath),
+    oldLabel: parentHash ? `${parentHash.slice(0, 7)} (parent)` : 'empty',
+    newLabel: short,
+    oldContent: oldBlob.text,
+    newContent: newBlob.text,
+  };
+}
+
 function resolveUserDirPath(rawPath, baseCwd) {
   const s = String(rawPath || '').trim();
   if (!s) return path.resolve(baseCwd || config.workspaceRoot || os.homedir());
@@ -8985,6 +9131,18 @@ wssAcp.on('connection', (ws, req) => {
         case 'file:baseline': { // the diff gutter: the file as committed
           const full = resolveUserFilePath(msg.path, msg.cwd || config.workspaceRoot);
           reply({ type: 'file:baseline', path: full, content: await gitHeadContent(full) });
+          break;
+        }
+        case 'git:log': {
+          reply({ type: 'git:log', ...(await gitRepoLog(msg.cwd, msg.limit)) });
+          break;
+        }
+        case 'git:commit_files': {
+          reply({ type: 'git:commit_files', ...(await gitCommitFiles(msg.cwd, msg.hash)) });
+          break;
+        }
+        case 'git:file_diff': {
+          reply({ type: 'git:file_diff', ...(await gitCommitFileDiff(msg.cwd, msg.hash, msg.path, msg.oldPath)) });
           break;
         }
 

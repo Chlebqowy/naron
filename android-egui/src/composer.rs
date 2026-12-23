@@ -430,6 +430,7 @@ pub const SLASH_COMMANDS: &[SlashCommand] = &[
     SlashCommand { name: "/resend", description: "Send the messages the agent hasn't seen (Alt+Enter)", hint: None },
     SlashCommand { name: "/rollover", description: "Hand the work over to a fresh session", hint: None },
     SlashCommand { name: "/shell", description: "Open the Shell tab (full terminal)", hint: None },
+    SlashCommand { name: "/git", description: "Open the Git commit graph tab", hint: None },
     SlashCommand { name: "/reconnect", description: "Restart / reconnect bridge", hint: None },
     SlashCommand { name: "/update-bridge", description: "Re-run termux-setup.sh and restart Termux bridge", hint: None },
     // Agent slash commands (forwarded to active backend)

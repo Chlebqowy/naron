@@ -36,7 +36,7 @@ Naron handles the commands below itself, so they never reach the agent. Any othe
 | `/mode <id>` | Sets the approval mode (see below). Shortcuts: `/auto`, `/manual`, `/accept-edits`. |
 | `/effort <level>` | Sets reasoning effort |
 | `/edit <path>`, `/open <path>`, `/editor [path]` | Opens a file in the Editor tab (Vis mode). `/editor` with no path just shows the Editor tab. |
-| `/files`, `/shell`, `/terminal` | Switches to the Files or Shell tab |
+| `/files`, `/shell`, `/terminal`, `/git` | Switches to the Files, Shell, or Git tab |
 | `/settings [tab]` | Opens Settings, on the named tab if given (`accounts`, `agents`, `bridges`, `editor`, `keys`, `look`, `conversation-ui`, `sync`, `about`) |
 | `/resume` | Opens the Sessions list (same as `Ctrl+S`) |
 | `/continue` | Opens the current agent's latest session (in the current folder if it has one there). Runs in the app only. |
