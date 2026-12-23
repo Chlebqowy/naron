@@ -800,6 +800,82 @@ function codexEffortArgs(model, effort) {
   return ['-c', `model_reasoning_effort="${effort}"`];
 }
 
+// What new Kimi sessions start with if the account has it (Plus members and above).
+const KIMI_DEFAULT_MODEL = 'kimi-code/k3.2-flash';
+const KIMI_EFFORTS = ['low', 'high', 'max'];
+const KIMI_DEFAULT_MODELS = [
+  { id: KIMI_DEFAULT_MODEL, name: 'K3.2 Flash', efforts: KIMI_EFFORTS },
+  { id: 'kimi-code/k3.1-pro', name: 'K3.1 Pro', efforts: KIMI_EFFORTS },
+  { id: 'kimi-code/k3.1-pro-highspeed', name: 'K3.1 Pro Highspeed', efforts: KIMI_EFFORTS },
+  { id: 'kimi-code/k3', name: 'K3', efforts: KIMI_EFFORTS },
+  { id: 'kimi-code/kimi-for-coding', name: 'K2.8 Preview', efforts: KIMI_EFFORTS },
+];
+
+// The CLI's own list (`kimi provider list --json`, as Acrux reads it); the list above until it answers.
+let kimiCatalog = null;
+let kimiCatalogAt = 0;
+let kimiCatalogRun = null;
+const kimiModelList = () => kimiCatalog || KIMI_DEFAULT_MODELS;
+
+/** Takes nothing but the models: the same output holds the providers' keys. */
+function parseKimiCatalog(stdout) {
+  const rows = JSON.parse(stdout)?.models;
+  if (!rows || typeof rows !== 'object') throw new Error('missing Kimi models');
+  return Object.entries(rows).map(([id, row]) => ({
+    id,
+    name: row?.displayName || id,
+    efforts: Array.isArray(row?.supportEfforts) ? row.supportEfforts : [],
+    ...(Array.isArray(row?.capabilities) && { images: row.capabilities.includes('image_in') }),
+  })).sort((a, b) => Number(b.id === KIMI_DEFAULT_MODEL) - Number(a.id === KIMI_DEFAULT_MODEL));
+}
+
+/** Reads the list in the background, at most every 10 minutes, and tells the clients of changes. */
+function refreshKimiModels(force = false) {
+  if (kimiCatalogRun || (!force && Date.now() - kimiCatalogAt < 600_000)) return;
+  kimiCatalogAt = Date.now();
+  const options = { env: agentEnv(), timeout: 20_000, maxBuffer: 8 * 1024 * 1024, windowsHide: true, shell: process.platform === 'win32' };
+  kimiCatalogRun = execFile(config.kimiBin, ['provider', 'list', '--json'], options, (err, stdout) => {
+    kimiCatalogRun = null;
+    try {
+      // Not `err.message` or the output: either may carry a key.
+      if (err) throw new Error(`kimi provider list failed (${err.code ?? err.signal ?? 'error'})`);
+      const models = parseKimiCatalog(stdout);
+      if (!models.length || JSON.stringify(models) === JSON.stringify(kimiCatalog)) return;
+      kimiCatalog = models;
+      for (const session of acp.sessions.values()) if (session.backend === 'kimi') session.availableModels = models;
+      acp.broadcast({ type: 'models:list', backend: 'kimi', models });
+    } catch (error) {
+      bridgeLog('kimi', `model list: ${error instanceof SyntaxError ? 'not JSON' : String(error?.message || error).slice(0, 200)}`);
+    }
+  });
+}
+
+/** The models and the current one a `kimi acp` session reports (`models` before Kimi Code 2). */
+function kimiSessionModels(res) {
+  const option = (Array.isArray(res?.configOptions) ? res.configOptions : []).find((o) => o?.category === 'model');
+  if (!option) {
+    const models = Array.isArray(res?.models?.availableModels) ? res.models.availableModels : [];
+    return { models, current: res?.models?.currentModelId || '' };
+  }
+  const known = new Map(kimiModelList().map((m) => [m.id, m]));
+  const models = (option.options || []).filter((o) => o?.value)
+    .map((o) => known.get(o.value) || { id: o.value, name: o.name || o.value, efforts: [] });
+  return { models, current: option.currentValue || '' };
+}
+
+/** `wanted` as the account's own model id, also from the direct API's name (`kimi-k3.1-pro`). */
+function findKimiModel(models, wanted) {
+  const ids = models.map((m) => String(m?.id || m?.modelId || ''));
+  const id = String(wanted || '').trim();
+  return id ? ids.find((i) => i === id) || ids.find((i) => i === `kimi-code/${id.replace(/^kimi-/, '')}`) || '' : '';
+}
+
+/** The thinking level to send: the chosen one, else the middle one the app shows. Some models have none. */
+function kimiEffort(model, effort) {
+  const levels = kimiModelList().find((m) => m.id === model)?.efforts || [];
+  return levels.includes(effort) ? effort : levels[(levels.length - 1) >> 1] || '';
+}
+
 const LOCAL_DEFAULT_MODELS = [
   { id: 'gemma4:12b', name: 'Gemma 4 12B (Ollama)' },
   { id: 'coder', name: 'Qwen2.5-Coder 14B (coder)', images: false },
@@ -3846,13 +3922,14 @@ class AcpManager {
         mode: naronMode,
         effort: effort || 'medium',
         availableModes: KIMI_MODES,
-        model: model || res?.models?.currentModelId || '',
-        availableModels: Array.isArray(res?.models?.availableModels) ? res.models.availableModels : [],
+        model: '',
+        availableModels: [],
         usage: null,
         createdAt: Date.now(),
         updatedAt: Date.now(),
         events: [],
       };
+      await this._applyKimiChoice(session, res, model, KIMI_DEFAULT_MODEL);
       this.sessions.set(session.id, session);
       this._saveSessionsNow();
       this.broadcast({ type: 'sessions:list', sessions: this.listSessions() });
@@ -4530,12 +4607,13 @@ ${msg}`);
     let acpSessionId = backend === 'kimi' ? session.kimiAcpSessionId : sessionId;
     if (session._needsAgyLoad) {
       let currentAcpMode = null;
+      let opened = null;
       try {
-        const loaded = await this.request('session/load', { sessionId: acpSessionId, cwd: session.cwd, mcpServers: [] }, 30000, backend);
+        const loaded = opened = await this.request('session/load', { sessionId: acpSessionId, cwd: session.cwd, mcpServers: [] }, 30000, backend);
         currentAcpMode = loaded?.modes?.currentModeId || null;
       } catch {
         // Fallback: start a fresh ACP session under the existing Naron metadata.
-        const fresh = await this.request('session/new', { cwd: session.cwd, mcpServers: [] }, 30000, backend);
+        const fresh = opened = await this.request('session/new', { cwd: session.cwd, mcpServers: [] }, 30000, backend);
         currentAcpMode = fresh?.modes?.currentModeId || 'default';
         if (backend === 'kimi') {
           session.kimiAcpSessionId = acpSessionId = fresh?.sessionId || acpSessionId;
@@ -4555,6 +4633,7 @@ ${msg}`);
           await this.request('session/set_mode', { sessionId: acpSessionId, modeId: acpMode }, 15000, backend);
         } catch {}
       }
+      if (backend === 'kimi') await this._applyKimiChoice(session, opened, session.model);
     }
     this.broadcast({ type: 'acp:prompt_started', sessionId, text });
     if (backend === 'agy') ensureAgySubagentState(session, { seekEnd: true });
@@ -5136,6 +5215,33 @@ ${msg}`);
     return res;
   }
 
+  /** Gives a Kimi session that was just opened its model (the first of `wanted` the account has) and effort. */
+  async _applyKimiChoice(session, res, ...wanted) {
+    const { models, current } = kimiSessionModels(res);
+    if (models.length) session.availableModels = models;
+    session.model = current || session.model;
+    const model = wanted.map((id) => findKimiModel(models, id)).find(Boolean);
+    if (model && model !== current) {
+      try {
+        await this.request('session/set_model', { sessionId: session.kimiAcpSessionId, modelId: model }, 15000, 'kimi');
+        session.model = model;
+      } catch (err) {
+        bridgeLog('kimi', `model: ${String(err?.message || err).slice(0, 200)}`);
+      }
+    }
+    await this._sendKimiEffort(session);
+  }
+
+  async _sendKimiEffort(session) {
+    const value = kimiEffort(session.model, session.effort);
+    if (!value || session._needsAgyLoad) return;
+    try {
+      await this.request('session/set_config_option', { sessionId: session.kimiAcpSessionId, configId: 'thinking', value }, 15000, 'kimi');
+    } catch (err) {
+      bridgeLog('kimi', `effort: ${String(err?.message || err).slice(0, 200)}`);
+    }
+  }
+
   async setModel(sessionId, modelId, backend = 'agy') {
     const s = this.sessions.get(sessionId);
     const effectiveBackend = s?.backend || backend;
@@ -5159,10 +5265,15 @@ ${msg}`);
       this.broadcast({ type: 'sessions:list', sessions: this.listSessions() });
       return { ok: true };
     }
-    await this.ensureStarted(effectiveBackend);
-    const acpSessionId = effectiveBackend === 'kimi' ? s?.kimiAcpSessionId : sessionId;
-    const res = await this.request('session/set_model', { sessionId: acpSessionId, modelId }, 15000, effectiveBackend);
+    let res = { ok: true };
+    // A saved Kimi session gets its model when it is opened.
+    if (!(effectiveBackend === 'kimi' && s?._needsAgyLoad)) {
+      await this.ensureStarted(effectiveBackend);
+      const acpSessionId = effectiveBackend === 'kimi' ? s?.kimiAcpSessionId : sessionId;
+      res = await this.request('session/set_model', { sessionId: acpSessionId, modelId }, 15000, effectiveBackend);
+    }
     if (s) s.model = modelId;
+    if (s && effectiveBackend === 'kimi') await this._sendKimiEffort(s);
     this._saveSessionsNow();
     this.broadcast({ type: 'sessions:list', sessions: this.listSessions() });
     return res;
@@ -5172,6 +5283,7 @@ ${msg}`);
     const s = this.sessions.get(sessionId);
     if (s && s.effort !== effort) {
       s.effort = effort;
+      if (s.backend === 'kimi') await this._sendKimiEffort(s);
       // Claude takes effort as a launch flag: restart its worker so the next turn resumes
       // (--resume keeps the conversation) with the new --effort.
       const client = this.claudeClients.get(sessionId);
@@ -5439,21 +5551,6 @@ function flowUnpause() {
 
 /** Moonshot's official package; `--force` takes `kimi` back from the unscoped `kimi-code`. */
 const KIMI_NPM_INSTALL = ['install', '-g', '--force', '@moonshot-ai/kimi-code@latest'];
-
-function kimiModelList() {
-  const models = [];
-  const seen = new Set();
-  for (const session of acp.sessions.values()) {
-    if (session.backend !== 'kimi') continue;
-    for (const model of session.availableModels || []) {
-      const id = String(model?.id || model?.modelId || '');
-      if (!id || seen.has(id)) continue;
-      seen.add(id);
-      models.push(model);
-    }
-  }
-  return models;
-}
 
 // Auth helper
 function presentedTokens(req) {
@@ -8228,6 +8325,7 @@ wssAcp.on('connection', (ws, req) => {
   const codexAvailable = codexStatus.available;
   const kimiAvailable = kimiStatus.available;
   if (codexAvailable) refreshCodexModels();
+  if (kimiAvailable) refreshKimiModels();
   if (currentAvailable) acp.prewarm();
   const initialErrors = agentErrorsFrom({ agy: agyStatus, claude: claudeStatus, codex: codexStatus, kimi: kimiStatus });
   const initialAgyError = initialErrors.agy;

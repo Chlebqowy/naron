@@ -23,6 +23,7 @@ description: Naron's main screen - top bar, session drawer, workspace bar, chat 
 **Agent chip**
 - Shows agy, Claude, Codex, Kimi, or Local (PC bridges only).
 - New Codex chats default to GPT-6.3 Astra unless a model is already selected or configured.
+- New Kimi chats default to K3.2 Flash in the same way, if the Kimi account has it (Plus and above); otherwise Kimi's own default is used.
 - Tap it to cycle to the next agent. This starts a fresh session view.
 - The chip is dimmed if that agent isn't installed or set up.
 

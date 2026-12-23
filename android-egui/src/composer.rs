@@ -148,7 +148,8 @@ pub fn agent_mode(backend: Backend, mode: &str) -> AgentMode {
 
 pub fn default_efforts_for(backend: Backend) -> Option<&'static [&'static str]> {
     match backend {
-        Backend::Agy | Backend::Claude | Backend::Kimi => Some(&["low", "medium", "high", "xhigh", "max"]),
+        Backend::Agy | Backend::Claude => Some(&["low", "medium", "high", "xhigh", "max"]),
+        Backend::Kimi => Some(&["low", "high", "max"]),
         Backend::Codex => Some(&["low", "medium", "high"]),
         Backend::Local => None,
     }
@@ -326,8 +327,11 @@ pub fn fallback_models_for(backend: Backend) -> &'static [FallbackModel] {
             },
         ],
         Backend::Kimi => &[
-            FallbackModel { id: "kimi-k2.5", label: "Kimi K2.5", mode: None, via: None },
-            FallbackModel { id: "kimi-k2-0905-preview", label: "Kimi K2", mode: None, via: None },
+            FallbackModel { id: "kimi-code/k3.2-flash", label: "K3.2 Flash", mode: None, via: None },
+            FallbackModel { id: "kimi-code/k3.1-pro", label: "K3.1 Pro", mode: None, via: None },
+            FallbackModel { id: "kimi-code/k3.1-pro-highspeed", label: "K3.1 Pro Highspeed", mode: None, via: None },
+            FallbackModel { id: "kimi-code/k3", label: "K3", mode: None, via: None },
+            FallbackModel { id: "kimi-code/kimi-for-coding", label: "K2.8 Preview", mode: None, via: None },
         ],
         Backend::Local => &[
             FallbackModel {
@@ -1941,6 +1945,7 @@ mod tests {
     #[test]
     fn default_models_are_up_to_date() {
         assert_eq!(default_model_for(Backend::Agy, None), "gemini-4-neon");
+        assert_eq!(default_model_for(Backend::Kimi, None), "kimi-code/k3.2-flash");
         assert_eq!(default_model_for(Backend::Codex, None), "gpt-6.3-astra");
         assert_eq!(default_model_for(Backend::Claude, None), "claude-sonnet-5-6");
         let claude = fallback_models_for(Backend::Claude);
