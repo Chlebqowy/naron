@@ -711,12 +711,17 @@ impl eframe::App for NaronApp {
                 self.setup_screen(ui, safe, &pal);
                 return;
             }
+            let snow_pad = if self.settings.snow { snow::GROUND_H } else { 0.0 };
+            let mut ui_safe = safe;
+            ui_safe.max.y -= snow_pad;
             if docked {
-                self.docked_drawer(ui, drawer_rect, safe, screen, &pal);
+                let mut drawer_area = drawer_rect;
+                drawer_area.max.y -= snow_pad;
+                self.docked_drawer(ui, drawer_area, ui_safe, screen, &pal);
             }
             let compact = layout::is_compact(ui.ctx());
             let bar = self.top_bar(ui, main_screen, main_safe, &pal, docked);
-            let bottom_pad = if compact { 4.0 } else { 12.0 };
+            let bottom_pad = (if compact { 4.0 } else { 12.0 }) + snow_pad;
             let bottom = main_safe.bottom().min(main_screen.bottom() - bottom_pad);
             let body = if self.active_tab == ViewTab::Chat {
                 Rect::from_min_max(pos2(main_safe.left(), bar.bottom()), pos2(main_safe.right(), bottom))
