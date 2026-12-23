@@ -206,14 +206,19 @@ pub(crate) fn show_vertical(
 ) {
     let (old_label, old_text) = diff.resolve_baseline(git_baseline, saved_content);
     let old_owned = old_text.to_owned();
-    let file_name = leaf_name(file_path).to_owned();
-    let new_label = if dirty {
-        format!("{file_name} ●")
-    } else {
-        file_name
+    let (new_label, new_owned) = match &diff.source {
+        DiffSource::Commit { new_label, .. } => (
+            new_label.clone(),
+            diff.commit_new.as_deref().unwrap_or(draft).to_owned(),
+        ),
+        _ => {
+            let file_name = leaf_name(file_path).to_owned();
+            let lbl = if dirty { format!("{file_name} ●") } else { file_name };
+            (lbl, draft.to_owned())
+        }
     };
 
-    diff.ensure_document(&old_owned, draft);
+    diff.ensure_document(&old_owned, &new_owned);
     diff.ensure_syntax(file_path, pal.light);
 
     let font = fonts::mono(Weight::W400, font_size);
@@ -496,25 +501,29 @@ fn paint_tile_header(
     );
 
     let title_style = TextStyle::new(Family::Mono, Weight::W600, 11.0);
-    p.text(
-        pos2(rect.left() + 10.0, rect.center().y),
-        Align2::LEFT_CENTER,
-        title,
-        title_style.font_id(),
-        pal.text_secondary,
-    );
-
     let badge = match side {
         Side::Old => format!("-{change_count}"),
         Side::New => format!("+{change_count}"),
     };
     let badge_col = if change_count > 0 { accent } else { pal.text_muted };
-    p.text(
-        pos2(rect.right() - 10.0, rect.center().y),
-        Align2::RIGHT_CENTER,
-        badge,
-        title_style.font_id(),
+    let badge_galley = ui.fonts_mut(|f| f.layout_no_wrap(badge, title_style.font_id(), badge_col));
+    let badge_x = rect.right() - 10.0 - badge_galley.size().x;
+    p.galley(
+        pos2(badge_x, rect.center().y - badge_galley.size().y / 2.0),
+        badge_galley,
         badge_col,
+    );
+
+    let title_clip = Rect::from_min_max(
+        pos2(rect.left() + 10.0, rect.top()),
+        pos2((badge_x - 8.0).max(rect.left() + 10.0), rect.bottom()),
+    );
+    p.with_clip_rect(title_clip.intersect(p.clip_rect())).text(
+        pos2(rect.left() + 10.0, rect.center().y),
+        Align2::LEFT_CENTER,
+        title,
+        title_style.font_id(),
+        pal.text_secondary,
     );
 }
 
@@ -754,5 +763,6 @@ pub(crate) fn source_pill_label(diff: &DiffState, has_git_baseline: bool) -> Str
         DiffSource::Auto => if has_git_baseline { "vs HEAD" } else { "vs Saved" }.into(),
         DiffSource::Saved => "vs Saved".into(),
         DiffSource::File(path) => format!("vs {}", leaf_name(path)),
+        DiffSource::Commit { new_label, .. } => format!("Commit {new_label}"),
     }
 }
