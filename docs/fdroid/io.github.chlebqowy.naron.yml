@@ -19,9 +19,9 @@ RepoType: git
 Repo: https://github.com/Chlebqowy/naron.git
 
 Builds:
-  - versionName: '3.3.1'
-    versionCode: 3030100
-    commit: ccae9a0719c9f1d0e1596dda87049fc1adb0df64
+  - versionName: '3.3.2'
+    versionCode: 3030200
+    commit: 06a9cb3bb9661527916ed88d359bd9c3c491e65e
     subdir: android/app
     gradle:
       - native
@@ -39,5 +39,5 @@ Builds:
 
 AutoUpdateMode: Version
 UpdateCheckMode: Tags ^v[0-9]+(\.[0-9]+){1,2}(\+[0-9]+)?$
-CurrentVersion: '3.3.1'
-CurrentVersionCode: 3030100
+CurrentVersion: '3.3.2'
+CurrentVersionCode: 3030200
