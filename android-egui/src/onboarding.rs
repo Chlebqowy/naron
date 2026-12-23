@@ -247,7 +247,7 @@ impl NaronApp {
         }
         let body = Rect::from_min_max(pos2(safe.left(), header.bottom()), safe.max);
         // Native fields sit above everything egui draws: not during the entry, nor under a modal.
-        let live = !shown.animating && self.tos_modal.is_none() && self.sheet.is_none();
+        let live = !shown.animating && self.tos_modal.is_none() && self.sheet.is_none() && self.snow_prompt_kind().is_none();
         ui.scope_builder(UiBuilder::new().max_rect(body), |ui| {
             ui.set_clip_rect(ui.clip_rect().intersect(body));
             ui.set_opacity(shown.opacity);

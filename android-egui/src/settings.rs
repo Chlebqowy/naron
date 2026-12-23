@@ -641,6 +641,10 @@ pub struct Settings {
     pub agent: Backend,
     /// `"full"` / `"fast"` / `"none"` like `<html data-effects>`.
     pub effects: String,
+    /// Falling snow overlay; also offered seasonally (see `snow.rs`).
+    pub snow: bool,
+    pub snow_season_offered: bool,
+    pub snow_offseason_offered: bool,
     /// Agent colours on (the palette follows the agent) or off (the theme's base palette).
     pub follow_agent: bool,
     pub theme: ThemeMode,
@@ -716,6 +720,9 @@ impl Default for Settings {
             active_target: PHONE_ID.into(),
             agent: Backend::Claude,
             effects: "full".into(),
+            snow: false,
+            snow_season_offered: cfg!(test),
+            snow_offseason_offered: false,
             follow_agent: true,
             theme: ThemeMode::Dark,
             corners: CornerStyle::Theme,

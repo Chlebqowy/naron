@@ -32,6 +32,7 @@ const INDEX: &[(SettingsTab, &str, &str)] = &[
     (SettingsTab::Look, "Home app", "home button launcher apps android default"),
     (SettingsTab::Look, "Font", "typography naron geometric mono system space grotesk jetbrains inter"),
     (SettingsTab::Look, "Effects", "full fast none flat blur animation performance"),
+    (SettingsTab::Look, "Snow", "snow snowfall winter christmas"),
     (SettingsTab::Look, "Shapes, surfaces & backdrop", "corners sharp crisp rounded soft glass solid framed borders 1px 2px 3px sky vivid subtle mesh flat scale zoom"),
     (SettingsTab::Look, "Speech bubble", "message prompt chat user bubble shape style alignment right left full colour color swatches hex"),
     (SettingsTab::Look, "Termux appearance (rice)", "starship blesh fastfetch nerd font restore backup"),

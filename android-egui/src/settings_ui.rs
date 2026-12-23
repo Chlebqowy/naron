@@ -2470,6 +2470,16 @@ impl NaronApp {
                     },
                 );
             });
+            field(ui, pal, &[("Snow", false)], |ui| {
+                let mut snow = self.settings.snow;
+                if checkbox_row(ui, pal, &mut snow, "Falling snow", true, true) {
+                    self.settings.snow = snow;
+                    self.settings.snow_season_offered = true;
+                    self.settings.snow_offseason_offered = true;
+                    changed = true;
+                }
+                hint(ui, pal, "Gentle snowflakes drifting over the interface. Naron offers snow before Christmas and offers to turn it off after decorations come down (6 January).");
+            });
         });
 
         section(ui, pal, |ui| {

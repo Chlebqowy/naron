@@ -56,6 +56,8 @@ pub mod settings;
 mod session_flow;
 mod settings_ui;
 mod skills;
+mod snow;
+mod snow_ui;
 pub mod style;
 #[cfg(feature = "premium-preview")]
 mod premium;
@@ -742,6 +744,7 @@ impl eframe::App for NaronApp {
         }
         self.tos_modal(&ctx, safe, &pal);
         self.auto_mode_modal(&ctx, safe, &pal);
+        self.snow_overlay(&ctx, screen, safe, &pal);
         #[cfg(feature = "premium-preview")]
         self.premium.overlay(&ctx);
         self.letter_overlay(&ctx, screen, safe, &pal);
@@ -1171,7 +1174,7 @@ impl NaronApp {
         ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
         let connected = self.conn.status() == Status::Connected;
         let drawer_mounted = !docked && self.drawer_mounted(ui.ctx());
-        let show_native_fields = self.sheet.is_none() && !drawer_mounted && !self.workspace.open && !self.changes.open && !self.apps.open && !self.analytics.open && self.letter.is_none() && self.recap.is_none() && self.auto_mode_prompt.is_none();
+        let show_native_fields = self.sheet.is_none() && !drawer_mounted && !self.workspace.open && !self.changes.open && !self.apps.open && !self.analytics.open && self.letter.is_none() && self.recap.is_none() && self.auto_mode_prompt.is_none() && self.snow_prompt_kind().is_none();
         let mut composer_actions = Vec::new();
         let mut perm_action = None;
         let mut open_file = None;

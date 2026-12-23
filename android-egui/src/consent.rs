@@ -247,7 +247,7 @@ impl NaronApp {
 
 /// Keep the entire notice in the usable viewport. A child UI measures the scroll
 /// area without advancing the modal cursor, so the padded height is allocated once.
-fn notice_modal(
+pub(crate) fn notice_modal(
     ctx: &egui::Context,
     id: Id,
     safe: Rect,

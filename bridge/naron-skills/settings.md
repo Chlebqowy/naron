@@ -126,6 +126,7 @@ Default highlights:
 - **"Home app"** (Android): "On" opens Android's home app settings, where the user picks Naron. The Home button then opens Naron's Apps. "Off" gives Home back to another launcher.
 - **"Font"**: "Naron" (Inter + Space Grotesk + JetBrains Mono), "Geometric" (Space Grotesk + JetBrains Mono), "Mono" (JetBrains Mono everywhere) or "System".
 - **"Effects"**: "Full" (default), "Fast" (still decoration, no blur) or "None" (flat solid colours with no gradients, blur or decorative motion).
+- **"Snow"**: falling snow overlay (off by default). Naron offers it on first open in the Christmas-decorations season (1 December – 6 January) and offers to turn it off after 6 January if it is still on.
 
 **"Shapes, surfaces & backdrop"**
 - **"Corners"**: "Theme" follows the selected theme; "Sharp", "Crisp (4 px)", "Rounded" and "Soft" override surface and control radii.
