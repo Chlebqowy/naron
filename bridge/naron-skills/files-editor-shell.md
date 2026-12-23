@@ -1,6 +1,6 @@
 ---
 name: files-editor-shell
-description: Naron's Files, Editor (Vis/View/Hex/Term) and Shell tabs, their buttons, limits and keyboard shortcuts, plus naron-edit. Use when the user asks how to browse, open, edit or link files, or how to use the shell or an agent's TUI.
+description: Naron's Files, Editor (Vis/View/Diff/Hex/Term) and Shell tabs, their buttons, limits and keyboard shortcuts, plus naron-edit. Use when the user asks how to browse, open, edit or link files, or how to use the shell or an agent's TUI.
 ---
 
 # Files, Editor and Shell tabs
@@ -66,7 +66,7 @@ With nothing open it shows "No file open". Files can be opened from:
 - `/edit <path>`
 - another Android app such as Files ("Edit in Naron" / Share) for code and text files (`.rs`, `.py`, C/C++, Markdown, JSON, etc.); these open and save directly on the device without needing a bridge (Vis/View/Hex modes; read-only if the source app didn't grant write access)
 
-**Modes** (segmented control `Vis | View | Hex | Term`; View shows only for Markdown):
+**Modes** (segmented control `Vis | View | Diff | Hex | Term`; View shows only for Markdown):
 - **Vis:** the text editor.
   - Line numbers, find, undo/redo (100 steps), Indent/Dedent, Dup (duplicate line), Wrap, "> Cmd" and "$ Shell".
   - The gutter marks changes against git's last commit (without git, against the saved file): added, modified, and a short tick where lines were deleted.
@@ -74,7 +74,9 @@ With nothing open it shows "No file open". Files can be opened from:
   - Syntax highlighting is always on while editing (first 4000 lines). Wrap is on by default; turning it off scrolls long lines sideways.
   - "A−"/"A+" zoom (8–24 pt); pinch also zooms.
 - **View:** rendered Markdown. Text can be selected and copied.
-  - Vis and View switch live and keep the draft.
+  - Vis, View and Diff switch live and keep the draft.
+- **Diff:** vertically tiled two-pane diff viewer (old on top, new on bottom) with synced scrolling, syntax colours, word-level change highlights and foldable unchanged runs (tap a folded bar to expand).
+  - Compares the live draft against git `HEAD` (when tracked) or the last saved file, with toolbar buttons to switch between **HEAD**, **Disk**, or **Compare…** (pick a recent/sibling file or type a path), plus **↑ Hunk** / **↓ Hunk** and **Expand** / **Fold**.
 - **Hex:** a byte editor with hex and ASCII columns (16 bytes per row, or 8 or 4 when the screen is too narrow).
   - Tap a cell to edit it.
   - "+00" appends a byte, "Del" deletes one.
@@ -95,7 +97,7 @@ With nothing open it shows "No file open". Files can be opened from:
 **Linking lines to the agent ("Link L12" / "Link L12–18", Vis only):** adds `File: "<path>" (lines 12-18)` to the chat draft and switches to Chat. Select text first to link several lines; without a selection it links the caret's line. When you get such a reference, read those lines of the file. It is refused while the file has unsaved changes, because the line numbers would not match the file on disk.
 
 **Command bar ("> Cmd"):** micro's commands. Tap a suggestion or type, then "Run" (or the keyboard's Done). ↑ recalls earlier lines.
-- `save [path]`, `quit`, `wq`, `discard`, `open [path]` (relative to the file's folder), `reload`, `undo`, `redo`, `hex`/`text`, `help`.
+- `save [path]`, `quit`, `wq`, `discard`, `open [path]` (relative to the file's folder), `diff [head|saved|path]`, `reload`, `undo`, `redo`, `hex`/`text`, `help`.
 - Text saves preserve LF or CRLF. Mixed files keep terminators by row, using the first row’s convention for extra lines.
 - Save As changes the path only after the bridge confirms the write. `wq` keeps the file open if you edit during a save. Close, Back and Reload preserve unsaved edits. Use `discard` to restore the last saved content.
 - `goto <line>[:col]`, `find <text>`, `findnext`, `findprevious`, `replace <old> <new>` (every occurrence; replace has no button or key of its own).

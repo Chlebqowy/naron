@@ -25,6 +25,8 @@ It bundles or depends on the following open-source libraries, all under MIT-comp
 - **egui / eframe** (`egui`, `eframe`) — MIT / Apache-2.0 License — Copyright (c) Emil Ernerfeldt.
 - **winit / android-activity / jni / ndk-context** — MIT / Apache-2.0 License.
 - **pulldown-cmark** — MIT License — CommonMark parsing.
+- **fastframe-ui-diff** (`android-egui/src/editor/diff/`, adapted from `crates/fastframe-ui-diff` in github.com/crmne/fastframe) — MIT License — Copyright (c) 2026 Carmine Paolino. Line/word diff document, folding and diff row layout.
+- **similar** (`similar`) — Apache License 2.0 — Copyright Armin Ronacher, Pierre-Étienne Meunier, Brandon Williams and contributors. Myers line and word diffing used by the editor's Diff mode.
 - **syntect** — MIT License — syntax and theme assets for fenced code.
 - **tokio / tokio-tungstenite** — MIT License — async runtime and WebSocket client.
 - **rustls** (Apache-2.0 OR ISC OR MIT), **rustls-webpki** (ISC), **ring** (Apache-2.0 AND ISC) — TLS and certificate pinning.

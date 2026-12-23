@@ -42,6 +42,8 @@ naron-proto = { path = "../core/naron-proto" }
 image = { version = "0.25", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
 pulldown-cmark = { version = "0.13", default-features = false }
 qrcode = { version = "0.14", default-features = false }
+# Line and word diffing (Myers) for the editor's Diff mode (adapted from fastframe-ui-diff, MIT).
+similar = { version = "3.2", default-features = false, features = ["std"] }
 syntect = { version = "5.3", default-features = false, features = ["default-syntaxes", "default-themes", "regex-fancy"] }
 vt100 = "0.16.2"
 # Settings file (settings.json in the app's files dir).

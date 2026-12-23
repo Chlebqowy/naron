@@ -10,14 +10,14 @@ use super::{EditorMode, detect_filetype, matching_bracket_line};
 use crate::{NaronApp, ViewTab};
 
 const TEXT_COMMANDS: &[&str] = &[
-    "save", "quit", "wq", "discard", "open", "goto", "find", "findnext", "findprevious", "replace", "replaceall", "set", "toggle",
+    "save", "quit", "wq", "discard", "open", "diff", "goto", "find", "findnext", "findprevious", "replace", "replaceall", "set", "toggle",
     "undo", "redo", "reload", "run", "term", "hex", "help", "link",
     // Line actions: on a touchscreen these have no key of their own.
     "togglecomment", "cutline", "deleteline", "duplicateline", "movelinesup", "movelinesdown", "jumptomatchingbrace",
 ];
 
 const HEX_COMMANDS: &[&str] = &[
-    "save", "quit", "wq", "discard", "open", "goto", "find", "insert", "fill", "delete", "truncate", "undo", "redo", "reload",
+    "save", "quit", "wq", "discard", "open", "diff", "goto", "find", "insert", "fill", "delete", "truncate", "undo", "redo", "reload",
     "run", "term", "text", "help",
 ];
 
@@ -122,6 +122,27 @@ impl NaronApp {
                 self.request_editor_mode(if word == "hex" { EditorMode::Hex } else { EditorMode::Visual });
                 None
             }
+            "diff" => {
+                self.request_editor_mode(EditorMode::Diff);
+                if self.editor.mode == EditorMode::Diff {
+                    match arg.to_ascii_lowercase().as_str() {
+                        "" => {}
+                        "head" => {
+                            self.editor.diff.source = super::diff::DiffSource::Auto;
+                            self.editor.diff.picker_open = false;
+                        }
+                        "saved" => {
+                            self.editor.diff.source = super::diff::DiffSource::Saved;
+                            self.editor.diff.picker_open = false;
+                        }
+                        _ => {
+                            let target = beside(self.editor.open_path.as_deref().unwrap_or(""), arg);
+                            self.load_diff_compare_file(&target);
+                        }
+                    }
+                }
+                None
+            }
             _ if hex && self.editor.locked() => Some("No file to change".into()),
             _ if hex => Some(self.editor.hex.command(&word, arg).unwrap_or_else(|| format!("Unknown command: {word}"))),
             "goto" => {
@@ -195,12 +216,13 @@ impl NaronApp {
     pub(crate) fn micro_action(&mut self, ctx: &Context, action: MicroAction) -> Option<String> {
         use MicroAction as A;
         let hex = self.editor.mode == EditorMode::Hex;
+        let read_only_mode = matches!(self.editor.mode, EditorMode::Preview | EditorMode::Diff);
         let edits = matches!(
             action,
             A::Undo | A::Redo | A::CutLine | A::DuplicateLine | A::DeleteLine | A::MoveLinesUp | A::MoveLinesDown
                 | A::IndentLine | A::OutdentLine | A::ToggleComment
         );
-        if edits && (self.editor.locked() || (hex && !matches!(action, A::Undo | A::Redo))) {
+        if edits && (self.editor.locked() || read_only_mode || (hex && !matches!(action, A::Undo | A::Redo))) {
             return Some("Not available here".into());
         }
         let line = self.editor.active_line.max(1);

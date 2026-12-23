@@ -1,9 +1,11 @@
-//! Native visual, preview, hex and terminal editors, with file browsing in the Files tab.
+//! Native visual, preview, diff, hex and terminal editors, with file browsing in the Files tab.
 //!
 //! The Files tab renders its own browser view in `file_manager.rs`.
-//! - Visual mode: Close, `Vis | View | Hex | Term` toggle, dirty dot, Find bar (prev/next + match count),
+//! - Visual mode: Close, `Vis | View | Diff | Hex | Term` toggle, dirty dot, Find bar (prev/next + match count),
 //!   Undo/Redo history, Wrap, syntax colours in the text field itself, Reload, Save (`file:write`), status bar.
 //! - Preview mode: rendered preview for supported files (currently Markdown via [`crate::markdown`]).
+//! - Diff mode: vertically tiled two-pane diff viewer (old on top, new on bottom) with synced scrolling,
+//!   word-level emphasis and foldable unchanged runs (`editor/diff/`).
 //! - Terminal mode: opens the same file in [`crate::terminal::TerminalSession`] (`cmd=editor`), and
 //!   reloads content when switching back to Visual mode.
 //! - Hex mode: the visual editor over the file's bytes written as hex text; Save parses it back.
@@ -26,6 +28,7 @@ mod history;
 use history::History;
 mod commands;
 mod comments;
+pub(crate) mod diff;
 mod read;
 mod search;
 #[cfg(test)]
@@ -62,6 +65,7 @@ pub enum EditorMode {
     #[default]
     Visual,
     Preview,
+    Diff,
     Terminal,
     Hex,
 }
@@ -87,7 +91,7 @@ pub(crate) fn is_previewable(path: &str) -> bool {
     preview_kind(path).is_some()
 }
 
-/// The compact `Vis | [View |] Hex [| Term]` control of every editor toolbar; returns a newly picked mode.
+/// The compact `Vis | [View |] Diff | Hex [| Term]` control of every editor toolbar; returns a newly picked mode.
 pub(crate) fn mode_switch(
     ui: &mut egui::Ui,
     pal: &Palette,
@@ -97,24 +101,41 @@ pub(crate) fn mode_switch(
 ) -> Option<EditorMode> {
     match (can_preview, allow_terminal) {
         (true, true) => {
-            const MODES: [EditorMode; 4] = [EditorMode::Visual, EditorMode::Preview, EditorMode::Hex, EditorMode::Terminal];
+            const MODES: [EditorMode; 5] = [
+                EditorMode::Visual,
+                EditorMode::Preview,
+                EditorMode::Diff,
+                EditorMode::Hex,
+                EditorMode::Terminal,
+            ];
             let index = MODES.iter().position(|m| *m == active).unwrap_or(0);
-            terminal::segmented(ui, pal, &["Vis", "View", "Hex", "Term"], index).map(|i| MODES[i])
+            terminal::segmented(ui, pal, &["Vis", "View", "Diff", "Hex", "Term"], index)
+                .map(|i| MODES[i])
         }
         (false, true) => {
-            const MODES: [EditorMode; 3] = [EditorMode::Visual, EditorMode::Hex, EditorMode::Terminal];
+            const MODES: [EditorMode; 4] = [
+                EditorMode::Visual,
+                EditorMode::Diff,
+                EditorMode::Hex,
+                EditorMode::Terminal,
+            ];
             let index = MODES.iter().position(|m| *m == active).unwrap_or(0);
-            terminal::segmented(ui, pal, &["Vis", "Hex", "Term"], index).map(|i| MODES[i])
+            terminal::segmented(ui, pal, &["Vis", "Diff", "Hex", "Term"], index).map(|i| MODES[i])
         }
         (true, false) => {
-            const MODES: [EditorMode; 3] = [EditorMode::Visual, EditorMode::Preview, EditorMode::Hex];
+            const MODES: [EditorMode; 4] = [
+                EditorMode::Visual,
+                EditorMode::Preview,
+                EditorMode::Diff,
+                EditorMode::Hex,
+            ];
             let index = MODES.iter().position(|m| *m == active).unwrap_or(0);
-            terminal::segmented(ui, pal, &["Vis", "View", "Hex"], index).map(|i| MODES[i])
+            terminal::segmented(ui, pal, &["Vis", "View", "Diff", "Hex"], index).map(|i| MODES[i])
         }
         (false, false) => {
-            const MODES: [EditorMode; 2] = [EditorMode::Visual, EditorMode::Hex];
+            const MODES: [EditorMode; 3] = [EditorMode::Visual, EditorMode::Diff, EditorMode::Hex];
             let index = MODES.iter().position(|m| *m == active).unwrap_or(0);
-            terminal::segmented(ui, pal, &["Vis", "Hex"], index).map(|i| MODES[i])
+            terminal::segmented(ui, pal, &["Vis", "Diff", "Hex"], index).map(|i| MODES[i])
         }
     }
 }
@@ -272,6 +293,9 @@ pub struct EditorState {
     /// Command and shell bars, micro config and the diff gutter.
     pub tools: tools::Tools,
 
+    /// Vertically tiled diff viewer state.
+    pub diff: diff::DiffState,
+
     // Virtualized hex + ASCII editor
     hex: HexEditorState,
 
@@ -318,6 +342,7 @@ impl Default for EditorState {
             read_req: None,
             write_req: None,
             tools: tools::Tools::default(),
+            diff: diff::DiffState::default(),
             endings: Default::default(),
             history: History::default(),
             find_open: false,
@@ -435,6 +460,7 @@ impl EditorState {
         self.preview_selection.clear();
         self.hex.clear();
         self.tools.clear_document();
+        self.diff.clear();
         self.search = Default::default();
     }
 
@@ -508,6 +534,7 @@ impl EditorState {
         self.browse_req = None;
         self.create_req = None;
         self.tools.reset_for_connection();
+        self.diff.clear();
         self.term.disconnect();
     }
 
@@ -546,6 +573,7 @@ impl EditorState {
     pub fn ingest(&mut self, events: &[ClientEvent]) -> Vec<EditorEvent> {
         let mut out = Vec::new();
         for ev in events {
+            self.diff.ingest(ev);
             let running = self.tools.shell_running();
             if let Some(wrap) = self.tools.ingest(ev) {
                 self.wrap = wrap;
@@ -807,20 +835,21 @@ impl NaronApp {
         }
     }
 
-    /// A pick in the mode control: switching between Visual and Preview preserves the live draft;
-    /// switching to/from Hex or Terminal is refused while there are unsaved changes.
+    /// A pick in the mode control: switching between Visual, Preview and Diff preserves the live
+    /// draft; switching to/from Hex or Terminal is refused while there are unsaved changes.
     pub(crate) fn request_editor_mode(&mut self, mode: EditorMode) {
         if !self.require_editor_host() {
             return;
         }
-        let live_toggle = matches!(
-            (self.editor.mode, mode),
-            (EditorMode::Visual, EditorMode::Preview) | (EditorMode::Preview, EditorMode::Visual)
-        );
+        let is_text = |m| matches!(m, EditorMode::Visual | EditorMode::Preview | EditorMode::Diff);
+        let live_toggle = is_text(self.editor.mode) && is_text(mode);
         if live_toggle && !self.editor.unreadable && !self.editor.loading_file {
             self.editor.mode = mode;
             if mode != EditorMode::Preview {
                 self.editor.preview_selection.clear();
+            }
+            if mode == EditorMode::Diff && self.editor.tools.baseline.is_none() && !self.editor.is_device_file() {
+                self.load_baseline();
             }
             return;
         }
@@ -957,7 +986,7 @@ impl NaronApp {
         let connected = self.conn.status() == Status::Connected;
         if let Some(open_path) = self.editor.open_path.clone() {
             match self.editor.mode {
-                EditorMode::Visual | EditorMode::Preview | EditorMode::Hex => {
+                EditorMode::Visual | EditorMode::Preview | EditorMode::Diff | EditorMode::Hex => {
                     self.editor_visual_view(ui, pal, &open_path, connected, show_native_fields);
                 }
                 EditorMode::Terminal => {
@@ -1030,6 +1059,7 @@ impl NaronApp {
         };
         let hex = self.editor.mode == EditorMode::Hex;
         let preview = self.editor.mode == EditorMode::Preview;
+        let diff_mode = self.editor.mode == EditorMode::Diff;
         let can_preview = is_previewable(file_path);
         let dirty = self.editor.is_dirty();
         let loading = self.editor.loading_file;
@@ -1108,7 +1138,116 @@ impl NaronApp {
                         KeyLook::Tone(Tone::Read)
                     }
                 };
-                if !preview {
+                if diff_mode {
+                    let has_head = self.editor.tools.baseline.is_some();
+                    if has_head
+                        && TuiKey::new("HEAD", toggle(self.editor.diff.source == diff::DiffSource::Auto))
+                            .show(ui, pal)
+                            .on_hover_text("Compare against git HEAD")
+                            .clicked()
+                    {
+                        self.editor.diff.source = diff::DiffSource::Auto;
+                        self.editor.diff.picker_open = false;
+                    }
+                    let saved_active = self.editor.diff.source == diff::DiffSource::Saved
+                        || (!has_head && self.editor.diff.source == diff::DiffSource::Auto);
+                    if TuiKey::new("Disk", toggle(saved_active))
+                        .show(ui, pal)
+                        .on_hover_text("Compare against last saved file on disk")
+                        .clicked()
+                    {
+                        self.editor.diff.source = diff::DiffSource::Saved;
+                        self.editor.diff.picker_open = false;
+                    }
+                    if !device {
+                        let cmp_active = self.editor.diff.picker_open
+                            || matches!(self.editor.diff.source, diff::DiffSource::File(_));
+                        let cmp_label = match &self.editor.diff.source {
+                            diff::DiffSource::File(p) => format!("vs {}", leaf_name(p)),
+                            _ => "Compare…".into(),
+                        };
+                        if TuiKey::new(&cmp_label, toggle(cmp_active))
+                            .max_width(150.0)
+                            .show(ui, pal)
+                            .on_hover_text("Compare against another file")
+                            .clicked()
+                        {
+                            self.editor.diff.picker_open = !self.editor.diff.picker_open;
+                            if self.editor.diff.picker_open {
+                                self.editor.diff.focus_picker = true;
+                            }
+                        }
+                    }
+                    let has_hunks = self.editor.diff.doc.as_ref().is_some_and(|d| !d.is_unchanged());
+                    if TuiKey::new("↑ Hunk", KeyLook::Tone(Tone::Read))
+                        .enabled(has_hunks)
+                        .show(ui, pal)
+                        .on_hover_text("Previous change")
+                        .clicked()
+                    {
+                        self.editor.diff.step_hunk(false);
+                    }
+                    if TuiKey::new("↓ Hunk", KeyLook::Tone(Tone::Read))
+                        .enabled(has_hunks)
+                        .show(ui, pal)
+                        .on_hover_text("Next change")
+                        .clicked()
+                    {
+                        self.editor.diff.step_hunk(true);
+                    }
+                    let has_folds = self.editor.diff.doc.as_ref().is_some_and(|d| !d.folds().is_empty());
+                    if has_folds {
+                        let expanded = self.editor.diff.doc.as_ref().is_some_and(diff::document::DiffDocument::all_expanded);
+                        let label = if expanded { "Fold" } else { "Expand" };
+                        if TuiKey::new(label, toggle(expanded))
+                            .show(ui, pal)
+                            .on_hover_text(if expanded { "Collapse unchanged lines" } else { "Show all unchanged lines" })
+                            .clicked()
+                            && let Some(doc) = self.editor.diff.doc.as_mut()
+                        {
+                            if expanded {
+                                doc.collapse_all();
+                            } else {
+                                doc.expand_all();
+                            }
+                        }
+                    }
+                    for (label, kind) in [("> Cmd", tools::BarKind::Command), ("$ Shell", tools::BarKind::Shell)] {
+                        if device && kind == tools::BarKind::Shell {
+                            continue;
+                        }
+                        if TuiKey::new(label, toggle(self.editor.tools.is_open(kind))).show(ui, pal).clicked() {
+                            self.editor.tools.toggle_bar(kind);
+                        }
+                    }
+                    if TuiKey::new("A−", KeyLook::Tone(Tone::Read))
+                        .show(ui, pal)
+                        .on_hover_text("Zoom out diff text")
+                        .clicked()
+                    {
+                        self.editor.zoom_by(-1.0);
+                    }
+                    if (self.editor.font_size - DEFAULT_FONT_SIZE).abs() > 0.25 {
+                        let pct = format!(
+                            "{}%",
+                            ((self.editor.font_size / DEFAULT_FONT_SIZE) * 100.0).round() as i32
+                        );
+                        if TuiKey::new(&pct, KeyLook::Agent)
+                            .show(ui, pal)
+                            .on_hover_text("Reset editor zoom to 100%")
+                            .clicked()
+                        {
+                            self.editor.reset_zoom();
+                        }
+                    }
+                    if TuiKey::new("A+", KeyLook::Tone(Tone::Read))
+                        .show(ui, pal)
+                        .on_hover_text("Zoom in diff text")
+                        .clicked()
+                    {
+                        self.editor.zoom_by(1.0);
+                    }
+                } else if !preview {
                     if !hex
                         && TuiKey::new("Find", toggle(self.editor.find_open))
                             .show(ui, pal)
@@ -1222,7 +1361,7 @@ impl NaronApp {
         ui.add_space(gap);
 
         // 2. Find & Go-to-line bar (.ve-findbar)
-        if !preview && self.editor.find_open {
+        if !preview && !diff_mode && self.editor.find_open {
             self.editor.search.refresh(&self.editor.draft, &self.editor.find_query, total_lines);
             bars::bar_card(ui, pal, |ui| {
                 let count = self.editor.search.count_label();
@@ -1279,6 +1418,10 @@ impl NaronApp {
             ui.add_space(gap);
         } else {
             self.editor.search.release_results();
+        }
+
+        if diff_mode {
+            self.diff_compare_bar(ui, pal, show_native_fields, gap);
         }
 
         if !preview {
@@ -1383,6 +1526,18 @@ impl NaronApp {
                     if sel_out.copied {
                         self.toast("Copied");
                     }
+                } else if diff_mode && !self.editor.unreadable {
+                    diff::view::show_vertical(
+                        ui,
+                        &mut self.editor.diff,
+                        file_path,
+                        self.editor.tools.baseline.as_deref(),
+                        &self.editor.saved_content,
+                        &self.editor.draft,
+                        dirty,
+                        font_size,
+                        pal,
+                    );
                 } else if hex && !self.editor.unreadable {
                     self.editor.hex.show(ui, pal, inner_h, font_size, show_native_fields, locked);
                 } else if show_native_fields && !self.editor.unreadable {
@@ -1479,6 +1634,54 @@ impl NaronApp {
                     if preview {
                         let pv_col = pal.tone(Tone::Read);
                         status_pill(ui, "Preview", fade(pv_col, 0.16), pv_col, Some(fade(pv_col, 0.36)), false);
+                    } else if diff_mode {
+                        let df_col = pal.tone(Tone::Read);
+                        status_pill(ui, "Diff", fade(df_col, 0.16), df_col, Some(fade(df_col, 0.36)), false);
+                        let src_label = diff::view::source_pill_label(
+                            &self.editor.diff,
+                            self.editor.tools.baseline.is_some(),
+                        );
+                        status_pill(ui, &src_label, fade(pal.surface, 0.72), pal.text_secondary, Some(pal.border), true);
+                        if let Some(doc) = &self.editor.diff.doc {
+                            if doc.is_unchanged() {
+                                status_pill(ui, "Unchanged", fade(pal.surface, 0.55), pal.text_muted, Some(pal.border), false);
+                            } else {
+                                if doc.insertions() > 0 {
+                                    status_pill(
+                                        ui,
+                                        &format!("+{}", doc.insertions()),
+                                        fade(pal.success, 0.14),
+                                        pal.success,
+                                        Some(fade(pal.success, 0.36)),
+                                        true,
+                                    );
+                                }
+                                if doc.deletions() > 0 {
+                                    status_pill(
+                                        ui,
+                                        &format!("-{}", doc.deletions()),
+                                        fade(pal.danger, 0.14),
+                                        pal.danger,
+                                        Some(fade(pal.danger, 0.36)),
+                                        true,
+                                    );
+                                }
+                            }
+                        }
+                        if zoomed
+                            && status_pill_button(
+                                ui,
+                                &format!("{zoom_pct}%"),
+                                pal.soft(),
+                                pal.ink,
+                                Some(fade(pal.agent[0], 0.42)),
+                                true,
+                                "Reset editor zoom to 100%",
+                            )
+                            .clicked()
+                        {
+                            self.editor.reset_zoom();
+                        }
                     } else if hex {
                         let len_text = format!("{} B", self.editor.hex.bytes.len());
                         status_pill(ui, &len_text, fade(pal.surface, 0.72), pal.text_secondary, Some(pal.border), true);
