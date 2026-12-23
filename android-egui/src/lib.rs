@@ -502,11 +502,14 @@ impl eframe::App for NaronApp {
         self.handle_composer_events(&events);
         self.flow_ingest(&events);
         self.handle_editor_events(&events);
-        let (git_diff, git_toast) = self.git_chart.ingest(&events);
-        if let Some(msg) = git_toast {
+        let git_out = self.git_chart.ingest(&events);
+        if let Some(msg) = git_out.toast {
             self.toast(msg);
         }
-        if let Some(d) = git_diff {
+        if git_out.refresh {
+            self.refresh_git_chart();
+        }
+        if let Some(d) = git_out.diff {
             self.open_commit_diff(&d.full_path, &d.old_label, &d.new_label, &d.old_content, &d.new_content);
         }
         self.ingest_settings(&events);

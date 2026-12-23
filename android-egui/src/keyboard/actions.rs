@@ -149,7 +149,7 @@ impl NaronApp {
             Mode::Files => !in_field && self.files_key(ctx, key, m),
             Mode::Terminal => !in_field && self.terminal_key(key, m, text),
             Mode::Editor => self.editor_key(ctx, key),
-            Mode::Git => !in_field && self.git_key(key, m),
+            Mode::Git => !in_field && self.git_key(ctx, key, m),
             Mode::Settings => match key {
                 Key::ArrowUp | Key::ArrowDown if !in_field => {
                     scroll_by(ctx, if key == Key::ArrowUp { -0.25 } else { 0.25 });
@@ -566,21 +566,59 @@ impl NaronApp {
         true
     }
 
-    fn git_key(&mut self, key: Key, m: Modifiers) -> bool {
+    fn git_key(&mut self, ctx: &Context, key: Key, m: Modifiers) -> bool {
         if m.ctrl || m.alt || m.command {
             return false;
         }
+        use crate::git_chart::GitPane;
         match key {
+            Key::Tab => {
+                self.git_chart.toggle_pane();
+                true
+            }
+            Key::Escape if self.git_chart.pane == GitPane::Files => {
+                self.git_chart.toggle_pane();
+                true
+            }
             Key::ArrowDown | Key::J => {
-                if let Some(h) = self.git_chart.move_selection(1) {
-                    self.request_commit_files(&h);
+                match self.git_chart.pane {
+                    GitPane::Files => self.git_chart.move_file_selection(1),
+                    GitPane::Graph => {
+                        if let Some(h) = self.git_chart.move_selection(1) {
+                            self.request_commit_files(&h);
+                        }
+                    }
                 }
                 true
             }
             Key::ArrowUp | Key::K => {
-                if let Some(h) = self.git_chart.move_selection(-1) {
-                    self.request_commit_files(&h);
+                match self.git_chart.pane {
+                    GitPane::Files => self.git_chart.move_file_selection(-1),
+                    GitPane::Graph => {
+                        if let Some(h) = self.git_chart.move_selection(-1) {
+                            self.request_commit_files(&h);
+                        }
+                    }
                 }
+                true
+            }
+            Key::Enter => {
+                match self.git_chart.pane {
+                    GitPane::Files => {
+                        if let Some((hash, file)) = self.git_chart.selected_file_entry() {
+                            self.request_commit_file_diff(&hash, &file);
+                        }
+                    }
+                    GitPane::Graph => self.git_chart.toggle_pane(),
+                }
+                true
+            }
+            Key::C => {
+                self.checkout_selected_commit();
+                true
+            }
+            Key::Y => {
+                self.copy_selected_commit_hash(ctx);
                 true
             }
             Key::R => {

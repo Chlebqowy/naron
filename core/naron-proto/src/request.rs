@@ -243,6 +243,11 @@ pub fn git_file_diff(cwd: Option<&str>, hash: &str, path: &str, old_path: Option
     obj("git:file_diff", json!({"cwd": cwd, "hash": hash, "path": path, "oldPath": old_path}))
 }
 
+/// Reply: `git:checkout {ok, target}` (or `error`).
+pub fn git_checkout(cwd: Option<&str>, hash: &str, branch: Option<&str>) -> Value {
+    obj("git:checkout", json!({"cwd": cwd, "hash": hash, "branch": branch}))
+}
+
 pub fn bridge_restart() -> Value {
     obj("bridge:restart", json!({}))
 }

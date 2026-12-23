@@ -168,7 +168,7 @@ A real terminal (VT100, 1500 lines of scrollback) on the bridge machine.
 Visualizes the repository's commit and branch graph (`/git`, `Alt+G`).
 - **Changed files card (top):** shows the files modified, added, deleted, or renamed in the last tapped commit with `+N -M` counts. Tapping a file opens its parent-vs-commit diff directly in the Editor's **Diff** viewer.
 - **Commit graph (bottom):** shows curved branch/merge lanes, ref badges (`HEAD`, branches, remotes, tags), commit subjects, and short hashes. Tapping a commit loads its changed files at the top.
-- **Hardware keys:** `↑`/`↓` or `j`/`k` move between commits, `r` refreshes.
+- **Hardware keys:** `Tab` switches selection between the changed-files card and the commit graph, `↑`/`↓` or `j`/`k` move within the active list, `Enter` opens the selected file diff (or jumps to the files list), `c` checks out the selected commit or branch, `y` copies the selected commit hash, `r` refreshes.
 
 ## naron-edit
 

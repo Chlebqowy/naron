@@ -7,7 +7,7 @@ pub(crate) mod paint;
 use std::collections::HashMap;
 
 use egui::{Color32, CornerRadius, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
-use naron_core::git_graph::{FileChange, Graph};
+use naron_core::git_graph::{FileChange, Graph, RefKind};
 use naron_proto::{ClientEvent, ServerEvent, request};
 
 use crate::connection::Status;
@@ -15,6 +15,7 @@ use crate::editor::{file_manager::ls_colors, leaf_name};
 use crate::fonts::{Family, TextStyle, Weight};
 use crate::fx::{self, Fx};
 use crate::layout;
+use crate::platform;
 use crate::style::{Icon, Palette, paint_icon};
 use crate::terminal::{self, KeyLook, TuiKey};
 use crate::theme::{self, Tone, fade};
@@ -34,6 +35,14 @@ pub(crate) struct CommitDiffReady {
     pub new_content: String,
 }
 
+/// Which part of the Git tab holds the active row selection (selected, not widget-focused).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum GitPane {
+    #[default]
+    Graph,
+    Files,
+}
+
 #[derive(Default)]
 pub struct GitChartState {
     pub graph: Option<Graph>,
@@ -41,14 +50,28 @@ pub struct GitChartState {
     loading: bool,
     error: String,
     log_req: Option<u64>,
+    pub pane: GitPane,
     pub selected_hash: Option<String>,
+    pub selected_file: usize,
+    reveal_commit: bool,
+    reveal_file: bool,
     files_by_hash: HashMap<String, Vec<FileChange>>,
     files_loading: bool,
     files_error: String,
     files_req: Option<u64>,
     diff_req: Option<u64>,
     diff_loading_path: Option<String>,
+    checkout_req: Option<u64>,
+    checking_out: bool,
     demo: bool,
+}
+
+/// Events produced while ingesting bridge replies for the Git chart.
+#[derive(Default)]
+pub(crate) struct GitIngestOut {
+    pub diff: Option<CommitDiffReady>,
+    pub toast: Option<String>,
+    pub refresh: bool,
 }
 
 impl GitChartState {
@@ -73,10 +96,9 @@ impl GitChartState {
         *self = Self::default();
     }
 
-    /// Processes bridge replies for `git:log`, `git:commit_files`, and `git:file_diff`.
-    pub fn ingest(&mut self, events: &[ClientEvent]) -> (Option<CommitDiffReady>, Option<String>) {
-        let mut ready = None;
-        let mut toast = None;
+    /// Processes bridge replies for `git:log`, `git:commit_files`, `git:file_diff`, and `git:checkout`.
+    pub(crate) fn ingest(&mut self, events: &[ClientEvent]) -> GitIngestOut {
+        let mut out = GitIngestOut::default();
         for ev in events {
             match ev {
                 ClientEvent::Event { event: ServerEvent::Other { kind, value }, req_id } => {
@@ -90,7 +112,6 @@ impl GitChartState {
                                 self.files_error.clear();
                                 self.files_loading = false;
                                 self.files_req = None;
-                                // Keep prior selection if still present, else default to top commit.
                                 let keep = self
                                     .selected_hash
                                     .as_deref()
@@ -98,11 +119,14 @@ impl GitChartState {
                                     .map(str::to_owned);
                                 self.selected_hash =
                                     keep.or_else(|| graph.commits.first().map(|c| c.hash.clone()));
+                                self.selected_file = 0;
                                 self.graph = Some(graph);
                             }
                             Err(err) => {
                                 self.graph = None;
                                 self.selected_hash = None;
+                                self.selected_file = 0;
+                                self.pane = GitPane::Graph;
                                 self.error = err;
                             }
                         }
@@ -122,6 +146,13 @@ impl GitChartState {
                                 .filter_map(FileChange::from_json)
                                 .collect();
                             self.files_error.clear();
+                            if self.selected_hash.as_deref() == Some(hash) {
+                                self.selected_file =
+                                    self.selected_file.min(files.len().saturating_sub(1));
+                                if files.is_empty() {
+                                    self.pane = GitPane::Graph;
+                                }
+                            }
                             self.files_by_hash.insert(hash.to_owned(), files);
                         }
                     } else if kind == "git:file_diff"
@@ -131,9 +162,9 @@ impl GitChartState {
                         self.diff_req = None;
                         self.diff_loading_path = None;
                         if let Some(err) = value["error"].as_str().filter(|s| !s.is_empty()) {
-                            toast = Some(err.to_owned());
+                            out.toast = Some(err.to_owned());
                         } else {
-                            ready = Some(CommitDiffReady {
+                            out.diff = Some(CommitDiffReady {
                                 full_path: value["fullPath"]
                                     .as_str()
                                     .or_else(|| value["path"].as_str())
@@ -151,6 +182,28 @@ impl GitChartState {
                                     .replace("\r\n", "\n"),
                             });
                         }
+                    } else if kind == "git:checkout"
+                        && self.checkout_req.is_some()
+                        && *req_id == self.checkout_req
+                    {
+                        self.checkout_req = None;
+                        self.checking_out = false;
+                        if value["ok"].as_bool().unwrap_or(false) {
+                            let target = value["target"].as_str().unwrap_or("commit");
+                            let shown = if target.len() > 12 && target.bytes().all(|b| b.is_ascii_hexdigit()) {
+                                &target[..7]
+                            } else {
+                                target
+                            };
+                            out.toast = Some(format!("Checked out {shown}"));
+                            out.refresh = true;
+                        } else {
+                            let err = value["error"]
+                                .as_str()
+                                .filter(|s| !s.is_empty())
+                                .unwrap_or("Checkout failed");
+                            out.toast = Some(err.to_owned());
+                        }
                     }
                 }
                 ClientEvent::Event { event: ServerEvent::Error { message }, req_id } => {
@@ -165,7 +218,11 @@ impl GitChartState {
                     } else if self.diff_req.is_some() && *req_id == self.diff_req {
                         self.diff_req = None;
                         self.diff_loading_path = None;
-                        toast = Some(message.clone());
+                        out.toast = Some(message.clone());
+                    } else if self.checkout_req.is_some() && *req_id == self.checkout_req {
+                        self.checkout_req = None;
+                        self.checking_out = false;
+                        out.toast = Some(message.clone());
                     }
                 }
                 ClientEvent::SendFailed { req_id } => {
@@ -180,24 +237,55 @@ impl GitChartState {
                     } else if self.diff_req == Some(*req_id) {
                         self.diff_req = None;
                         self.diff_loading_path = None;
-                        toast = Some("Could not reach bridge.".into());
+                        out.toast = Some("Could not reach bridge.".into());
+                    } else if self.checkout_req == Some(*req_id) {
+                        self.checkout_req = None;
+                        self.checking_out = false;
+                        out.toast = Some("Could not reach bridge.".into());
                     }
                 }
                 ClientEvent::State(naron_proto::ConnState::Disconnected { .. }) => {
                     self.log_req = None;
                     self.files_req = None;
                     self.diff_req = None;
+                    self.checkout_req = None;
                     self.loading = false;
                     self.files_loading = false;
                     self.diff_loading_path = None;
+                    self.checking_out = false;
                 }
                 _ => {}
             }
         }
-        (ready, toast)
+        out
     }
 
-    /// Moves selection by `delta` rows (-1 = up, +1 = down). Returns newly selected hash.
+    /// Toggles selection between the top changed-files card and the commit graph.
+    pub fn toggle_pane(&mut self) {
+        match self.pane {
+            GitPane::Graph => {
+                if self.selected_files_len() > 0 {
+                    self.pane = GitPane::Files;
+                    self.selected_file =
+                        self.selected_file.min(self.selected_files_len().saturating_sub(1));
+                    self.reveal_file = true;
+                }
+            }
+            GitPane::Files => {
+                self.pane = GitPane::Graph;
+                self.reveal_commit = true;
+            }
+        }
+    }
+
+    pub fn selected_files_len(&self) -> usize {
+        self.selected_hash
+            .as_deref()
+            .and_then(|h| self.files_by_hash.get(h))
+            .map_or(0, Vec::len)
+    }
+
+    /// Moves selection in the commit graph by `delta` rows. Returns newly selected hash.
     pub fn move_selection(&mut self, delta: isize) -> Option<String> {
         let graph = self.graph.as_ref()?;
         if graph.commits.is_empty() {
@@ -211,7 +299,40 @@ impl GitChartState {
         let next = (cur as isize + delta).clamp(0, graph.commits.len() as isize - 1) as usize;
         let hash = graph.commits[next].hash.clone();
         self.selected_hash = Some(hash.clone());
+        self.selected_file = 0;
+        self.reveal_commit = true;
         Some(hash)
+    }
+
+    /// Moves selection inside the top changed-files card by `delta` rows.
+    pub fn move_file_selection(&mut self, delta: isize) {
+        let len = self.selected_files_len();
+        if len == 0 {
+            return;
+        }
+        self.selected_file = (self.selected_file as isize + delta).clamp(0, len as isize - 1) as usize;
+        self.reveal_file = true;
+    }
+
+    pub fn selected_file_entry(&self) -> Option<(String, FileChange)> {
+        let hash = self.selected_hash.as_deref()?;
+        let files = self.files_by_hash.get(hash)?;
+        let file = files.get(self.selected_file.min(files.len().saturating_sub(1)))?;
+        Some((hash.to_owned(), file.clone()))
+    }
+
+    /// Returns `(hash, local_branch_if_unique)` for checking out the selected commit.
+    pub fn selected_checkout_target(&self) -> Option<(String, Option<String>)> {
+        let graph = self.graph.as_ref()?;
+        let hash = self.selected_hash.as_deref()?;
+        let row = graph.row_of(hash)?;
+        let local_branches: Vec<&str> = graph.refs[row]
+            .iter()
+            .filter(|r| r.kind == RefKind::Branch)
+            .map(|r| r.name.as_str())
+            .collect();
+        let branch = (local_branches.len() == 1).then(|| local_branches[0].to_owned());
+        Some((hash.to_owned(), branch))
     }
 }
 
@@ -301,6 +422,51 @@ impl NaronApp {
         }
     }
 
+    pub(crate) fn copy_selected_commit_hash(&mut self, ctx: &egui::Context) {
+        let Some(hash) = self.git_chart.selected_hash.clone() else {
+            self.toast("No commit selected");
+            return;
+        };
+        platform::copy_to_clipboard(ctx, &hash);
+        let short = hash.get(..7).unwrap_or(&hash);
+        self.toast(format!("Copied {short}"));
+    }
+
+    pub(crate) fn checkout_selected_commit(&mut self) {
+        let Some((hash, branch)) = self.git_chart.selected_checkout_target() else {
+            self.toast("No commit selected");
+            return;
+        };
+        if self.git_chart.demo {
+            let label = branch.clone().unwrap_or_else(|| hash.get(..7).unwrap_or(&hash).to_owned());
+            if let Some(graph) = self.git_chart.graph.as_mut() {
+                graph.head_hash = Some(hash);
+                graph.head_branch = branch;
+            }
+            self.toast(format!("Checked out {label}"));
+            return;
+        }
+        if self.conn.status() != Status::Connected {
+            self.toast("Connect to the bridge to check out a commit");
+            return;
+        }
+        let cwd = self
+            .git_chart
+            .graph
+            .as_ref()
+            .map(|g| g.root.as_str())
+            .filter(|s| !s.is_empty())
+            .unwrap_or(self.git_chart.loaded_cwd.as_str());
+        let cwd_opt = (!cwd.is_empty()).then_some(cwd);
+        self.git_chart.checking_out = true;
+        self.git_chart.checkout_req =
+            self.conn.send(request::git_checkout(cwd_opt, &hash, branch.as_deref()));
+        if self.git_chart.checkout_req.is_none() {
+            self.git_chart.checking_out = false;
+            self.toast("Could not reach bridge");
+        }
+    }
+
     pub(crate) fn git_chart_view(&mut self, ui: &mut Ui, pal: &Palette) {
         let cwd = self.current_cwd();
         let needs_load = !self.git_chart.demo
@@ -321,9 +487,12 @@ impl NaronApp {
         }
 
         let mut do_refresh = false;
+        let mut do_copy_hash = false;
+        let mut do_checkout = false;
         let mut clicked_commit: Option<String> = None;
-        let mut clicked_file: Option<(String, FileChange)> = None;
+        let mut clicked_file: Option<(usize, String, FileChange)> = None;
 
+        let has_selected = self.git_chart.selected_hash.is_some();
         let branch_label = self
             .git_chart
             .graph
@@ -351,6 +520,27 @@ impl NaronApp {
             .clicked()
             {
                 do_refresh = true;
+            }
+            if TuiKey::new(
+                if self.git_chart.checking_out { "Checking out…" } else { "Checkout" },
+                KeyLook::Tone(Tone::Edit),
+            )
+            .icon(Icon::Check, 13.0)
+            .enabled(has_selected && !self.git_chart.checking_out)
+            .show(ui, pal)
+            .on_hover_text("Checkout selected commit or branch (C)")
+            .clicked()
+            {
+                do_checkout = true;
+            }
+            if TuiKey::new("Copy hash", KeyLook::Tone(Tone::Read))
+                .icon(Icon::Copy, 13.0)
+                .enabled(has_selected)
+                .show(ui, pal)
+                .on_hover_text("Copy selected commit hash (Y)")
+                .clicked()
+            {
+                do_copy_hash = true;
             }
             if !count_label.is_empty() {
                 ui.add_space(4.0);
@@ -389,6 +579,10 @@ impl NaronApp {
 
         let avail = ui.available_size();
         let gap = if compact { 6.0 } else { 10.0 };
+        let pane = self.git_chart.pane;
+        let selected_file = self.git_chart.selected_file;
+        let reveal_file = std::mem::take(&mut self.git_chart.reveal_file);
+        let reveal_commit = std::mem::take(&mut self.git_chart.reveal_commit);
 
         // 1. Separate top card: files changed in the last tapped/clicked commit.
         if let Some(sel_hash) = self.git_chart.selected_hash.as_deref()
@@ -478,28 +672,35 @@ impl NaronApp {
                             .id_salt("git-commit-files")
                             .auto_shrink([false, false])
                             .show(ui, |ui| {
-                                for file in list {
+                                for (idx, file) in list.iter().enumerate() {
                                     let row_w = ui.available_width();
+                                    let is_file_selected = pane == GitPane::Files && idx == selected_file;
                                     let (r, resp) =
                                         ui.allocate_exact_size(vec2(row_w, FILE_ROW_H), Sense::click());
                                     resp.widget_info(|| {
-                                        egui::WidgetInfo::labeled(
+                                        egui::WidgetInfo::selected(
                                             egui::Role::Button,
                                             true,
+                                            is_file_selected,
                                             leaf_name(&file.path),
                                         )
                                     });
+                                    if is_file_selected && reveal_file {
+                                        ui.scroll_to_rect(r, None);
+                                    }
                                     let loading_this = self
                                         .git_chart
                                         .diff_loading_path
                                         .as_deref()
                                         == Some(file.path.as_str());
-                                    if resp.hovered() || loading_this {
+                                    if is_file_selected {
+                                        fx::selected_line::paint_selected_line(ui.painter(), r, pal, fx_clock, None);
+                                    } else if resp.hovered() || loading_this {
                                         ui.painter().rect_filled(r, CornerRadius::same(7), pal.surface_hover);
                                     }
                                     paint_file_row(ui, r, file, loading_this, pal);
                                     if resp.on_hover_text("Open commit diff in Diff viewer").clicked() {
-                                        clicked_file = Some((sel_hash.to_owned(), file.clone()));
+                                        clicked_file = Some((idx, sel_hash.to_owned(), file.clone()));
                                     }
                                 }
                             });
@@ -544,7 +745,16 @@ impl NaronApp {
                             )
                         });
                         if is_selected {
-                            fx::selected_line::paint_selected_line(ui.painter(), r, pal, fx_clock, None);
+                            if pane == GitPane::Graph {
+                                fx::selected_line::paint_selected_line(ui.painter(), r, pal, fx_clock, None);
+                            } else {
+                                ui.painter().rect_filled(r, CornerRadius::same(6), fade(pal.agent[0], 0.10));
+                                let rail = Rect::from_min_size(r.min, vec2(2.0, r.height()));
+                                ui.painter().rect_filled(rail, CornerRadius::same(1), fade(pal.agent[0], 0.45));
+                            }
+                            if reveal_commit {
+                                ui.scroll_to_rect(r, None);
+                            }
                         } else if resp.hovered() {
                             ui.painter().rect_filled(r, CornerRadius::same(6), pal.surface_hover);
                         }
@@ -627,12 +837,22 @@ impl NaronApp {
         if do_refresh {
             self.refresh_git_chart();
         }
+        if do_checkout {
+            self.checkout_selected_commit();
+        }
+        if do_copy_hash {
+            self.copy_selected_commit_hash(ui.ctx());
+        }
         if let Some(hash) = clicked_commit {
+            self.git_chart.pane = GitPane::Graph;
             self.git_chart.selected_hash = Some(hash.clone());
+            self.git_chart.selected_file = 0;
             self.git_chart.files_error.clear();
             self.request_commit_files(&hash);
         }
-        if let Some((hash, file)) = clicked_file {
+        if let Some((idx, hash, file)) = clicked_file {
+            self.git_chart.pane = GitPane::Files;
+            self.git_chart.selected_file = idx;
             self.request_commit_file_diff(&hash, &file);
         }
     }

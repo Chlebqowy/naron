@@ -5955,6 +5955,27 @@ async function gitCommitFileDiff(cwd, rawHash, rawPath, rawOldPath) {
   };
 }
 
+async function gitCheckout(cwd, rawHash, rawBranch) {
+  const hash = String(rawHash || '').trim();
+  const branch = String(rawBranch || '').trim();
+  if (!/^[0-9a-f]{4,64}$/i.test(hash)) return { ok: false, error: 'Invalid commit hash' };
+  const dir = resolveUserDirPath(cwd, config.workspaceRoot);
+  const top = await runGitBuf(dir, ['rev-parse', '--show-toplevel']);
+  if (!top.ok) return { ok: false, error: 'Not a git repository' };
+  const root = top.stdout.toString('utf8').trim();
+  let target = hash;
+  if (branch && !branch.startsWith('-') && !branch.includes('\0')) {
+    const check = await runGitBuf(root, ['show-ref', '--verify', '--quiet', `refs/heads/${branch}`]);
+    if (check.ok) target = branch;
+  }
+  const res = await runGitBuf(root, ['checkout', target]);
+  if (!res.ok) {
+    const err = res.stderr.toString('utf8').trim().split('\n')[0] || 'Checkout failed';
+    return { ok: false, target, error: err };
+  }
+  return { ok: true, target };
+}
+
 function resolveUserDirPath(rawPath, baseCwd) {
   const s = String(rawPath || '').trim();
   if (!s) return path.resolve(baseCwd || config.workspaceRoot || os.homedir());
@@ -9143,6 +9164,10 @@ wssAcp.on('connection', (ws, req) => {
         }
         case 'git:file_diff': {
           reply({ type: 'git:file_diff', ...(await gitCommitFileDiff(msg.cwd, msg.hash, msg.path, msg.oldPath)) });
+          break;
+        }
+        case 'git:checkout': {
+          reply({ type: 'git:checkout', ...(await gitCheckout(msg.cwd, msg.hash, msg.branch)) });
           break;
         }
 
