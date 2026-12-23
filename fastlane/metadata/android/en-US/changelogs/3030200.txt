@@ -1,0 +1,4 @@
+Git tab with commit and branch graph, changed files per commit, checkout and hash copy, wired into the Diff viewer.
+Vertically tiled Diff viewer in the Editor for git HEAD, saved files, or comparing another file.
+Saved custom themes in Settings → Look that fork stock themes without changing them, plus optional seasonal snow.
+Kimi chats start with K3.2 Flash and read Kimi's own model list; Antigravity announcement cards on the home screen.

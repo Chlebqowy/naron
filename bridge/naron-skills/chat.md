@@ -27,7 +27,7 @@ description: Naron's main screen - top bar, session drawer, workspace bar, chat 
 - Tap it to cycle to the next agent. This starts a fresh session view.
 - The chip is dimmed if that agent isn't installed or set up.
 
-**Tabs: "Chat", "Files", "Editor", "Shell"**
+**Tabs: "Chat", "Files", "Editor", "Shell", "Git"**
 - On narrow screens the tabs show icons only.
 - Editor gets a dot when it has unsaved changes.
 
