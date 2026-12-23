@@ -34,7 +34,7 @@ import {
   imageClaudeContent, imageList, imageMarkdown, imageNotShown, imagePrompt, imageRead, imageResolvePath,
   imageSave, imageStripData, imageStripMarkdown,
 } from './images.mjs';
-import { newsArgs, newsLetter, newsRecap, newsUpdate, newsLatest } from './news.mjs';
+import { newsArgs, newsLetter, newsRecap, newsUpdate, newsLatest, newsAgyNuxes } from './news.mjs';
 import { recapStats } from './recap.mjs';
 import {
   readBwrapSources, syncBwrapSources, prependPathDir, runCodexSandboxProbe,
@@ -8413,6 +8413,7 @@ function refreshAgentStatus(force = false) {
     acp.broadcast({ type: 'bridge:kimi_error', error: errs.kimi });
     acp.broadcast({ type: 'bridge:news', news: agentNews() });
     refreshLatestCli();
+    refreshAgyNuxes();
     if (claude.available) refreshClaudeModels(false).catch(() => {});
     return { agy, claude, codex, kimi };
   });
@@ -8430,12 +8431,34 @@ function refreshLatestCli() {
   }).catch(() => {});
 }
 
+/** Antigravity's pending TUI NUX cards, refreshed from agy's account on a cadence. */
+let agyNuxItems = [];
+let agyNuxLook = null;
+let agyNuxRunning = null;
+function refreshAgyNuxes() {
+  if (agyNuxRunning) return agyNuxRunning;
+  const now = Date.now();
+  if (agyNuxLook && now - agyNuxLook.at < (agyNuxLook.ok ? 20 * 60_000 : 5 * 60_000)) return Promise.resolve();
+  agyNuxRunning = newsAgyNuxes({ version: cachedCliStatus(config.agyBin).stdout })
+    .then((items) => {
+      const ok = Array.isArray(items);
+      agyNuxLook = { at: Date.now(), ok };
+      if (!ok) return;
+      const changed = JSON.stringify(items) !== JSON.stringify(agyNuxItems);
+      agyNuxItems = items;
+      if (changed) acp.broadcast({ type: 'bridge:news', news: agentNews() });
+    })
+    .catch(() => {})
+    .finally(() => { agyNuxRunning = null; });
+  return agyNuxRunning;
+}
+
 /** What the CLIs announce now (`news.mjs`); empty until their versions are known. */
 function agentNews() {
   try {
     const updates = [['claude', config.claudeBin], ['codex', config.codexBin], ['kimi', config.kimiBin]]
       .map(([agent, bin]) => newsUpdate(agent, cachedCliStatus(bin).stdout, latestCliVersions[agent]));
-    return [newsLetter(cachedCliStatus(config.claudeBin).stdout), newsRecap(cachedCliStatus(config.codexBin).stdout), ...updates].filter(Boolean);
+    return [newsLetter(cachedCliStatus(config.claudeBin).stdout), newsRecap(cachedCliStatus(config.codexBin).stdout), ...updates, ...agyNuxItems].filter(Boolean);
   } catch (err) {
     bridgeLog('news', 'Could not read the CLIs\' announcements', err?.message || String(err));
     return [];
@@ -8505,7 +8528,7 @@ wssAcp.on('connection', (ws, req) => {
     // Lets the app offer bash next to another default shell (PTY tabs need Linux/Termux).
     shell: process.platform === 'win32' ? '' : path.basename(userShell()),
     promptQueue: true,
-    features: [...FLOW_FEATURES, 'images', 'news'],
+    features: [...FLOW_FEATURES, 'images', 'news', 'agyNux'],
     flowPaused: Boolean(flowState.pause),
     flowAutoresume: flowState.autoresume,
     version: BRIDGE_VERSION,

@@ -155,10 +155,95 @@ export async function newsLatest({ env = process.env, now = Date.now(), fetchJso
   return versions;
 }
 
-async function newsFetchJson(url) {
-  const res = await fetch(url, { headers: { accept: 'application/json', 'user-agent': 'Naron' }, signal: AbortSignal.timeout(8000) });
+async function newsFetchJson(url, headers = {}) {
+  const res = await fetch(url, { headers: { accept: 'application/json', 'user-agent': 'Naron', ...headers }, signal: AbortSignal.timeout(8000) });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return res.json();
+}
+
+/** Card locations of agy's TUI NUX cards (`showableNux` locations 10 and 12). */
+const NEWS_NUX_LOCATIONS = new Set(['CASCADE_NUX_LOCATION_MANAGER_BOTTOM_LEFT', 'CASCADE_NUX_LOCATION_CHAT_PANEL_BANNER']);
+const NEWS_NUX_URL = 'https://daily-cloudcode-pa.googleapis.com/v1internal/cascadeNuxes?page_size=1000';
+const newsText = (v) => (typeof v === 'string' ? v.trim() : '');
+
+function newsHttpUrl(raw) {
+  try {
+    const u = new URL(raw);
+    return u.protocol === 'https:' || u.protocol === 'http:' ? u.href.slice(0, 2000) : null;
+  } catch { return null; }
+}
+
+/**
+ * The NUX cards agy's TUI shows (`showableNux`), mapped to news items `nux:<uid>`. Already
+ * dismissed UIDs in agy's `nux_state.json` and expired or non-CLI cards are left out.
+ */
+export function newsAgyNuxList(payload, { dismissed = [], version = '', now = Date.now() } = {}) {
+  const raw = Array.isArray(payload?.cascadeNuxes) ? payload.cascadeNuxes : Array.isArray(payload?.cascade_nuxes) ? payload.cascade_nuxes : [];
+  const gone = new Set(dismissed.map(String));
+  const today = new Date(now).toISOString().slice(0, 10);
+  const out = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const uid = Number.isInteger(item.uid) ? String(item.uid) : /^\d+$/.test(newsText(item.uid)) ? newsText(item.uid) : '';
+    if (!uid || gone.has(uid)) continue;
+    const locOk = typeof item.location === 'string' ? NEWS_NUX_LOCATIONS.has(item.location) : item.location === 10 || item.location === 12;
+    if (!locOk) continue;
+    const trig = item.trigger;
+    if (trig !== undefined && trig !== null && trig !== 0 && trig !== '' && trig !== 'NUX_TRIGGER_UNSPECIFIED') continue;
+    const title = newsText(item.title);
+    const body = newsText(item.body);
+    if (!title && !body) continue;
+    const f = item.filter && typeof item.filter === 'object' ? item.filter : {};
+    if (Array.isArray(f.clients) && f.clients.length && !f.clients.includes('NUX_CLIENT_ANTIGRAVITY')) continue;
+    if (Array.isArray(f.subclients) && f.subclients.length && !f.subclients.includes('cli')) continue;
+    const exp = newsText(f.expirationDate).slice(0, 10);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(exp) && today > exp) continue;
+    const minV = newsTriplet(f.versionFilter?.minVersion);
+    if (minV && newsTriplet(version) && !newsVersionAtLeast(version, minV)) continue;
+    const url = newsHttpUrl(newsText(item.learnMoreUrl || item.learn_more_url));
+    const more = newsText(item.learnMoreButtonText || item.learn_more_button_text);
+    out.push({
+      id: `nux:${uid}`,
+      agent: 'agy',
+      title: (title || 'Antigravity').slice(0, 200),
+      body: body.slice(0, NEWS_TEXT_MAX),
+      action: url ? more || 'Learn more' : 'Got it',
+      seen: false,
+      url,
+    });
+  }
+  return out;
+}
+
+/**
+ * Reads agy's own OAuth access token (never refreshes or writes it) and asks agy's Cloud Assist
+ * list endpoint once, read-only, for the NUX cards it would show in its TUI. Returns null when
+ * the token is missing/expired or the fetch fails (`[]` means fetched: no pending cards).
+ */
+export async function newsAgyNuxes({ version = '', env = process.env, home = os.homedir(), now = Date.now(), fetchJson = newsFetchJson } = {}) {
+  try {
+    const dir = path.join(home, '.gemini', 'antigravity-cli');
+    const cred = newsReadJson(path.join(dir, 'antigravity-oauth-token-unified'));
+    const token = newsText(cred?.token?.access_token);
+    if (!token || /\s/.test(token)) return null;
+    const expRaw = cred?.token?.expiry;
+    if (typeof expRaw === 'string' && expRaw) {
+      const expMs = Date.parse(expRaw.replace(/(\.\d{3})\d+/, '$1'));
+      if (Number.isFinite(expMs) && expMs <= now) return null;
+    }
+    const state = newsReadJson(path.join(dir, 'cache', 'nux_state.json'));
+    const dismissed = Array.isArray(state?.dismissed) ? state.dismissed : [];
+    const triplet = newsTriplet(version) || [1, 0, 0];
+    const headers = {
+      authorization: `Bearer ${token}`,
+      'user-agent': `antigravity/cli/${triplet.join('.')}`,
+      'accept-encoding': 'identity',
+    };
+    if (!cred.auth_method || cred.auth_method === 'consumer') headers['x-aicode-account-track'] = 'consumer';
+    const payload = await fetchJson(NEWS_NUX_URL, headers);
+    if (!payload || typeof payload !== 'object') return null;
+    return newsAgyNuxList(payload, { dismissed, version, now });
+  } catch { return null; }
 }
 
 /**

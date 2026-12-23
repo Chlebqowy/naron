@@ -29,6 +29,8 @@ pub(crate) struct News {
     /// Already opened in the CLI.
     pub seen: bool,
     pub letter: Option<Words>,
+    /// External link a card's button opens (agy's NUX announcements), if it has one.
+    pub url: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
@@ -89,7 +91,9 @@ impl NaronApp {
             return None;
         }
         let from_host = self.conn.news.iter().filter(|n| !n.seen && Backend::parse(&n.agent) == Some(agent)).cloned();
-        let model = (agent == Backend::Agy)
+        // Bridges with `agyNux` send agy's own NUX cards (including Helium); only older bridges
+        // fall back to the card guessed from the model list.
+        let model = (agent == Backend::Agy && !self.conn.has_feature("agyNux"))
             .then(|| {
                 let session = self.active_session.as_ref().and_then(|id| self.find_session(id)).and_then(|s| s.model);
                 let current = session.or_else(|| self.composer.model_pref(Backend::Agy).map(str::to_owned));
@@ -130,6 +134,10 @@ impl NaronApp {
                 self.open_recap(&ctx);
             } else if news.id.starts_with("update:") {
                 self.open_settings(SettingsTab::Accounts);
+            } else if news.id.starts_with("nux:") {
+                if let Some(url) = &news.url {
+                    platform::open_url(&ctx, url);
+                }
             } else {
                 self.use_helium();
             }

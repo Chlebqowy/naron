@@ -8,7 +8,7 @@ import path from 'node:path';
 import net from 'node:net';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { newsArgs, newsLetter, newsRecap, newsUpdate, newsLatest, newsVersionAtLeast } from '../bridge/news.mjs';
+import { newsArgs, newsLetter, newsRecap, newsUpdate, newsLatest, newsVersionAtLeast, newsAgyNuxList, newsAgyNuxes } from '../bridge/news.mjs';
 
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'naron-news-'));
 const now = Date.parse('2026-12-22T12:00:00Z');
@@ -146,6 +146,42 @@ try {
   assert.equal(newsRecap('codex-cli 0.179.0', at({ now: Date.parse('2027-12-22T12:00:00Z') })), null);
   fs.writeFileSync(path.join(codex, 'config.toml'), '[tui]\nrecap_2026_seen = true\n');
   assert.equal(newsRecap('codex-cli 0.179.0', at()).seen, true);
+
+  // agy's TUI NUX cards: locations 10/12 with trigger 0 and text, minus agy's dismissed UIDs and
+  // expired/wrong-client/min-version ones; each gets a stable nux:<uid> id.
+  const nux73 = { uid: 73, location: 'CASCADE_NUX_LOCATION_MANAGER_BOTTOM_LEFT', title: 'Auto is now the default agent mode', body: 'Press Shift+Tab to switch agent modes.', filter: { clients: ['NUX_CLIENT_ANTIGRAVITY'], subclients: ['cli'], expirationDate: '2026-12-31', versionFilter: { minVersion: '1.5.7' } } };
+  const nuxList = newsAgyNuxList({ cascadeNuxes: [
+    nux73,
+    { uid: 88, location: 'CASCADE_NUX_LOCATION_MANAGER_BOTTOM_LEFT', title: 'Helium' },
+    { uid: 89, location: 'CASCADE_NUX_LOCATION_TOOLBAR', title: 'Toolbar card' },
+    { uid: 90, location: 12, trigger: 3, title: 'Triggered' },
+    { uid: 91, location: 12, body: 'Body only', expirationDate: undefined, filter: { expirationDate: '2026-12-20' } },
+    { uid: 92, location: 12, title: 'Old version', filter: { versionFilter: { minVersion: '1.7.0' } } },
+    { uid: 93, location: 'CASCADE_NUX_LOCATION_CHAT_PANEL_BANNER', title: 'With link', learnMoreUrl: 'https://antigravity.google/docs', learnMoreButtonText: 'Read docs' },
+  ] }, { dismissed: [88], version: '1.6.3', now });
+  assert.deepEqual(nuxList.map((n) => n.id), ['nux:73', 'nux:93']);
+  assert.equal(nuxList[0].title, 'Auto is now the default agent mode');
+  assert.equal((nuxList[0].action, nuxList[0].url), null, 'a card without a link dismisses on its button');
+  assert.equal(nuxList[0].action, 'Got it');
+  assert.equal(nuxList[1].action, 'Read docs');
+  assert.equal(nuxList[1].url, 'https://antigravity.google/docs');
+  assert.deepEqual(newsAgyNuxList({ cascadeNuxes: [nux73] }, { dismissed: ['73'], version: '1.6.3', now }), [], 'already dismissed in agy');
+
+  // newsAgyNuxes uses agy's OAuth access token read-only and returns null when expired or offline.
+  const agyDir = path.join(home, '.gemini', 'antigravity-cli');
+  fs.mkdirSync(path.join(agyDir, 'cache'), { recursive: true });
+  const expIso = new Date(now + 3600_000).toISOString();
+  fs.writeFileSync(path.join(agyDir, 'antigravity-oauth-token-unified'), JSON.stringify({ auth_method: 'consumer', token: { access_token: 'tok-secret', expiry: expIso } }));
+  fs.writeFileSync(path.join(agyDir, 'cache', 'nux_state.json'), JSON.stringify({ dismissed: [88] }));
+  let sentHeaders = null;
+  const fetchedNux = await newsAgyNuxes({
+    version: '1.6.3', env: {}, home, now,
+    fetchJson: async (url, headers) => { sentHeaders = headers; return { cascadeNuxes: [nux73, { uid: 88, location: 10, title: 'Helium' }] }; },
+  });
+  assert.deepEqual(fetchedNux.map((n) => n.id), ['nux:73']);
+  assert.equal(sentHeaders.authorization, 'Bearer tok-secret');
+  assert.equal(sentHeaders['user-agent'], 'antigravity/cli/1.6.3');
+  assert.equal(await newsAgyNuxes({ version: '1.6.3', env: {}, home, now: now + 7200_000, fetchJson: async () => { throw new Error('must not be called'); } }), null, 'expired token is not used');
 
   assert.deepEqual(newsArgs('letter'), { backend: 'claude', args: ['/letter'] });
   assert.equal(newsArgs('letter; rm -rf ~'), null);

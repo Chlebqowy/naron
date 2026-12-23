@@ -203,7 +203,10 @@ history, the queue and older clients need nothing new.
 ## Announcements (optional; `bridge/news.mjs`)
 
 Hosts with `"news"` in `bridge:hello.features` send `bridge:news` after probing the CLIs, on each connection:
-`{news: [{id, agent, title, body, action, seen, letter?: {front, back, claim}}]}`. `action` is the button's label.
+`{news: [{id, agent, title, body, action, seen, letter?: {front, back, claim}, url?: string}]}`. `action` is the button's label.
+Hosts with `"agyNux"` also list agy's pending TUI NUX cards as `nux:<uid>` (`agent: "agy"`, optional `url` opens in the browser);
+clients show each id once (`dismissed_news`). The bridge reads agy's OAuth access token read-only and GETs agy's
+`/v1internal/cascadeNuxes` list with agy's user-agent, skipping IDs in agy's `cache/nux_state.json` `dismissed` list.
 In a letter a blank line separates paragraphs, `---` is an ornament and `[label](https://…)` a link.
 `/ws/tui?cmd=news&news=letter&cwd=…` shows the letter in Claude Code's TUI; other IDs close the socket (1008).
 `bridge:recap` (no fields) is answered with `bridge:recap {year, recap, error?}`: the year's Codex totals (`bridge/recap.mjs`),
