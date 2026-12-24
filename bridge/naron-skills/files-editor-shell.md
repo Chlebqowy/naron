@@ -166,7 +166,7 @@ A real terminal (VT100, 1500 lines of scrollback) on the bridge machine.
 
 ## Git
 
-**Sync** pulls the current branch from origin (fast-forward only), then pushes its commits. A new branch is published directly. The selected graph row does not affect Sync. After a failure, "Ask agent to rebase and sync" starts and focuses a new CLI chat in that repository to handle the retry.
+**Sync** (hardware key `s`) pulls the current branch from origin (fast-forward only), then pushes its commits. A new branch is published directly. The selected graph row does not affect Sync. After a failure, "Ask agent to rebase and sync" starts and focuses a new CLI chat in that repository to handle the retry.
 
 Visualizes the repository's commit and branch graph (`/git`, `Alt+G`).
 - **Changed files card (top):** shows the files modified, added, deleted, or renamed in the last tapped commit with `+N -M` counts. Tapping a file opens its parent-vs-commit diff directly in the Editor's **Diff** viewer.

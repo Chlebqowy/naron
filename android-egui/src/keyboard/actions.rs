@@ -611,6 +611,10 @@ impl NaronApp {
                 }
                 true
             }
+            Key::S if !m.shift => {
+                self.sync_git_branch();
+                true
+            }
             Key::C => {
                 self.checkout_selected_commit();
                 true

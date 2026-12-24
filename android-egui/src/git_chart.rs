@@ -63,6 +63,7 @@ pub struct GitChartState {
     diff_loading_path: Option<String>,
     action_req: Option<u64>,
     git_busy: bool,
+    syncing: bool,
     sync_error: Option<String>,
     demo: bool,
 }
@@ -76,6 +77,10 @@ pub(crate) struct GitIngestOut {
 }
 
 impl GitChartState {
+    fn can_sync(&self) -> bool {
+        !self.demo && !self.loading && !self.git_busy && self.graph.is_some()
+    }
+
     pub fn load_demo(&mut self) {
         let (graph, demo_files) = Graph::demo();
         let first = graph.commits.first().map(|c| c.hash.clone());
@@ -227,7 +232,11 @@ impl GitChartState {
                     } else if self.action_req.is_some() && *req_id == self.action_req {
                         self.action_req = None;
                         self.git_busy = false;
-                        out.toast = Some(message.clone());
+                        if self.syncing {
+                            self.sync_error = Some(message.clone());
+                        } else {
+                            out.toast = Some(message.clone());
+                        }
                     }
                 }
                 ClientEvent::SendFailed { req_id } => {
@@ -455,6 +464,12 @@ impl NaronApp {
         self.run_git_action(Some((hash, branch)));
     }
 
+    pub(crate) fn sync_git_branch(&mut self) {
+        if self.git_chart.can_sync() {
+            self.run_git_action(None);
+        }
+    }
+
     fn run_git_action(&mut self, checkout: Option<(String, Option<String>)>) {
         if self.git_chart.git_busy { return; }
         if self.conn.status() != Status::Connected {
@@ -470,6 +485,7 @@ impl NaronApp {
             .unwrap_or(self.git_chart.loaded_cwd.as_str());
         let cwd_opt = (!cwd.is_empty()).then_some(cwd);
         self.git_chart.sync_error = None;
+        self.git_chart.syncing = checkout.is_none();
         self.git_chart.git_busy = true;
         self.git_chart.action_req =
             self.conn.send(match checkout {
@@ -537,13 +553,14 @@ impl NaronApp {
             {
                 do_refresh = true;
             }
-            sync = TuiKey::new("Sync", KeyLook::Tone(Tone::Read))
-                .enabled(!self.git_chart.demo && !self.git_chart.git_busy && self.git_chart.graph.is_some())
+            let syncing = self.git_chart.git_busy && self.git_chart.syncing;
+            sync = TuiKey::new(if syncing { "Syncing…" } else { "Sync" }, KeyLook::Tone(Tone::Read))
+                .enabled(self.git_chart.can_sync())
                 .show(ui, pal)
-                .on_hover_text("Pull then push the current branch to origin (fast-forward only)")
+                .on_hover_text("Pull then push the current branch to origin (fast-forward only, S)")
                 .clicked();
             if TuiKey::new(
-                if self.git_chart.git_busy { "Working…" } else { "Checkout" },
+                if self.git_chart.git_busy && !syncing { "Checking out…" } else { "Checkout" },
                 KeyLook::Tone(Tone::Edit),
             )
             .icon(Icon::Check, 13.0)
@@ -877,7 +894,9 @@ impl NaronApp {
         if do_refresh {
             self.refresh_git_chart();
         }
-        if sync { self.run_git_action(None); }
+        if sync {
+            self.sync_git_branch();
+        }
         if do_checkout {
             self.checkout_selected_commit();
         }
