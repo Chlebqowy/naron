@@ -1098,12 +1098,10 @@ impl NaronApp {
         let locked = loading || self.editor.unreadable;
         let saving = self.editor.saving();
 
-        let mut want_close = false;
         let mut want_mode = None;
         let mut want_reload = false;
         let mut want_save = false;
         let mut want_link = false;
-        let mut want_open = false;
 
         let total_lines = self.editor.draft.split('\n').count().max(1);
         if self.editor.active_line == 0 || self.editor.active_line > total_lines {
@@ -1135,21 +1133,6 @@ impl NaronApp {
             terminal::SEG_H,
             0.0,
             |ui| {
-                if TuiKey::new("Close", KeyLook::Agent)
-                    .icon(Icon::Close, 13.0)
-                    .show(ui, pal)
-                    .clicked()
-                {
-                    want_close = true;
-                }
-                if TuiKey::new("Open", KeyLook::Tone(Tone::Read))
-                    .icon(Icon::Folder, 13.0)
-                    .show(ui, pal)
-                    .on_hover_text("Open another file (Ctrl+O)")
-                    .clicked()
-                {
-                    want_open = true;
-                }
                 want_mode = mode_switch(ui, pal, self.editor.mode, can_preview, !device);
                 let badge = if dirty {
                     format!("{file_name} ●")
@@ -1251,33 +1234,6 @@ impl NaronApp {
                             self.editor.tools.toggle_bar(kind);
                         }
                     }
-                    if TuiKey::new("A−", KeyLook::Tone(Tone::Read))
-                        .show(ui, pal)
-                        .on_hover_text("Zoom out diff text")
-                        .clicked()
-                    {
-                        self.editor.zoom_by(-1.0);
-                    }
-                    if (self.editor.font_size - DEFAULT_FONT_SIZE).abs() > 0.25 {
-                        let pct = format!(
-                            "{}%",
-                            ((self.editor.font_size / DEFAULT_FONT_SIZE) * 100.0).round() as i32
-                        );
-                        if TuiKey::new(&pct, KeyLook::Agent)
-                            .show(ui, pal)
-                            .on_hover_text("Reset editor zoom to 100%")
-                            .clicked()
-                        {
-                            self.editor.reset_zoom();
-                        }
-                    }
-                    if TuiKey::new("A+", KeyLook::Tone(Tone::Read))
-                        .show(ui, pal)
-                        .on_hover_text("Zoom in diff text")
-                        .clicked()
-                    {
-                        self.editor.zoom_by(1.0);
-                    }
                 } else if !preview {
                     if !hex
                         && TuiKey::new("Find", toggle(self.editor.find_open))
@@ -1343,34 +1299,6 @@ impl NaronApp {
                         {
                             self.editor.wrap = !self.editor.wrap;
                         }
-                    }
-                    // Editor font zoom controls (A− / size% / A+)
-                    if TuiKey::new("A−", KeyLook::Tone(Tone::Read))
-                        .show(ui, pal)
-                        .on_hover_text("Zoom out editor text")
-                        .clicked()
-                    {
-                        self.editor.zoom_by(-1.0);
-                    }
-                    if (self.editor.font_size - DEFAULT_FONT_SIZE).abs() > 0.25 {
-                        let pct = format!(
-                            "{}%",
-                            ((self.editor.font_size / DEFAULT_FONT_SIZE) * 100.0).round() as i32
-                        );
-                        if TuiKey::new(&pct, KeyLook::Agent)
-                            .show(ui, pal)
-                            .on_hover_text("Reset editor zoom to 100%")
-                            .clicked()
-                        {
-                            self.editor.reset_zoom();
-                        }
-                    }
-                    if TuiKey::new("A+", KeyLook::Tone(Tone::Read))
-                        .show(ui, pal)
-                        .on_hover_text("Zoom in editor text")
-                        .clicked()
-                    {
-                        self.editor.zoom_by(1.0);
                     }
                 }
                 if TuiKey::new("Reload", KeyLook::Tone(Tone::Edit))
@@ -1638,8 +1566,6 @@ impl NaronApp {
         ui.add_space(footer_gap);
         let filetype = if hex { hex_filetype(file_path) } else { detect_filetype(file_path) };
         let bracket_info = matching_bracket_line(&self.editor.draft, self.editor.active_line);
-        let zoomed = (self.editor.font_size - DEFAULT_FONT_SIZE).abs() > 0.25;
-        let zoom_pct = ((self.editor.font_size / DEFAULT_FONT_SIZE) * 100.0).round() as i32;
         let (bar_rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), footer_h), Sense::hover());
         let tokens = fx::Tokens::from_palette(pal);
         let env = fx::Env {
@@ -1699,40 +1625,12 @@ impl NaronApp {
                                 }
                             }
                         }
-                        if zoomed
-                            && status_pill_button(
-                                ui,
-                                &format!("{zoom_pct}%"),
-                                pal.soft(),
-                                pal.ink,
-                                Some(fade(pal.agent[0], 0.42)),
-                                true,
-                                "Reset editor zoom to 100%",
-                            )
-                            .clicked()
-                        {
-                            self.editor.reset_zoom();
-                        }
                     } else if hex {
                         let len_text = format!("{} B", self.editor.hex.bytes.len());
                         status_pill(ui, &len_text, fade(pal.surface, 0.72), pal.text_secondary, Some(pal.border), true);
                         if !self.editor.hex.bytes.is_empty() {
                             let off_text = format!("Offset 0x{:04X}", self.editor.hex.cursor);
                             status_pill(ui, &off_text, fade(pal.surface, 0.72), pal.text_secondary, Some(pal.border), true);
-                        }
-                        if zoomed
-                            && status_pill_button(
-                                ui,
-                                &format!("{zoom_pct}%"),
-                                pal.soft(),
-                                pal.ink,
-                                Some(fade(pal.agent[0], 0.42)),
-                                true,
-                                "Reset editor zoom to 100%",
-                            )
-                            .clicked()
-                        {
-                            self.editor.reset_zoom();
                         }
                     } else {
                         // Line counter pill
@@ -1756,21 +1654,6 @@ impl NaronApp {
                             self.editor.wrap = !self.editor.wrap;
                         }
 
-                        // Interactive Zoom pill when zoomed (tap to reset to 100%)
-                        if zoomed
-                            && status_pill_button(
-                                ui,
-                                &format!("{zoom_pct}%"),
-                                pal.soft(),
-                                pal.ink,
-                                Some(fade(pal.agent[0], 0.42)),
-                                true,
-                                "Reset editor zoom to 100%",
-                            )
-                            .clicked()
-                        {
-                            self.editor.reset_zoom();
-                        }
                     }
 
                     // Live status dot + Saved/Modified/Saving/Read-only pill
@@ -1811,16 +1694,12 @@ impl NaronApp {
                 });
             });
 
-        if want_close {
-            self.close_editor();
-        } else if let Some(mode) = want_mode {
+        if let Some(mode) = want_mode {
             self.request_editor_mode(mode);
         } else if want_reload {
             self.reload_editor_file();
         } else if want_save && dirty {
             self.save_editor_file();
-        } else if want_open {
-            self.micro_action(ui.ctx(), micro::MicroAction::OpenFile);
         } else if want_link && let Some(problem) = self.link_lines_to_chat(None) {
             self.toast(problem);
         }

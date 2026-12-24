@@ -72,7 +72,7 @@ With nothing open it shows "No file open". Files can be opened from:
   - The gutter marks changes against git's last commit (without git, against the saved file): added, modified, and a short tick where lines were deleted.
   - A new line keeps the previous line's indentation.
   - Syntax highlighting is always on while editing (first 4000 lines). Wrap is on by default; turning it off scrolls long lines sideways.
-  - "A−"/"A+" zoom (8–24 pt); pinch also zooms.
+  - Pinch to zoom (8–24 pt).
 - **View:** rendered Markdown. Text can be selected and copied.
   - Vis, View and Diff switch live and keep the draft.
 - **Diff:** vertically tiled two-pane diff viewer (old on top, new on bottom) with synced scrolling, syntax colours, word-level change highlights and foldable unchanged runs (tap a folded bar to expand).
@@ -92,7 +92,7 @@ With nothing open it shows "No file open". Files can be opened from:
   - Text typed in the input bar goes to the editor. "Kbd" types directly.
   - Tapping the editor badge opens Settings → Editor.
 
-**Toolbar:** "Close", "Open" (goes to Files), mode switch, filename (● when unsaved), Find, "> Cmd", "$ Shell", "Keys" (lists the commands and hardware keys), "Link L…", Undo/Redo, the text tools, zoom, "Reload", and "Save" (shows "Saving…", then "Saved").
+**Toolbar:** Mode switch, filename (● when unsaved), Find, "> Cmd", "$ Shell", "Keys" (lists the commands and hardware keys), "Link L…", Undo/Redo, the text tools, "Reload", and "Save" (shows "Saving…", then "Saved").
 
 **Linking lines to the agent ("Link L12" / "Link L12–18", Vis only):** adds `File: "<path>" (lines 12-18)` to the chat draft and switches to Chat. Select text first to link several lines; without a selection it links the caret's line. When you get such a reference, read those lines of the file. It is refused while the file has unsaved changes, because the line numbers would not match the file on disk.
 
@@ -116,7 +116,7 @@ With nothing open it shows "No file open". Files can be opened from:
 - "Find or :line". Type text, or a number (or `:N`) to jump to that line.
 - ↑ and ↓ (or Enter) step through matches. Opening Find focuses the query field. Changing the query selects the first match. Closing Find leaves the position available to the next and previous shortcuts.
 
-**Footer:** file type, "Ln a/b", bracket match for the last bracket on the active line, Wrap, zoom, and the save state ("Saved" / "● Modified") with the path.
+**Footer:** file type, "Ln a/b", bracket match for the last bracket on the active line, Wrap, and the save state ("Saved" / "● Modified") with the path.
 
 **Limits and errors:**
 - Files over 2 MB can't be opened in Vis or Hex.
