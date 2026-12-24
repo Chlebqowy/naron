@@ -1,0 +1,3 @@
+Falling snow now renders behind UI elements as part of the background.
+On Android, the sidebar stays snowless and snow occupies the system gesture or navigation bar space instead of adding extra bottom padding.
+Removed extra bottom snow padding from non-chat tabs and the drawer, keeping clearance only for the composer and AI disclaimer when no system nav bar is present.
