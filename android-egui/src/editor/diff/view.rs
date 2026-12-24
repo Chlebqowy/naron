@@ -15,14 +15,10 @@ use egui::{
 
 use super::document::{DiffDocument, DiffLayout, DiffLine, DiffRow, LineKind};
 use super::{DiffSource, DiffState};
-use crate::NaronApp;
-use crate::editor::bars;
 use crate::editor::leaf_name;
 use crate::fonts::{self, Family, TextStyle, Weight};
-use crate::style::{Icon, Palette, field_box, paint_icon};
-use crate::terminal::{KeyLook, TuiKey};
-use crate::text_field::{FieldKind, TextFieldOptions, text_field};
-use crate::theme::{Tone, fade, mix};
+use crate::style::Palette;
+use crate::theme::{fade, mix};
 
 /// Space either side of line numbers, in points (from `fastframe-ui-diff`).
 const GUTTER_PADDING: f32 = 8.0;
@@ -35,150 +31,6 @@ const RIGHT_PAD: f32 = 24.0;
 enum Side {
     Old,
     New,
-}
-
-impl NaronApp {
-    /// Optional inline picker bar for selecting another file to diff against.
-    pub(crate) fn diff_compare_bar(
-        &mut self,
-        ui: &mut Ui,
-        pal: &Palette,
-        show_native_fields: bool,
-        gap: f32,
-    ) {
-        if !self.editor.diff.picker_open && self.editor.diff.compare_error.is_none() {
-            return;
-        }
-        let mut pick_path: Option<String> = None;
-        let mut close_picker = false;
-        let mut clear_error = false;
-        let open_path = self.editor.open_path.clone().unwrap_or_default();
-        let loading = self.editor.diff.loading_compare();
-
-        bars::bar_card(ui, pal, |ui| {
-            if self.editor.diff.picker_open {
-                let go = TuiKey::new(if loading { "Loading…" } else { "Compare" }, KeyLook::Agent)
-                    .enabled(!loading && !self.editor.diff.picker_input.trim().is_empty());
-                let close = TuiKey::new("", KeyLook::Tone(Tone::Other)).icon(Icon::Close, 13.0);
-                let controls = go.width(ui) + close.width(ui) + 2.0 * 6.0;
-                ui.horizontal(|ui| {
-                    let (ir, _) = ui.allocate_exact_size(vec2(16.0, 30.0), Sense::hover());
-                    paint_icon(ui.painter(), Icon::Folder, ir.center(), 13.0, pal.text_muted);
-                    let width = (ui.available_width() - controls - 6.0).max(80.0);
-                    if show_native_fields {
-                        let opts = TextFieldOptions {
-                            hint: "Path to compare against…",
-                            request_focus: std::mem::take(&mut self.editor.diff.focus_picker),
-                            kind: FieldKind::Url,
-                            accent: pal.agent[1],
-                            text_colour: pal.text,
-                            hint_colour: pal.text_muted,
-                            font_size: 13.0,
-                            ..Default::default()
-                        };
-                        let out = ui
-                            .allocate_ui_with_layout(
-                                vec2(width, 30.0),
-                                egui::Layout::left_to_right(egui::Align::Center),
-                                |ui| {
-                                    field_box(ui, false, pal, |ui| {
-                                        text_field(
-                                            ui,
-                                            "editor-diff-compare",
-                                            &mut self.editor.diff.picker_input,
-                                            &opts,
-                                        )
-                                    })
-                                },
-                            )
-                            .inner;
-                        if out.submitted && !self.editor.diff.picker_input.trim().is_empty() {
-                            pick_path = Some(self.editor.diff.picker_input.trim().to_owned());
-                        }
-                    } else {
-                        let _ = ui.allocate_exact_size(vec2(width, 30.0), Sense::hover());
-                    }
-                    if go.show(ui, pal).clicked() {
-                        pick_path = Some(self.editor.diff.picker_input.trim().to_owned());
-                    }
-                    if close.show(ui, pal).on_hover_text("Close compare picker").clicked() {
-                        close_picker = true;
-                    }
-                });
-
-                // Quick-pick chips: recent files + sibling files from the browser list.
-                let mut candidates: Vec<String> = Vec::new();
-                for path in &self.settings.recent_files {
-                    if path != &open_path && !candidates.contains(path) {
-                        candidates.push(path.clone());
-                    }
-                }
-                for entry in &self.editor.files {
-                    if entry.path != open_path && !candidates.contains(&entry.path) {
-                        candidates.push(entry.path.clone());
-                    }
-                    if candidates.len() >= 10 {
-                        break;
-                    }
-                }
-                if !candidates.is_empty() {
-                    egui::ScrollArea::horizontal()
-                        .id_salt("editor-diff-candidates")
-                        .scroll_bar_visibility(
-                            egui::scroll_area::ScrollBarVisibility::AlwaysHidden,
-                        )
-                        .show(ui, |ui| {
-                            ui.horizontal(|ui| {
-                                for path in &candidates {
-                                    let name = leaf_name(path);
-                                    let active = self.editor.diff.compare_path.as_deref()
-                                        == Some(path.as_str());
-                                    let look = if active {
-                                        KeyLook::Agent
-                                    } else {
-                                        KeyLook::Tone(Tone::Read)
-                                    };
-                                    if TuiKey::new(name, look)
-                                        .max_width(180.0)
-                                        .show(ui, pal)
-                                        .on_hover_text(path)
-                                        .clicked()
-                                    {
-                                        pick_path = Some(path.clone());
-                                    }
-                                }
-                            });
-                        });
-                }
-            }
-
-            if let Some(err) = &self.editor.diff.compare_error {
-                let lbl = egui::Label::new(
-                    egui::RichText::new(err).size(11.0).monospace().color(pal.danger),
-                )
-                .wrap()
-                .sense(Sense::click());
-                if ui.add(lbl).on_hover_text("Dismiss").clicked() {
-                    clear_error = true;
-                }
-            }
-        });
-        ui.add_space(gap);
-
-        if close_picker {
-            self.editor.diff.picker_open = false;
-            crate::platform::hide_keyboard();
-        }
-        if clear_error {
-            self.editor.diff.compare_error = None;
-        }
-        if let Some(path) = pick_path {
-            let target = resolve_beside(&open_path, &path);
-            self.editor.diff.picker_input.clone_from(&target);
-            self.load_diff_compare_file(&target);
-            crate::platform::hide_keyboard();
-        }
-    }
 }
 
 /// Resolves `name` relative to `open_path`'s folder when it isn't absolute or under `~`.
@@ -763,6 +615,6 @@ pub(crate) fn source_pill_label(diff: &DiffState, has_git_baseline: bool) -> Str
         DiffSource::Auto => if has_git_baseline { "vs HEAD" } else { "vs Saved" }.into(),
         DiffSource::Saved => "vs Saved".into(),
         DiffSource::File(path) => format!("vs {}", leaf_name(path)),
-        DiffSource::Commit { new_label, .. } => format!("Commit {new_label}"),
+        DiffSource::Commit { old_label, new_label } => format!("{old_label} → {new_label}"),
     }
 }

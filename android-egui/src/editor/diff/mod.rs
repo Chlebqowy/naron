@@ -8,6 +8,7 @@
 pub mod document;
 pub(crate) mod view;
 
+mod pair;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::Range;
 use std::sync::OnceLock;
@@ -49,10 +50,13 @@ struct SyntaxCache {
 /// Persistent state of the editor's Diff viewer mode.
 #[derive(Default)]
 pub struct DiffState {
+    pub picker_open: bool,
+    pub paths: [String; 2],
+    pub revisions: [String; 2],
+    pending_pair: Option<([String; 2], String)>,
     pub source: DiffSource,
     /// Compare-file picker bar open state and path input.
-    pub picker_open: bool,
-    pub picker_input: String,
+    pub picker_side: usize,
     pub focus_picker: bool,
     /// Another file's loaded text when `source == DiffSource::File(..)`.
     pub compare_path: Option<String>,
@@ -79,7 +83,10 @@ impl DiffState {
     pub fn clear(&mut self) {
         self.source = DiffSource::Auto;
         self.picker_open = false;
-        self.picker_input.clear();
+        self.paths = Default::default();
+        self.revisions = Default::default();
+        self.picker_side = 0;
+        self.pending_pair = None;
         self.focus_picker = false;
         self.compare_path = None;
         self.compare_text = None;
@@ -204,6 +211,11 @@ impl DiffState {
             {
                 self.compare_req = None;
                 match event {
+                    ServerEvent::Other { kind, value } if kind == "file:comparison" => {
+                        if let Err(error) = self.apply_pair(value) {
+                            self.compare_error = Some(error);
+                        }
+                    }
                     ServerEvent::Other { kind, value } if kind == "file:content" => {
                         match value["content"].as_str() {
                             Some(text) if !text.contains('\0') => {
@@ -254,6 +266,17 @@ impl DiffState {
 }
 
 impl crate::NaronApp {
+    fn compare_pair(&mut self) {
+        if !self.require_editor_host() { return; }
+        let cwd = self.current_cwd();
+        let ed = &mut self.editor;
+        let req = ed.diff.pair_request(ed.open_path.as_deref().unwrap_or_default(), &cwd, &ed.draft);
+        ed.diff.compare_req = self.conn.send(req);
+        if ed.diff.compare_req.is_none() {
+            ed.diff.compare_error = Some("Could not reach bridge.".into());
+        }
+    }
+
     /// Requests another file from the bridge to use as the Diff baseline.
     pub(crate) fn load_diff_compare_file(&mut self, path: &str) {
         let clean = path.trim();

@@ -1183,7 +1183,7 @@ impl NaronApp {
                         if TuiKey::new(&cmp_label, toggle(cmp_active))
                             .max_width(150.0)
                             .show(ui, pal)
-                            .on_hover_text("Compare against another file")
+                            .on_hover_text("Choose both files or Git revisions")
                             .clicked()
                         {
                             self.editor.diff.picker_open = !self.editor.diff.picker_open;

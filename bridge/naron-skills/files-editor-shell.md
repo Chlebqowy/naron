@@ -76,7 +76,8 @@ With nothing open it shows "No file open". Files can be opened from:
 - **View:** rendered Markdown. Text can be selected and copied.
   - Vis, View and Diff switch live and keep the draft.
 - **Diff:** vertically tiled two-pane diff viewer (old on top, new on bottom) with synced scrolling, syntax colours, word-level change highlights and foldable unchanged runs (tap a folded bar to expand).
-  - Compares the live draft against git `HEAD` (when tracked) or the last saved file, with toolbar buttons to switch between **HEAD**, **Disk**, or **Compare…** (pick a recent/sibling file or type a path), plus **↑ Hunk** / **↓ Hunk** and **Expand** / **Fold**.
+  - Compares the live draft against git `HEAD` (when tracked) or the last saved file, with toolbar buttons to switch between **HEAD**, **Disk**, or **Compare…** (choose both sides), plus **↑ Hunk** / **↓ Hunk** and **Expand** / **Fold**.
+  - In **Compare…**, select Old or New, then tap a file chip or type a path relative to the open file. Each side can have its own Git revision (commit, tag, branch or `HEAD~1`). A path alone reads disk. A revision alone reads the open file at that revision. Leave both fields on one side blank to use the unsaved draft. Tap Compare to load both snapshots. Pinch to zoom.
 - **Hex:** a byte editor with hex and ASCII columns (16 bytes per row, or 8 or 4 when the screen is too narrow).
   - Tap a cell to edit it.
   - "+00" appends a byte, "Del" deletes one.

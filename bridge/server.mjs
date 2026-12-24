@@ -5955,6 +5955,34 @@ async function gitCommitFileDiff(cwd, rawHash, rawPath, rawOldPath) {
   };
 }
 
+async function comparisonSnapshot(side, cwd) {
+  const { path: name, rev } = side;
+  if (name === '' && !rev) return null; // Draft stays on the client.
+  const full = resolveUserFilePath(name, cwd);
+  if (!full) throw new Error('Invalid comparison path');
+  const limit = 2 * 1024 * 1024;
+  let bytes;
+  if (!rev) {
+    const stat = await fs.promises.stat(full);
+    if (!stat.isFile() || stat.size > limit) throw new Error('Select a text file up to 2 MB');
+    bytes = await fs.promises.readFile(full);
+  } else {
+    let dir = path.dirname(full);
+    while (!fs.existsSync(dir) && dir !== path.dirname(dir)) dir = path.dirname(dir);
+    const top = await runGitBuf(dir, ['rev-parse', '--show-toplevel']);
+    if (!top.ok) throw new Error('Not a Git repository');
+    const root = top.stdout.toString().trim();
+    const hash = await runGitBuf(root, ['rev-parse', '--verify', '--end-of-options', rev + '^{commit}'], 128);
+    if (!hash.ok) throw new Error('Unknown revision: ' + rev);
+    const rel = path.relative(root, full).split(path.sep).join('/');
+    const blob = await runGitBuf(root, ['cat-file', 'blob', hash.stdout.toString().trim() + ':' + rel], limit);
+    if (!blob.ok) throw new Error('Missing or oversized file at ' + rev + ': ' + name);
+    bytes = blob.stdout;
+  }
+  if (bytes.length > limit || bytes.includes(0) || !isUtf8(bytes)) throw new Error('Expected UTF-8 text up to 2 MB');
+  return bytes.toString();
+}
+
 async function gitSync(cwd) {
   const dir = resolveUserDirPath(cwd, config.workspaceRoot);
   const head = await runGitBuf(dir, ['symbolic-ref', '--quiet', 'HEAD']);
@@ -9213,6 +9241,16 @@ wssAcp.on('connection', (ws, req) => {
           break;
         }
 
+        case 'file:compare': {
+          try {
+            const cwd = msg.cwd || config.workspaceRoot;
+            const texts = await Promise.all([0, 1].map(i => comparisonSnapshot(msg.sides[i], cwd)));
+            reply({ type: 'file:comparison', texts });
+          } catch (error) {
+            reply({ type: 'bridge:error', message: error.message });
+          }
+          break;
+        }
         case 'file:read_bytes': // hex mode: any file, as base64
         case 'file:read': {
           const full = resolveUserFilePath(msg.path, msg.cwd || config.workspaceRoot);
