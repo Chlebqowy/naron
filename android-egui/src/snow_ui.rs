@@ -22,15 +22,21 @@ impl NaronApp {
         )
     }
 
-    pub(crate) fn snow_overlay(&mut self, ctx: &egui::Context, screen: Rect, safe: Rect, pal: &Palette) {
-        if self.settings.snow {
-            let motion = !platform::reduced_motion();
-            let layer = ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, Id::unique("naron-snow")));
-            snow::paint(&layer, screen, self.clock(), motion);
-            if motion {
-                ctx.request_repaint();
-            }
+    /// Paints snowfall into the background layer, behind all UI elements.
+    pub(crate) fn snow_background(&self, ctx: &egui::Context, screen: Rect, clip: Rect) {
+        if !self.settings.snow || !clip.is_positive() {
+            return;
         }
+        let motion = !platform::reduced_motion();
+        let layer = ctx.layer_painter(egui::LayerId::background()).with_clip_rect(clip);
+        snow::paint(&layer, screen, self.clock(), motion);
+        if motion {
+            ctx.request_repaint();
+        }
+    }
+
+    /// Shows the seasonal snow prompt modal when due.
+    pub(crate) fn snow_modal(&mut self, ctx: &egui::Context, safe: Rect, pal: &Palette) {
         let Some(prompt) = self.snow_prompt_kind() else { return };
 
         let fx_clock = fx::Fx::of(ctx);

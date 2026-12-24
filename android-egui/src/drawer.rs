@@ -173,6 +173,24 @@ impl NaronApp {
         self.drawer_open || slide > 0.0 || scrim.mounted
     }
 
+    /// Right edge of the visible sidebar/drawer on screen (`screen.left()` when hidden).
+    pub(crate) fn drawer_visible_right(&self, ctx: &egui::Context, screen: Rect, safe: Rect, docked: bool) -> f32 {
+        if self.onboarding.is_some() {
+            return screen.left();
+        }
+        if docked {
+            let inset_l = (safe.left() - screen.left()).max(0.0);
+            let drawer_w = (DRAWER_W + inset_l).min(screen.width() * 0.38);
+            return screen.left() + drawer_w;
+        }
+        let (slide, _) = self.drawer_motion(ctx);
+        if slide <= 0.0 {
+            return screen.left();
+        }
+        let width = (screen.width() * 0.86).min(DRAWER_W);
+        (screen.left() + width * slide).min(screen.right())
+    }
+
     fn drawer_motion(&self, ctx: &egui::Context) -> (f32, fx::Presence) {
         let id = Id::unique("naron-drawer");
         let target = if self.drawer_open { 1.0 } else { 0.0 };

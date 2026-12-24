@@ -564,6 +564,12 @@ impl eframe::App for NaronApp {
             text_field::end_frame(&ctx);
             return;
         }
+        let safe = safe_area(&ctx, screen);
+        // `@media (min-width: 900px)` in web styles.css: permanent side-by-side drawer.
+        let docked = screen.width() >= 900.0;
+        if docked && self.drawer_open {
+            self.drawer_open = false;
+        }
         self.backdrop.paint_with_style(
             &ctx,
             &ctx.layer_painter(egui::LayerId::background()),
@@ -572,6 +578,13 @@ impl eframe::App for NaronApp {
             self.effects(),
             pal.bg_base,
         );
+        let snow_clip = if cfg!(target_os = "android") {
+            let x = self.drawer_visible_right(&ctx, screen, safe, docked);
+            Rect::from_min_max(pos2(x, screen.top()), screen.max)
+        } else {
+            screen
+        };
+        self.snow_background(&ctx, screen, snow_clip);
         if moving || self.effects() == Effects::Full {
             ctx.request_repaint();
         }
@@ -645,13 +658,6 @@ impl eframe::App for NaronApp {
             self.last_termux_sync = None;
             self.usage_auto_refresh.reset();
         }
-        let safe = safe_area(&ctx, screen);
-        // `@media (min-width: 900px)` in web styles.css: permanent side-by-side drawer.
-        let docked = screen.width() >= 900.0;
-        if docked && self.drawer_open {
-            self.drawer_open = false;
-        }
-
         // Back dismisses the topmost overlay or keyboard first, else leaves the app (PLAN E2).
         let (browser_back, escape) = ctx.input(|i| (i.key_pressed(egui::Key::BrowserBack), i.key_pressed(egui::Key::Escape)));
         if browser_back || escape {
@@ -711,21 +717,25 @@ impl eframe::App for NaronApp {
                 self.setup_screen(ui, safe, &pal);
                 return;
             }
-            let snow_pad = if self.settings.snow { snow::GROUND_H } else { 0.0 };
-            let mut ui_safe = safe;
-            ui_safe.max.y -= snow_pad;
             if docked {
-                let mut drawer_area = drawer_rect;
-                drawer_area.max.y -= snow_pad;
-                self.docked_drawer(ui, drawer_area, ui_safe, screen, &pal);
+                self.docked_drawer(ui, drawer_rect, safe, screen, &pal);
             }
             let compact = layout::is_compact(ui.ctx());
             let bar = self.top_bar(ui, main_screen, main_safe, &pal, docked);
-            let bottom_pad = (if compact { 4.0 } else { 12.0 }) + snow_pad;
-            let bottom = main_safe.bottom().min(main_screen.bottom() - bottom_pad);
+            let bottom_pad = if compact { 4.0 } else { 12.0 };
+            // Only the Chat composer + AI disclaimer gets ground clearance for snow; on Android,
+            // when a gesture bar or 3-button nav bar is present, snow occupies that inset instead.
+            let nav_bottom = platform::insets_px()[3] / ctx.pixels_per_point();
+            let chat_snow_pad = if self.settings.snow && !(cfg!(target_os = "android") && nav_bottom > 0.0) {
+                snow::GROUND_H
+            } else {
+                0.0
+            };
             let body = if self.active_tab == ViewTab::Chat {
+                let bottom = main_safe.bottom().min(main_screen.bottom() - (bottom_pad + chat_snow_pad));
                 Rect::from_min_max(pos2(main_safe.left(), bar.bottom()), pos2(main_safe.right(), bottom))
             } else {
+                let bottom = main_safe.bottom().min(main_screen.bottom() - bottom_pad);
                 let top_pad = if compact { 4.0 } else { 8.0 };
                 Rect::from_min_max(pos2(main_safe.left() + 12.0, bar.bottom() + top_pad), pos2(main_safe.right() - 12.0, bottom))
             };
@@ -749,7 +759,7 @@ impl eframe::App for NaronApp {
         }
         self.tos_modal(&ctx, safe, &pal);
         self.auto_mode_modal(&ctx, safe, &pal);
-        self.snow_overlay(&ctx, screen, safe, &pal);
+        self.snow_modal(&ctx, safe, &pal);
         #[cfg(feature = "premium-preview")]
         self.premium.overlay(&ctx);
         self.letter_overlay(&ctx, screen, safe, &pal);
