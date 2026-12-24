@@ -232,6 +232,11 @@ impl NaronApp {
     }
 
     pub(crate) fn new_session_for(&mut self, backend: Backend) {
+        let cwd = self.settings.active().default_workspace.clone();
+        self.new_session_at(backend, &cwd);
+    }
+
+    pub(crate) fn new_session_at(&mut self, backend: Backend, cwd: &str) {
         if self.settings.direct_api.is_ready(backend) {
             let provider = naron_proto::direct_api::ApiProvider::from_backend(backend);
             let model = self.settings.direct_api.entry(provider).effective_model(provider);
@@ -242,7 +247,7 @@ impl NaronApp {
             self.mark_dirty();
             return;
         }
-        let cwd = self.settings.active().default_workspace.trim();
+        let cwd = cwd.trim();
         let effective_mode = self
             .settings
             .agents

@@ -5955,6 +5955,21 @@ async function gitCommitFileDiff(cwd, rawHash, rawPath, rawOldPath) {
   };
 }
 
+async function gitSync(cwd) {
+  const dir = resolveUserDirPath(cwd, config.workspaceRoot);
+  const head = await runGitBuf(dir, ['symbolic-ref', '--quiet', 'HEAD']);
+  const ref = head.stdout.toString().trim();
+  if (!head.ok || !ref.startsWith('refs/heads/')) return { ok: false, error: 'Check out a branch before syncing' };
+  const remote = await runGitBuf(dir, ['ls-remote', '--heads', 'origin', ref]);
+  if (!remote.ok) return { ok: false, error: 'Cannot reach origin' };
+  if (remote.stdout.length) {
+    const pull = await runGitBuf(dir, ['pull', '--ff-only', '--no-rebase', 'origin', ref]);
+    if (!pull.ok) return { ok: false, error: 'Fast-forward pull failed. Check local changes and branch history.' };
+  }
+  const push = await runGitBuf(dir, ['push', 'origin', ref + ':' + ref]);
+  return push.ok ? { ok: true } : { ok: false, error: 'Push to origin failed. Check permissions and remote changes.' };
+}
+
 async function gitCheckout(cwd, rawHash, rawBranch) {
   const hash = String(rawHash || '').trim();
   const branch = String(rawBranch || '').trim();
@@ -9187,6 +9202,10 @@ wssAcp.on('connection', (ws, req) => {
         }
         case 'git:file_diff': {
           reply({ type: 'git:file_diff', ...(await gitCommitFileDiff(msg.cwd, msg.hash, msg.path, msg.oldPath)) });
+          break;
+        }
+        case 'git:sync': {
+          reply({ type: 'git:sync', ...(await gitSync(msg.cwd)) });
           break;
         }
         case 'git:checkout': {

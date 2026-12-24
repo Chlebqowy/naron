@@ -186,7 +186,7 @@ impl NaronApp {
         self.active_tab = tab;
     }
 
-    fn composer_mode(&mut self, ctx: &Context) {
+    pub(crate) fn composer_mode(&mut self, ctx: &Context) {
         self.go_view(ctx, ViewTab::Chat);
         self.composer.focus_draft = true;
     }

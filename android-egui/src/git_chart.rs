@@ -61,8 +61,9 @@ pub struct GitChartState {
     files_req: Option<u64>,
     diff_req: Option<u64>,
     diff_loading_path: Option<String>,
-    checkout_req: Option<u64>,
-    checking_out: bool,
+    action_req: Option<u64>,
+    git_busy: bool,
+    sync_error: Option<String>,
     demo: bool,
 }
 
@@ -182,12 +183,12 @@ impl GitChartState {
                                     .replace("\r\n", "\n"),
                             });
                         }
-                    } else if kind == "git:checkout"
-                        && self.checkout_req.is_some()
-                        && *req_id == self.checkout_req
+                    } else if (kind == "git:checkout" || kind == "git:sync")
+                        && self.action_req.is_some()
+                        && *req_id == self.action_req
                     {
-                        self.checkout_req = None;
-                        self.checking_out = false;
+                        self.action_req = None;
+                        self.git_busy = false;
                         if value["ok"].as_bool().unwrap_or(false) {
                             let target = value["target"].as_str().unwrap_or("commit");
                             let shown = if target.len() > 12 && target.bytes().all(|b| b.is_ascii_hexdigit()) {
@@ -195,14 +196,18 @@ impl GitChartState {
                             } else {
                                 target
                             };
-                            out.toast = Some(format!("Checked out {shown}"));
+                            out.toast = Some(if kind == "git:sync" { "Synced with origin".into() } else { format!("Checked out {shown}") });
                             out.refresh = true;
                         } else {
                             let err = value["error"]
                                 .as_str()
                                 .filter(|s| !s.is_empty())
                                 .unwrap_or("Checkout failed");
-                            out.toast = Some(err.to_owned());
+                            if kind == "git:sync" {
+                                self.sync_error = Some(err.to_owned());
+                            } else {
+                                out.toast = Some(err.to_owned());
+                            }
                         }
                     }
                 }
@@ -219,9 +224,9 @@ impl GitChartState {
                         self.diff_req = None;
                         self.diff_loading_path = None;
                         out.toast = Some(message.clone());
-                    } else if self.checkout_req.is_some() && *req_id == self.checkout_req {
-                        self.checkout_req = None;
-                        self.checking_out = false;
+                    } else if self.action_req.is_some() && *req_id == self.action_req {
+                        self.action_req = None;
+                        self.git_busy = false;
                         out.toast = Some(message.clone());
                     }
                 }
@@ -238,9 +243,9 @@ impl GitChartState {
                         self.diff_req = None;
                         self.diff_loading_path = None;
                         out.toast = Some("Could not reach bridge.".into());
-                    } else if self.checkout_req == Some(*req_id) {
-                        self.checkout_req = None;
-                        self.checking_out = false;
+                    } else if self.action_req == Some(*req_id) {
+                        self.action_req = None;
+                        self.git_busy = false;
                         out.toast = Some("Could not reach bridge.".into());
                     }
                 }
@@ -248,11 +253,11 @@ impl GitChartState {
                     self.log_req = None;
                     self.files_req = None;
                     self.diff_req = None;
-                    self.checkout_req = None;
+                    self.action_req = None;
                     self.loading = false;
                     self.files_loading = false;
                     self.diff_loading_path = None;
-                    self.checking_out = false;
+                    self.git_busy = false;
                 }
                 _ => {}
             }
@@ -348,6 +353,7 @@ impl NaronApp {
             return;
         }
         let cwd = self.current_cwd();
+        self.git_chart.sync_error = None;
         self.git_chart.loaded_cwd = cwd.clone();
         self.git_chart.loading = true;
         self.git_chart.error.clear();
@@ -446,8 +452,13 @@ impl NaronApp {
             self.toast(format!("Checked out {label}"));
             return;
         }
+        self.run_git_action(Some((hash, branch)));
+    }
+
+    fn run_git_action(&mut self, checkout: Option<(String, Option<String>)>) {
+        if self.git_chart.git_busy { return; }
         if self.conn.status() != Status::Connected {
-            self.toast("Connect to the bridge to check out a commit");
+            self.toast("Connect to the bridge first");
             return;
         }
         let cwd = self
@@ -458,11 +469,15 @@ impl NaronApp {
             .filter(|s| !s.is_empty())
             .unwrap_or(self.git_chart.loaded_cwd.as_str());
         let cwd_opt = (!cwd.is_empty()).then_some(cwd);
-        self.git_chart.checking_out = true;
-        self.git_chart.checkout_req =
-            self.conn.send(request::git_checkout(cwd_opt, &hash, branch.as_deref()));
-        if self.git_chart.checkout_req.is_none() {
-            self.git_chart.checking_out = false;
+        self.git_chart.sync_error = None;
+        self.git_chart.git_busy = true;
+        self.git_chart.action_req =
+            self.conn.send(match checkout {
+                Some((hash, branch)) => request::git_checkout(cwd_opt, &hash, branch.as_deref()),
+                None => request::git_sync(cwd_opt),
+            });
+        if self.git_chart.action_req.is_none() {
+            self.git_chart.git_busy = false;
             self.toast("Could not reach bridge");
         }
     }
@@ -488,6 +503,7 @@ impl NaronApp {
 
         let mut do_refresh = false;
         let mut do_copy_hash = false;
+        let mut sync = false;
         let mut do_checkout = false;
         let mut clicked_commit: Option<String> = None;
         let mut clicked_file: Option<(usize, String, FileChange)> = None;
@@ -521,12 +537,17 @@ impl NaronApp {
             {
                 do_refresh = true;
             }
+            sync = TuiKey::new("Sync", KeyLook::Tone(Tone::Read))
+                .enabled(!self.git_chart.demo && !self.git_chart.git_busy && self.git_chart.graph.is_some())
+                .show(ui, pal)
+                .on_hover_text("Pull then push the current branch to origin (fast-forward only)")
+                .clicked();
             if TuiKey::new(
-                if self.git_chart.checking_out { "Checking out…" } else { "Checkout" },
+                if self.git_chart.git_busy { "Working…" } else { "Checkout" },
                 KeyLook::Tone(Tone::Edit),
             )
             .icon(Icon::Check, 13.0)
-            .enabled(has_selected && !self.git_chart.checking_out)
+            .enabled(has_selected && !self.git_chart.git_busy)
             .show(ui, pal)
             .on_hover_text("Checkout selected commit or branch (C)")
             .clicked()
@@ -551,6 +572,25 @@ impl NaronApp {
                 );
             }
         }, |_| {});
+        if let Some(error) = self.git_chart.sync_error.clone() {
+            ui.label(&error);
+            let backend = self.settings.agent;
+            if TuiKey::new("Ask agent to rebase and sync", KeyLook::Agent)
+                .enabled(self.conn.can_change_session() && self.pending_prompt.is_none()
+                    && !self.settings.direct_api.is_ready(backend))
+                .show(ui, pal)
+                .on_hover_text("Start a new chat with a connected CLI agent")
+                .clicked()
+                && let Some(graph) = self.git_chart.graph.as_ref()
+            {
+                let root = graph.root.clone();
+                let branch = graph.head_branch.as_deref().unwrap_or("(detached)");
+                self.pending_prompt = Some((backend, format!("Git sync failed in {root:?} on branch {branch:?} ({error}). Verify the repository and current branch first. Preserve uncommitted work. Fetch origin, rebase local commits onto the matching origin branch if needed, then retry fast-forward pull and push to that branch. Never force push. Stop and ask if the branch changed, conflicts are ambiguous, or credentials are needed.")));
+                self.new_session_at(backend, &root);
+                self.composer_mode(ui.ctx());
+                self.git_chart.sync_error = None;
+            }
+        }
         let compact = layout::is_compact(ui.ctx());
         let fx_clock = Fx::of(ui.ctx());
         let frost = self.backdrop.frost();
@@ -837,6 +877,7 @@ impl NaronApp {
         if do_refresh {
             self.refresh_git_chart();
         }
+        if sync { self.run_git_action(None); }
         if do_checkout {
             self.checkout_selected_commit();
         }

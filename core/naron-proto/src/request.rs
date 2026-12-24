@@ -243,6 +243,10 @@ pub fn git_file_diff(cwd: Option<&str>, hash: &str, path: &str, old_path: Option
     obj("git:file_diff", json!({"cwd": cwd, "hash": hash, "path": path, "oldPath": old_path}))
 }
 
+pub fn git_sync(cwd: Option<&str>) -> Value {
+    obj("git:sync", json!({"cwd": cwd}))
+}
+
 /// Reply: `git:checkout {ok, target}` (or `error`).
 pub fn git_checkout(cwd: Option<&str>, hash: &str, branch: Option<&str>) -> Value {
     obj("git:checkout", json!({"cwd": cwd, "hash": hash, "branch": branch}))
