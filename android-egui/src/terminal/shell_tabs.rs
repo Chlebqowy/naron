@@ -16,13 +16,24 @@ struct ShellTab {
     cwd: Option<String>,
     /// An announcement (`letter`) in its agent's TUI instead of a shell.
     news: Option<&'static str>,
+    /// The task (`tasks.rs`) that runs here.
+    task: Option<String>,
+}
+
+/// What became of a task that was asked for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Started {
+    Running,
+    /// Its last run isn't over; the tab is shown.
+    Busy,
 }
 
 impl ShellTab {
     fn label(&self) -> String {
-        match self.news {
-            Some(_) => "Letter".into(),
-            None => format!("Shell {}", self.number),
+        match (self.news, &self.task) {
+            (Some(_), _) => "Letter".into(),
+            (None, Some(task)) => task.clone(),
+            (None, None) => format!("Shell {}", self.number),
         }
     }
 }
@@ -47,6 +58,7 @@ impl ShellTabs {
                 terminal: TerminalSession::new(),
                 cwd: None,
                 news: None,
+                task: None,
             }],
             selected: 0,
             next_number: 2,
@@ -76,6 +88,7 @@ impl ShellTabs {
             terminal: TerminalSession::new(),
             cwd,
             news: None,
+            task: None,
         });
         self.selected = self.tabs.len() - 1;
     }
@@ -102,6 +115,45 @@ impl ShellTabs {
         }
     }
 
+    /// Runs `command` in `dir`: in the task's own tab, which its next run uses again once its
+    /// shell is back at the prompt. With a single shell it goes there, typed for the user to
+    /// send unless the shell is known to wait for one.
+    pub(crate) fn run_task(&mut self, name: &str, dir: &str, command: &str, supports_extra: bool) -> Started {
+        let there = format!("cd '{}' && {command}", dir.replace('\'', r"'\''"));
+        if !supports_extra {
+            self.selected = 0;
+            let tab = &mut self.tabs[0];
+            if tab.terminal.bound.is_none() {
+                tab.cwd = Some(dir.to_owned());
+                tab.terminal.queued = Some(command.to_owned());
+            } else if tab.terminal.at_prompt() {
+                tab.terminal.send(&format!("{there}\r"));
+            } else {
+                tab.terminal.input = there;
+                tab.terminal.focus_input = true;
+            }
+            return Started::Running;
+        }
+        let same = |tab: &ShellTab| tab.task.as_deref() == Some(name) && tab.cwd.as_deref() == Some(dir);
+        if let Some(index) = self.tabs.iter().rposition(same) {
+            let terminal = &mut self.tabs[index].terminal;
+            if terminal.queued.is_some() || terminal.command_running() {
+                self.selected = index;
+                return Started::Busy;
+            }
+            if terminal.at_prompt() {
+                terminal.send(&format!("{there}\r"));
+                self.selected = index;
+                return Started::Running;
+            }
+        }
+        self.add(Some(dir.to_owned()));
+        let tab = &mut self.tabs[self.selected];
+        tab.task = Some(name.to_owned());
+        tab.terminal.queued = Some(command.to_owned());
+        Started::Running
+    }
+
     pub(crate) fn poll(&mut self, pal: &Palette) {
         for tab in &mut self.tabs {
             tab.terminal.poll(pal);
@@ -112,6 +164,10 @@ impl ShellTabs {
     /// the user's shells may switch the app to the editor.
     pub(crate) fn take_open_file(&mut self) -> Option<String> {
         self.tabs.iter_mut().filter_map(|tab| tab.terminal.take_open_file()).last()
+    }
+
+    pub(super) fn sessions(&mut self) -> impl Iterator<Item = &mut TerminalSession> {
+        self.tabs.iter_mut().map(|tab| &mut tab.terminal)
     }
 
     pub(crate) fn disconnect(&mut self) {
@@ -133,7 +189,7 @@ impl ShellTabs {
                 self.selected -= 1;
             }
             // A setting, so the view handles it.
-            ShellAction::ToggleBash => {}
+            ShellAction::ToggleBash | ShellAction::Tasks => {}
         }
     }
 }
@@ -143,6 +199,7 @@ enum ShellAction {
     Select(usize),
     Close,
     ToggleBash,
+    Tasks,
 }
 
 fn shell_tools(
@@ -151,8 +208,18 @@ fn shell_tools(
     labels: &[String],
     selected: usize,
     bash: Option<bool>,
+    tasks: bool,
 ) -> Option<ShellAction> {
     let mut action = None;
+    if tasks
+        && TuiKey::new("Tasks", KeyLook::Tone(Tone::Exec))
+            .icon(Icon::Play, 12.0)
+            .show(ui, pal)
+            .on_hover_text("Build, run or test this project")
+            .clicked()
+    {
+        action = Some(ShellAction::Tasks);
+    }
     if let Some(on) = bash {
         let (look, tip) = if on {
             (KeyLook::Agent, "Bash shell (tap for the default shell)")
@@ -243,6 +310,7 @@ impl NaronApp {
             .then_some(self.settings.shell_bash);
         let labels = supports_extra.then(|| self.shells.tab_labels());
         let selected = self.shells.selected;
+        let tasks = self.conn.has_feature("tasks");
         let mut shell_action = None;
         let cwd = match &self.shells.tabs[if supports_extra { selected } else { 0 }].cwd {
             Some(dir) if !self.show_agent_tui => dir.clone(),
@@ -267,13 +335,16 @@ impl NaronApp {
                 if let Some(labels) = &labels
                     && (kind.is_shell() || matches!(kind, PtyKind::News { .. }))
                 {
-                    shell_action = shell_tools(ui, pal, labels, selected, bash.filter(|_| kind.is_shell()));
+                    shell_action = shell_tools(ui, pal, labels, selected, bash.filter(|_| kind.is_shell()), tasks && kind.is_shell());
                 }
             },
         );
         if let Some(ShellAction::ToggleBash) = shell_action {
             self.settings.shell_bash = !self.settings.shell_bash;
             self.mark_dirty();
+            ui.ctx().request_repaint();
+        } else if let Some(ShellAction::Tasks) = shell_action {
+            self.task_command("");
             ui.ctx().request_repaint();
         } else if let Some(action) = shell_action {
             self.shells.apply(action);
@@ -289,10 +360,12 @@ impl NaronApp {
             ui.ctx().request_repaint();
         } else if connected && !self.conn.is_demo() {
             if restart {
-                terminal.restart(self.conn.origin, &target, kind, backend, &cwd, ui.ctx());
+                terminal.restart(self.conn.origin, &target, kind.clone(), backend, &cwd, ui.ctx());
             } else {
-                terminal.ensure(self.conn.origin, &target, kind, backend, &cwd, ui.ctx());
+                terminal.ensure(self.conn.origin, &target, kind.clone(), backend, &cwd, ui.ctx());
             }
+            terminal.start_queued(ui.ctx());
+            self.complete_shell(&kind, &cwd, ui.ctx());
         }
     }
 }

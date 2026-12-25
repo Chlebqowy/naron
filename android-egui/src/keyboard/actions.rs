@@ -31,7 +31,7 @@ impl NaronApp {
     pub(crate) fn key_mode(&self) -> Mode {
         if self.sheet.is_some() {
             Mode::Settings
-        } else if self.workspace.open || self.changes.open || self.apps.open || self.analytics.open || self.auto_mode_prompt.is_some() {
+        } else if self.workspace.open || self.changes.open || self.apps.open || self.tasks.open || self.analytics.open || self.auto_mode_prompt.is_some() {
             Mode::Overlay
         } else if self.drawer_open || self.keys.side.is_some() {
             Mode::Sidebar
@@ -48,12 +48,13 @@ impl NaronApp {
         }
     }
 
-    fn field_context(&self) -> FieldContext {
+    fn field_context(&mut self) -> FieldContext {
         FieldContext {
             mode: self.key_mode(),
             composer_focused: self.composer.is_focused(),
             history: self.composer.draft.is_empty() || self.recalled().is_some(),
             menu: self.composer.has_popup(),
+            suggestions: self.suggesting().is_some(),
             bar: self.editor.tools.bar.as_ref().is_some_and(|bar| bar.focused),
         }
     }
@@ -147,7 +148,8 @@ impl NaronApp {
             Mode::Conversation => self.reading_key(ctx, key, m),
             Mode::Sidebar => !in_field && self.sidebar_key(ctx, key),
             Mode::Files => !in_field && self.files_key(ctx, key, m),
-            Mode::Terminal => !in_field && self.terminal_key(key, m, text),
+            Mode::Terminal if in_field => self.suggestion_key(ctx, key),
+            Mode::Terminal => self.terminal_key(key, m, text),
             Mode::Editor => self.editor_key(ctx, key),
             Mode::Git => !in_field && self.git_key(ctx, key, m),
             Mode::Settings => match key {
@@ -323,6 +325,7 @@ impl NaronApp {
                     self.show_agent_tui = !self.show_agent_tui;
                 }
             }
+            Cmd::Task(name) => self.task_command(name),
             Cmd::SettingsTab(step) => {
                 if let Some(sheet) = self.sheet.as_mut() {
                     let n = SettingsTab::ALL.len() as i32;
@@ -400,6 +403,23 @@ impl NaronApp {
         ctx.data_mut(|d| d.insert_temp(menu_id(), row));
         ctx.request_repaint();
         true
+    }
+
+    /// Tab takes the marked suggestion of the terminal composer, or the first one.
+    fn suggestion_key(&mut self, ctx: &Context, key: Key) -> bool {
+        if self.suggesting().is_none() {
+            return false;
+        }
+        match key {
+            Key::Tab => self.menu_key(ctx, Key::Enter),
+            // The first press shows where the cursor is.
+            Key::ArrowUp | Key::ArrowDown if ctx.data(|d| d.get_temp::<MenuRow>(menu_id())).is_none() => {
+                ctx.data_mut(|d| d.insert_temp(menu_id(), MenuRow::default()));
+                ctx.request_repaint();
+                true
+            }
+            _ => self.menu_key(ctx, key),
+        }
     }
 
     fn composer_key(&mut self, ctx: &Context, key: Key, m: Modifiers, in_field: bool) -> bool {

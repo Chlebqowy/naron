@@ -873,6 +873,16 @@ mod android {
                 Ok(())
             });
         }
+        fn set_spans(&self, key: i32, text: &str, runs: &[i32]) {
+            with_activity("setFieldSpans", |env, activity| {
+                let text = env.new_string(text)?;
+                let array = env.new_int_array(runs.len() as i32)?;
+                env.set_int_array_region(&array, 0, runs)?;
+                let args = [JValue::Int(key), JValue::Object(&text), JValue::Object(&array)];
+                env.call_method(activity, "setFieldSpans", "(ILjava/lang/String;[I)V", &args)?;
+                Ok(())
+            });
+        }
         fn reveal(&self, key: i32, line: usize, column: usize) {
             with_activity("revealLine", |env, activity| {
                 let args = [JValue::Int(key), JValue::Int(line as i32), JValue::Int(column as i32)];

@@ -242,6 +242,9 @@ pub const BINDINGS: &[BindingDef] = &[
     BindingDef { group: Group::Navigation, label: "Terminal (alt)", slash: "", default_key: "F5", scope: Scope::Global, cmd: Cmd::TerminalMode, editable: true },
     BindingDef { group: Group::Navigation, label: "Files (alt)", slash: "", default_key: "Alt+F", scope: Scope::Global, cmd: Cmd::FilesMode, editable: true },
     BindingDef { group: Group::Navigation, label: "Git graph", slash: "/git", default_key: "Alt+G", scope: Scope::Global, cmd: Cmd::GitMode, editable: true },
+    BindingDef { group: Group::Navigation, label: "Build project", slash: "/task build", default_key: "Alt+Shift+C", scope: Scope::Always, cmd: Cmd::Task("build"), editable: true },
+    BindingDef { group: Group::Navigation, label: "Run project", slash: "/task run", default_key: "Alt+Shift+R", scope: Scope::Always, cmd: Cmd::Task("run"), editable: true },
+    BindingDef { group: Group::Navigation, label: "Test project", slash: "/task test", default_key: "Alt+Shift+T", scope: Scope::Always, cmd: Cmd::Task("test"), editable: true },
     // Appearance & layout
     BindingDef { group: Group::Appearance, label: "Zoom in", slash: "", default_key: "Alt+Shift+=", scope: Scope::Always, cmd: Cmd::Zoom(1), editable: true },
     BindingDef { group: Group::Appearance, label: "Zoom out", slash: "", default_key: "Alt+Shift+-", scope: Scope::Always, cmd: Cmd::Zoom(-1), editable: true },

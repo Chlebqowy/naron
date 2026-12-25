@@ -103,6 +103,7 @@ Default highlights:
 | `Ctrl+Shift+M` | Conversation |
 | `Ctrl+B` / `Ctrl+Shift+B` | Sessions drawer |
 | `Ctrl+Shift+F` / `E` / `J` | Files / Editor / Terminal (Shell) |
+| `Alt+Shift+C` / `R` / `T` | Build / run / test the project |
 | `Ctrl+,` | Settings |
 | `Ctrl+Shift+O` | Workspace picker |
 | `Ctrl+S` / `Ctrl+F` / `Ctrl+Q` | Save, find in, or close the editor file (`micro`) |

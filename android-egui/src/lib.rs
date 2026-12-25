@@ -61,6 +61,7 @@ mod snow_ui;
 pub mod style;
 #[cfg(feature = "premium-preview")]
 mod premium;
+mod tasks;
 mod terminal;
 pub mod text_field;
 pub mod theme;
@@ -167,6 +168,7 @@ pub struct NaronApp {
     chat: chat::Chat,
     changes: changes::ChangesPanel,
     apps: apps::AppsPanel,
+    tasks: tasks::TasksPanel,
     composer: ComposerState,
     composer_panel_height: f32,
     composer_only_height: f32,
@@ -297,6 +299,7 @@ impl NaronApp {
             chat: chat::Chat::default(),
             changes: changes::ChangesPanel::default(),
             apps: apps::AppsPanel::default(),
+            tasks: tasks::TasksPanel::default(),
             composer,
             composer_panel_height: 144.0,
             composer_only_height: 144.0,
@@ -500,6 +503,8 @@ impl eframe::App for NaronApp {
         }
         self.handle_session_result();
         self.ingest_skills(&events, &ctx);
+        self.ingest_completions(&events);
+        self.ingest_tasks(&events, &ctx);
         self.ingest_usage_analytics(&events, &ctx);
         self.handle_composer_events(&events);
         self.flow_ingest(&events);
@@ -676,6 +681,8 @@ impl eframe::App for NaronApp {
                 self.changes.open = false;
             } else if self.apps.open {
                 self.apps.open = false;
+            } else if self.tasks.open {
+                self.tasks.open = false;
             } else if self.workspace.open {
                 self.workspace.close();
             } else if self.auto_mode_prompt.take().is_some() {
@@ -698,6 +705,8 @@ impl eframe::App for NaronApp {
                 // Cancelled inline rename inside the docked drawer.
             } else if self.active_tab == ViewTab::Editor && self.editor.open_path.is_some() {
                 self.close_editor();
+            } else if let Some(terminal) = self.suggesting() {
+                terminal.close_suggestions();
             } else if self.active_tab != ViewTab::Chat {
                 self.active_tab = ViewTab::Chat;
             } else if !platform::hide_keyboard() && browser_back {
@@ -753,6 +762,7 @@ impl eframe::App for NaronApp {
             && !self.analytics_modal(&ctx, main_screen, main_safe, &pal)
             && !self.changes_modal(&ctx, main_screen, main_safe, &pal)
             && !self.apps_modal(&ctx, main_screen, main_safe, &pal)
+            && !self.tasks_modal(&ctx, main_screen, main_safe, &pal)
             && !docked
         {
             self.sessions_drawer(&ctx, screen, safe, &pal);
@@ -939,7 +949,7 @@ impl NaronApp {
                 self.topbar_rename_focus = false;
             }
             let show_native_rename =
-                (docked || !self.drawer_open) && self.sheet.is_none() && !self.workspace.open && !self.changes.open && !self.apps.open && !self.analytics.open && self.letter.is_none() && self.recap.is_none() && !self.composer.has_popup();
+                (docked || !self.drawer_open) && self.sheet.is_none() && !self.workspace.open && !self.changes.open && !self.apps.open && !self.tasks.open && !self.analytics.open && self.letter.is_none() && self.recap.is_none() && !self.composer.has_popup();
             let col_layout = if compact {
                 egui::Layout::left_to_right(egui::Align::Center)
             } else {
@@ -1189,7 +1199,7 @@ impl NaronApp {
         ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
         let connected = self.conn.status() == Status::Connected;
         let drawer_mounted = !docked && self.drawer_mounted(ui.ctx());
-        let show_native_fields = self.sheet.is_none() && !drawer_mounted && !self.workspace.open && !self.changes.open && !self.apps.open && !self.analytics.open && self.letter.is_none() && self.recap.is_none() && self.auto_mode_prompt.is_none() && self.snow_prompt_kind().is_none();
+        let show_native_fields = self.sheet.is_none() && !drawer_mounted && !self.workspace.open && !self.changes.open && !self.apps.open && !self.tasks.open && !self.analytics.open && self.letter.is_none() && self.recap.is_none() && self.auto_mode_prompt.is_none() && self.snow_prompt_kind().is_none();
         let mut composer_actions = Vec::new();
         let mut perm_action = None;
         let mut open_file = None;
@@ -1885,6 +1895,7 @@ impl NaronApp {
             "/new" => self.new_session(),
             "/skills" => self.open_skills(ctx),
             "/changes" => self.open_changes(),
+            "/task" | "/tasks" => self.task_command(rest_text),
             "/apps" => self.open_apps(ctx, rest_text),
             "/usage" => self.open_usage(ctx),
             "/letter" => self.open_letter(ctx),

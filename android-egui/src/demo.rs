@@ -28,6 +28,8 @@ pub enum DemoOpen {
     Skills,
     Changes,
     Apps,
+    Tasks,
+    Suggestions,
     Usage,
 }
 
@@ -106,6 +108,8 @@ impl DemoOptions {
                         "skills" => Some(DemoOpen::Skills),
                         "changes" => Some(DemoOpen::Changes),
                         "apps" => Some(DemoOpen::Apps),
+                        "tasks" => Some(DemoOpen::Tasks),
+                        "suggestions" => Some(DemoOpen::Suggestions),
                         "usage" => Some(DemoOpen::Usage),
                         _ => None,
                     }
@@ -514,7 +518,7 @@ impl NaronApp {
             host: String::new(),
             multiple_shells: true,
             prompt_queue: true,
-            features: vec!["images".into(), "news".into()],
+            features: vec!["images".into(), "news".into(), "tasks".into()],
             sessions: sessions.clone(),
             pending_permissions: Vec::new(),
             limits,
@@ -599,6 +603,8 @@ impl NaronApp {
             }
             Some(DemoOpen::Changes) => app.open_changes(),
             Some(DemoOpen::Apps) => app.apps = crate::apps::AppsPanel::demo(),
+            Some(DemoOpen::Suggestions) => app.shells.active(false).0.demo_suggestions(),
+            Some(DemoOpen::Tasks) => app.tasks = crate::tasks::TasksPanel::demo(),
             Some(DemoOpen::Usage) => {
                 app.analytics = crate::analytics::UsageAnalytics::demo();
                 app.settings.agents.usage_budgets = ["1.3M", "10M", "450k", "10M"].map(str::to_owned);

@@ -11,7 +11,7 @@ mod cursor;
 pub mod shortcuts;
 
 pub(crate) use actions::KeyState;
-pub(crate) use cursor::{cursor_row, fold_request, fold_request_for, menu_row, scroll_here, set_fold_request};
+pub(crate) use cursor::{cursor_row, fold_request, fold_request_for, menu_row, reset_menu, scroll_here, set_fold_request};
 pub use shortcuts::{Overrides as ShortcutOverrides, set_active as set_shortcuts};
 
 use crate::editor::micro::{self, MicroAction};
@@ -69,6 +69,8 @@ pub enum Cmd {
     Thought,
     Page(i32),
     ShellOrTui,
+    /// Runs the project's task of this name.
+    Task(&'static str),
     SettingsTab(i32),
     Micro(MicroAction),
 }
@@ -100,6 +102,8 @@ pub struct FieldContext {
     pub menu: bool,
     /// The editor's `>` / `$` bar has the cursor: it takes Up, Down, Tab and Enter.
     pub bar: bool,
+    /// The terminal composer has suggestions: they take Up, Down and Tab. Enter still sends.
+    pub suggestions: bool,
 }
 
 /// Whether the app takes this key from a focused text field. Everything else stays with the
@@ -110,6 +114,9 @@ pub fn takes_from_field(c: FieldContext, key: Key, m: Modifiers) -> bool {
         return true;
     }
     if plain && !m.shift && c.bar && matches!(key, Key::Enter | Key::Tab | Key::ArrowUp | Key::ArrowDown) {
+        return true;
+    }
+    if plain && !m.shift && c.suggestions && matches!(key, Key::Tab | Key::ArrowUp | Key::ArrowDown) {
         return true;
     }
     plain

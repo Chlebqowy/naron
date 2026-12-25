@@ -18,6 +18,7 @@ Naron handles the commands below itself, so they never reach the agent. Any othe
 | `!<cmd>`, `/run <cmd>`, `/sh <cmd>` | Runs a shell command on the bridge in the session's folder. Output appears in the chat with "Exit N · Xms". The agent does **not** see it. |
 | `/new` | New session for the current agent, in the bridge's default folder |
 | `/skills` | Discover project and user skills on the bridge and open the picker. `Ctrl+Shift+S` also opens it. Selecting a skill inserts the agent's native invocation. |
+| `/task [name]` | Runs the project's build, run, test or other named command in a shell tab, without the agent (`/task test`). With no name, opens "Build & test". See the `files-editor-shell` skill for `.agents/tasks.json`. |
 | `/changes` | Opens the Changes sheet. Switch between the whole conversation and the latest turn to see skills and tools used, files modified, diff counts, and Open/Edit actions. |
 | `/apps [search]` | Android only: opens Apps, which lists the phone's installed apps. Type to search, tap one to launch it. The last 5 launched are on top. |
 | `/letter` | Opens the letter from the Claude Code team as an animation, while Claude Code has one (2.1.352 or newer). "Turn over" shows the back; "Claim your stickers" opens the letter in Claude Code itself |

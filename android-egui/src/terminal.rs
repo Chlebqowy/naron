@@ -18,11 +18,14 @@
 //! Shared chrome used by `editor.rs` too: [`TuiKey`] (`.tui-key`), [`segmented`] (`.segmented`
 //! in the toolbar), [`toolbar`] (`.tui-toolbar`), [`fx_tokens`].
 
+mod complete;
+mod highlight;
 mod prompt;
 pub(crate) mod shell_tabs;
 
 use crate::editor::{EditorMode, mode_switch};
 use crate::fx::selected_line::{paint_inactive_line, paint_selected_line};
+pub(crate) use complete::Suggestion;
 use prompt::*;
 
 use crate::composer::terminal_input_height;
@@ -556,6 +559,12 @@ pub struct TerminalSession {
     scroll_pixels: f32,
     meta_editor: String,
     input: String,
+    completion: complete::Completion,
+    /// A task's command, for when the shell is ready.
+    queued: Option<String>,
+    last_output: Option<std::time::Instant>,
+    /// The composer below the terminal has the keyboard.
+    input_focused: bool,
     ctrl_next: bool,
     focus_input: bool,
     /// Shell tabs: ask the host for bash instead of its default shell; set by the caller.
@@ -578,6 +587,8 @@ pub struct TerminalSession {
 #[derive(Default)]
 struct TerminalEvents {
     running: bool,
+    /// The shell reports its prompt, so `running` can be trusted.
+    prompt_seen: bool,
     reply_colors: Option<(Color32, Color32)>,
     replies: String,
     /// File the shell's `naron-edit` (or `orbit-edit`, `acrux-edit`, `meissa-edit`) asked to open.
@@ -588,7 +599,7 @@ impl vt100::Callbacks for TerminalEvents {
     fn unhandled_osc(&mut self, _: &mut vt100::Screen, params: &[&[u8]]) {
         match params {
             [b"133", b"C", ..] => self.running = true,
-            [b"133", b"A" | b"D", ..] => self.running = false,
+            [b"133", b"A" | b"D", ..] => (self.running, self.prompt_seen) = (false, true),
             // The parser splits at `;`, which file names may contain.
             [b"7777", b"naron-edit" | b"orbit-edit" | b"acrux-edit" | b"meissa-edit", path @ ..] => {
                 self.open_file = String::from_utf8(path.join(&b';')).ok()
@@ -657,6 +668,10 @@ impl TerminalSession {
             scroll_pixels: 0.0,
             meta_editor: String::new(),
             input: String::new(),
+            completion: complete::Completion::default(),
+            input_focused: false,
+            queued: None,
+            last_output: None,
             ctrl_next: false,
             focus_input: false,
             bash: false,
@@ -776,6 +791,14 @@ impl TerminalSession {
         self.parser.process(bytes);
     }
 
+    /// demo: a command being typed, with completions for its last word.
+    pub(crate) fn demo_suggestions(&mut self) {
+        let line = "RUST_LOG=debug cargo test --lib 'a b' | tee $HOME/lo";
+        self.input = line.into();
+        self.focus_input = true;
+        self.completion.demo(line, line.len() - 2, &[("logs/", "folder"), ("login.txt", "file"), ("local.toml", "file")]);
+    }
+
     pub(crate) fn poll(&mut self, pal: &Palette) {
         let Some(client) = &self.client else { return };
         let events = client.poll();
@@ -791,6 +814,7 @@ impl TerminalSession {
                 }
                 PtyEvent::Output { bytes, replay } => {
                     self.has_output |= !bytes.is_empty();
+                    self.last_output = Some(std::time::Instant::now());
                     self.parser.callbacks_mut().reply_colors =
                         (!replay).then(|| theme::work_area_colors(pal));
                     self.parser.process(&bytes);
@@ -816,6 +840,29 @@ impl TerminalSession {
                 }
             }
         }
+    }
+
+    /// The shell waits for a command.
+    fn at_prompt(&self) -> bool {
+        matches!(self.status, TerminalStatus::Connected) && self.parser.callbacks().prompt_seen && !self.parser.callbacks().running
+    }
+
+    /// Sends the task's command once the shell has started and stopped printing.
+    fn start_queued(&mut self, ctx: &egui::Context) {
+        const QUIET: std::time::Duration = std::time::Duration::from_millis(250);
+        if self.queued.is_none() || !self.has_output || !matches!(self.status, TerminalStatus::Connected) {
+            return;
+        }
+        let quiet = self.last_output.map_or(QUIET, |at| at.elapsed());
+        if quiet < QUIET {
+            ctx.request_repaint_after(QUIET - quiet);
+        } else if let Some(command) = self.queued.take() {
+            self.send(&format!("{command}\r"));
+        }
+    }
+
+    pub(crate) fn close_suggestions(&mut self) {
+        self.completion.close();
     }
 
     pub(crate) fn take_open_file(&mut self) -> Option<String> {
@@ -1092,7 +1139,9 @@ impl TerminalSession {
         // 3. `.tui-window`
         self.window(ui, pal, win, kind, backend, connected, id_prefix);
 
-        if composer {
+        if !composer {
+            self.input_focused = false;
+        } else {
             let w = (area.width() - 4.0).clamp(120.0, 820.0);
             let crect = Rect::from_min_size(
                 pos2(
@@ -1111,7 +1160,7 @@ impl TerminalSession {
             let before_ctrl = self.ctrl_next.then(|| self.input.clone());
             let busy = connected && self.command_running();
             let focus = show_native_fields && std::mem::take(&mut self.focus_input);
-            let submit = crate::composer::terminal_input(
+            let out = crate::composer::terminal_input(
                 ui,
                 pal,
                 crect,
@@ -1123,14 +1172,22 @@ impl TerminalSession {
                 self.frost,
                 busy,
                 focus,
+                is_shell.then(|| highlight::shell(pal)),
+                &self.completion.items,
             );
+            self.input_focused = out.focused;
+            if let Some(index) = out.picked {
+                self.completion.accept(&mut self.input, index);
+                self.focus_input = true;
+                ui.ctx().request_repaint();
+            }
             if let Some(before) = before_ctrl
                 && let Some(control) = take_control_edit(&before, &self.input)
             {
                 self.input = before;
                 self.ctrl_next = false;
                 self.send(control.encode_utf8(&mut [0; 4]));
-            } else if submit {
+            } else if out.submit {
                 let text = std::mem::take(&mut self.input);
                 // TuiView.tsx `submit`: empty = Enter; the editor gets the text as typed
                 if text.is_empty() {

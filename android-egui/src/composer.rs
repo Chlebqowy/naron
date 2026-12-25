@@ -389,6 +389,7 @@ pub const SLASH_COMMANDS: &[SlashCommand] = &[
     // App & session commands
     SlashCommand { name: "/new", description: "Start a new session", hint: None },
     SlashCommand { name: "/skills", description: "Choose a project or user skill", hint: None },
+    SlashCommand { name: "/task", description: "Build, run or test without the agent", hint: Some("/task test") },
     SlashCommand { name: "/changes", description: "Summarize skills, tools and modified files", hint: None },
     SlashCommand { name: "/apps", description: "Launch an app on this phone", hint: Some("/apps maps") },
     SlashCommand { name: "/usage", description: "Token and cost usage analytics", hint: None },
@@ -1761,8 +1762,9 @@ pub(crate) fn terminal_input_height(ctx: &egui::Context) -> f32 {
 pub(crate) fn terminal_input(
     ui: &mut Ui, pal: &Palette, rect: Rect, placeholder: &str, input: &mut String,
     connected: bool, show_native_fields: bool, id_prefix: &str, frost: Option<fx::Frost>,
-    busy: bool, request_focus: bool,
-) -> bool {
+    busy: bool, request_focus: bool, highlight: Option<crate::text_field::Highlight>,
+    suggestions: &[crate::terminal::Suggestion],
+) -> TerminalInput {
     let fx = Fx::of(ui.ctx());
     let tokens = fx::Tokens::from_palette(pal);
     let focused_id = ui.scope_id().with((id_prefix, "pty-input-focused"));
@@ -1788,6 +1790,7 @@ pub(crate) fn terminal_input(
         text_colour: pal.text,
         hint_colour: pal.text_muted,
         accent: pal.agent[1],
+        highlight,
         ..Default::default()
     };
     if mounted {
@@ -1798,10 +1801,32 @@ pub(crate) fn terminal_input(
     } else {
         crate::text_field::paint_hidden_field(ui, field_rect, input, &opts, connected);
     }
+    // A press on a suggestion takes egui's focus before the click counts.
+    focused |= was_focused && mounted && !suggestions.is_empty() && ui.input(|i| i.pointer.any_down() || i.pointer.any_released());
     ui.ctx().data_mut(|d| d.insert_temp(focused_id, focused));
     let send = send_button(ui, pal, send_rect, ui.scope_id().with((id_prefix, "pty-send")),
         "Send terminal input", false, connected);
-    (send.clicked() || submit) && connected
+    // The slash menu's place and look, over this composer.
+    let open = mounted && focused && !suggestions.is_empty();
+    let presence = fx::presence(ui.ctx(), ui.scope_id().with((id_prefix, "pty-suggestions")), open, Motion::Float);
+    let mut picked = None;
+    if open && presence.mounted {
+        let items: Vec<MenuItem> = suggestions
+            .iter()
+            .map(|s| MenuItem { key: s.label.clone(), name: s.label.clone(), desc: s.kind.clone(), restricted: false, selected: false })
+            .collect();
+        let w = rect.width().min(MENU_MAX_W);
+        let place = (rect.center().x - w / 2.0, w, rect.top() - S1);
+        picked = menu(ui, pal, &env, presence, place, "pty-suggestions", &items, None, |_, _| {}).0;
+    }
+    TerminalInput { submit: (send.clicked() || submit) && connected, focused, picked }
+}
+
+pub(crate) struct TerminalInput {
+    pub submit: bool,
+    pub focused: bool,
+    /// The suggestion that was chosen.
+    pub picked: Option<usize>,
 }
 
 /// `.btn-primary.btn-icon.btn-send` (send, SendIcon 18) or `.btn-danger…` (stop, StopIcon 16):

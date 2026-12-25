@@ -36,6 +36,7 @@ import {
 } from './images.mjs';
 import { newsArgs, newsLetter, newsRecap, newsUpdate, newsLatest, newsAgyNuxes } from './news.mjs';
 import { recapStats } from './recap.mjs';
+import { shellToolsComplete, shellToolsFolder, shellToolsTasks } from './shell-tools.mjs';
 import {
   readBwrapSources, syncBwrapSources, prependPathDir, runCodexSandboxProbe,
 } from './bwrap.mjs';
@@ -122,7 +123,8 @@ function naronRuntimeNote(skills, root) {
     : '';
   return '[Naron runtime] You are running inside Naron (mobile/PC bridge UI). Naron intercepts these client commands: '
     + '/cd <path>, /rename <title>, /new, /clear, /halt, /theme, /backend, /model, /mode, /effort, /cloud, /sync, /rc, '
-    + `/login, /reconnect, /update-bridge, /run <cmd> (or !<cmd>). Show images in chat with ![alt](/absolute/path).${guides} Keep mobile replies concise when helpful.`;
+    + `/login, /reconnect, /update-bridge, /task [name], /run <cmd> (or !<cmd>). Show images in chat with ![alt](/absolute/path). `
+    + `The user builds and tests with one tap, without you: Naron runs the commands in tasks.json in the project's .agents folder, a JSON object of name to one-line shell command run in the project folder ({"build": "…", "test": "…"}; null hides a detected one), over those it detects from Cargo, npm, Gradle, Make and the like. When your work adds or changes how the project is built, run or tested, or the detected command is wrong, update that file yourself.${guides} Keep mobile replies concise when helpful.`;
 }
 // --- end naron skills ---
 
@@ -8571,7 +8573,7 @@ wssAcp.on('connection', (ws, req) => {
     // Lets the app offer bash next to another default shell (PTY tabs need Linux/Termux).
     shell: process.platform === 'win32' ? '' : path.basename(userShell()),
     promptQueue: true,
-    features: [...FLOW_FEATURES, 'images', 'news', 'agyNux'],
+    features: [...FLOW_FEATURES, 'images', 'news', 'agyNux', 'tasks', ...(process.platform === 'win32' ? [] : ['shellComplete'])],
     flowPaused: Boolean(flowState.pause),
     flowAutoresume: flowState.autoresume,
     version: BRIDGE_VERSION,
@@ -8815,6 +8817,17 @@ wssAcp.on('connection', (ws, req) => {
         case 'skills:list': {
           const skills = discoverSkills(msg.backend, msg.cwd);
           reply({ type: 'skills:list', requestId: msg.requestId ?? msg.reqId, skills });
+          break;
+        }
+        case 'shell:complete': {
+          // A shell moves around on its own: its folder, else the one it was opened in.
+          const pty = ptySessions.get(shellPtyKey(msg.shellId, msg.bash === true));
+          const cwd = (pty && !pty.exited && shellToolsFolder(pty.proc.pid)) || msg.cwd || config.workspaceRoot;
+          reply({ type: 'shell:complete', ...shellToolsComplete(msg.line, { cwd }) });
+          break;
+        }
+        case 'tasks:list': {
+          reply({ type: 'tasks:list', ...shellToolsTasks(msg.cwd || config.workspaceRoot) });
           break;
         }
         case 'fs:list_dirs': {
@@ -9325,6 +9338,7 @@ wssAcp.on('connection', (ws, req) => {
             'images.mjs',
             'news.mjs',
             'recap.mjs',
+            'shell-tools.mjs',
             'bwrap.mjs',
             'tls-identity.mjs',
             'pty-helper.py',
@@ -10005,6 +10019,10 @@ const PTY_SCROLLBACK_BYTES = 256 * 1024;
 const PTY_IDLE_MS = 30 * 60_000;
 const ptySessions = new Map(); // key -> { key, sig, proc, chunks: Buffer[], bytes, clients: Set<ws>, meta, exited, idleTimer }
 
+function shellPtyKey(shellId, bash) {
+  return (shellId ? `shell:${shellId}` : 'shell') + (bash ? '+bash' : '');
+}
+
 function ptySend(ws, payload) {
   if (ws.readyState === 1) ws.send(JSON.stringify(payload));
 }
@@ -10339,7 +10357,7 @@ wssTui.on('connection', (ws, req) => {
     return;
   }
   // Bash and the default shell are separate processes, so switching between them ends neither.
-  const shellKey = (shellId ? `shell:${shellId}` : 'shell') + (bash ? '+bash' : '');
+  const shellKey = shellPtyKey(shellId, bash);
   const key = kind === 'shell' ? shellKey : kind === 'news' ? `news:${news}` : kind === 'editor' ? 'editor' : `tui:${backend}`;
   // The working directory only matters for the agent TUI; a shell keeps running when the chat
   // session (and its folder) changes, and the editor is keyed by its file.

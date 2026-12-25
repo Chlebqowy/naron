@@ -99,6 +99,11 @@ pub(super) fn menu_id() -> Id {
     Id::unique("keyboard-menu")
 }
 
+/// A menu got new items: no row is chosen until a key moves to one.
+pub(crate) fn reset_menu(ctx: &Context) {
+    ctx.data_mut(|d| d.remove::<MenuRow>(menu_id()));
+}
+
 /// For a menu of `len` items: (the keyboard's row, picked now).
 pub(crate) fn menu_row(ctx: &Context, len: usize) -> (Option<usize>, bool) {
     let Some(mut m) = ctx.data(|d| d.get_temp::<MenuRow>(menu_id())) else { return (None, false) };

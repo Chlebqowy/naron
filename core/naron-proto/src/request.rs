@@ -224,6 +224,18 @@ pub fn skills_list(backend: Backend, cwd: &str) -> Value {
     obj("skills:list", json!({"backend": backend.as_str(), "cwd": cwd}))
 }
 
+/// Completions for the end of a shell's draft. Reply: `shell:complete {start, items: [{label,
+/// kind, insert}]}`; `insert` replaces the line from byte `start`. Feature `shellComplete`.
+pub fn shell_complete(line: &str, cwd: &str, shell_id: Option<&str>, bash: bool) -> Value {
+    obj("shell:complete", json!({"line": line, "cwd": cwd, "shellId": shell_id, "bash": bash}))
+}
+
+/// The project's build and test commands. Reply: `tasks:list {dir, name, file, error, tasks:
+/// [{name, command, own}]}`. Feature `tasks`.
+pub fn tasks_list(cwd: &str) -> Value {
+    obj("tasks:list", json!({"cwd": cwd}))
+}
+
 pub fn cmd_exec(kind: &str, command: Option<&str>, args: Option<&[String]>, cwd: Option<&str>) -> Value {
     obj("cmd:exec", json!({"kind": kind, "command": command, "args": args, "cwd": cwd}))
 }

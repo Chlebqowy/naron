@@ -106,6 +106,13 @@ icons! {
     Camera => "camera", 16;
     /// Envelope (the letter). Native only.
     Mail => "mail", 16;
+    /// Triangle (run a task). Native only.
+    Play => "play", 14;
+    /// Microphone (dictate). Native only.
+    Mic => "mic", 18;
+    /// Loudspeaker, with waves or a cross (replies read aloud or not). Native only.
+    Speaker => "speaker", 18;
+    SpeakerOff => "speaker-off", 18;
 }
 
 impl Icon {

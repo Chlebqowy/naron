@@ -1521,6 +1521,7 @@ impl NaronApp {
                         text_colour: text_col,
                         hint_colour: pal.text_muted,
                         accent: pal.agent[1],
+                        highlight: None,
                     };
                     // On Android, NaronCodeEditText draws its own scroll-locked gutter & orbital focused-line effect flush on the left.
                     #[cfg(target_os = "android")]

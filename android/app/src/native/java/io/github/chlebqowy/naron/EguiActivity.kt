@@ -954,6 +954,20 @@ class EguiActivity : GameActivity() {
         }
     }
 
+    /** Rust: colour `[start, end, colour]` runs of [text] in field [key], unless it was edited since. */
+    @Suppress("unused") // called through JNI
+    fun setFieldSpans(key: Int, text: String, runs: IntArray) {
+        runOnUiThread {
+            val ed = fields[key]?.text ?: return@runOnUiThread
+            if (ed.toString() != text) return@runOnUiThread
+            for (span in ed.getSpans(0, ed.length, ForegroundColorSpan::class.java)) ed.removeSpan(span)
+            for (i in 0..runs.size - 3 step 3) {
+                // What is typed at the end of a run keeps its colour until the next runs arrive.
+                ed.setSpan(ForegroundColorSpan(runs[i + 2]), runs[i], runs[i + 1], Spannable.SPAN_EXCLUSIVE_INCLUSIVE)
+            }
+        }
+    }
+
     /** Rust: put the caret on a 1-based line and column and scroll there. */
     @Suppress("unused") // called through JNI
     fun revealLine(key: Int, line: Int, column: Int) {

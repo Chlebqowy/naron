@@ -58,6 +58,44 @@ pub enum FieldKind {
     Code = 3,
 }
 
+/// Byte ranges of a text in order, each with an index into [`Highlight::colours`].
+pub type Spans = Vec<(std::ops::Range<usize>, usize)>;
+
+/// Syntax colours for a field's text.
+#[derive(Debug, Clone, Copy)]
+pub struct Highlight {
+    pub spans: fn(&str) -> Spans,
+    pub colours: [egui::Color32; 6],
+}
+
+impl Highlight {
+    /// `text` in `font`, in `colour` where nothing else applies.
+    fn job(&self, text: &str, font: &egui::FontId, colour: egui::Color32) -> egui::text::LayoutJob {
+        let mut job = egui::text::LayoutJob::default();
+        let mut at = 0;
+        for (range, index) in (self.spans)(text) {
+            job.append(&text[at..range.start], 0.0, egui::TextFormat::simple(font.clone(), colour));
+            job.append(&text[range.clone()], 0.0, egui::TextFormat::simple(font.clone(), self.colours[index]));
+            at = range.end;
+        }
+        job.append(&text[at..], 0.0, egui::TextFormat::simple(font.clone(), colour));
+        job
+    }
+
+    /// `[start, end, ARGB]` runs in UTF-16 units, as Android counts.
+    fn runs(&self, text: &str) -> Vec<i32> {
+        let (mut at, mut units) = (0, 0);
+        let mut out = Vec::new();
+        for (range, index) in (self.spans)(text) {
+            let start = units + text[at..range.start].encode_utf16().count();
+            units = start + text[range.clone()].encode_utf16().count();
+            at = range.end;
+            out.extend([start as i32, units as i32, argb(self.colours[index])]);
+        }
+        out
+    }
+}
+
 /// How a field looks and behaves.
 #[derive(Debug, Clone)]
 pub struct TextFieldOptions<'a> {
@@ -84,6 +122,8 @@ pub struct TextFieldOptions<'a> {
     pub gutter: Option<(egui::Color32, f32)>,
     /// What only the code editor has.
     pub code: Option<CodeExtras<'a>>,
+    /// Syntax colours of a single-line field.
+    pub highlight: Option<Highlight>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -115,6 +155,7 @@ impl Default for TextFieldOptions<'_> {
             wrap: true,
             gutter: None,
             code: None,
+            highlight: None,
         }
     }
 }
@@ -185,6 +226,8 @@ pub trait FieldHost {
     fn set_code(&self, _key: i32, _code: &CodeState) {}
     /// Android counts the 1-based column in UTF-16 code units.
     fn reveal(&self, _key: i32, _line: usize, _column: usize) {}
+    /// Colours `[start, end, ARGB]` runs (UTF-16) of `text`, if that is still what the field holds.
+    fn set_spans(&self, _key: i32, _text: &str, _runs: &[i32]) {}
     fn remove(&self, key: i32);
     fn take_events(&self, key: i32) -> FieldEvents;
 }
@@ -194,6 +237,8 @@ struct Field {
     key: i32,
     sent: Option<FieldSpec>,
     sent_code: Option<CodeState>,
+    /// The text and colours last sent to `set_spans`.
+    sent_spans: Option<(String, [egui::Color32; 6])>,
     /// Text both sides agree on.
     known_text: String,
     focused: bool,
@@ -253,7 +298,23 @@ pub fn paint_hidden_field(ui: &egui::Ui, rect: egui::Rect, text: &str, opts: &Te
         ui.fonts_mut(|f| f.layout_job(job))
     } else {
         // An EditText clips a long line at its edge (no ellipsis).
-        style.galley(ui, shown, colour)
+        match opts.highlight.filter(|_| enabled && !text.is_empty()) {
+            Some(highlight) => {
+                let mut job = style.job(shown, colour, f32::INFINITY);
+                let format = job.sections[0].format.clone();
+                let coloured = highlight.job(shown, &format.font_id, colour);
+                job.sections = coloured
+                    .sections
+                    .into_iter()
+                    .map(|mut section| {
+                        section.format = egui::TextFormat { color: section.format.color, ..format.clone() };
+                        section
+                    })
+                    .collect();
+                ui.fonts_mut(|f| f.layout_job(job))
+            }
+            None => style.galley(ui, shown, colour),
+        }
     };
     // Same gravity as EguiActivity: code editors top-aligned, everything else centred.
     let y = if opts.kind == FieldKind::Code && opts.multiline {
@@ -320,7 +381,7 @@ pub fn native_text_field(ui: &mut egui::Ui, id_salt: impl egui::AsIdSalt, text: 
             fields.next_key += 1;
             let key = fields.next_key;
             let heights = fields.last_heights.get(&id).copied();
-            fields.by_id.insert(id, Field { key, sent: None, sent_code: None, known_text: String::new(), focused: false, heights, seen_pass: 0 });
+            fields.by_id.insert(id, Field { key, sent: None, sent_code: None, sent_spans: None, known_text: String::new(), focused: false, heights, seen_pass: 0 });
         }
         fields.by_id[&id].clone()
     });
@@ -386,6 +447,12 @@ pub fn native_text_field(ui: &mut egui::Ui, id_salt: impl egui::AsIdSalt, text: 
             host.reveal(field.key, line, utf16_column(text, line, column));
         }
     }
+    if let Some(highlight) = opts.highlight
+        && field.sent_spans.as_ref().is_none_or(|(sent, colours)| sent != text || *colours != highlight.colours)
+    {
+        host.set_spans(field.key, text, &highlight.runs(text));
+        field.sent_spans = Some((text.clone(), highlight.colours));
+    }
     if opts.request_focus {
         host.focus(field.key);
     }
@@ -442,7 +509,18 @@ pub fn egui_text_field(ui: &mut egui::Ui, id_salt: impl egui::AsIdSalt, text: &m
         let job = egui::text::LayoutJob::simple(buf.as_str().to_owned(), font.clone(), opts.text_colour, f32::INFINITY);
         ui.fonts_mut(|f| f.layout_job(job))
     };
-    let edit = if opts.multiline && !opts.wrap { edit.layouter(&mut unwrapped) } else { edit };
+    let highlight = opts.highlight;
+    let mut coloured = |ui: &egui::Ui, buf: &dyn egui::TextBuffer, _: f32| {
+        let job = highlight.map(|h| h.job(buf.as_str(), &font, opts.text_colour)).unwrap_or_default();
+        ui.fonts_mut(|f| f.layout_job(job))
+    };
+    let edit = if opts.multiline && !opts.wrap {
+        edit.layouter(&mut unwrapped)
+    } else if highlight.is_some() {
+        edit.layouter(&mut coloured)
+    } else {
+        edit
+    };
     let reveal = opts.code.and_then(|code| code.reveal);
     if let Some((line, column)) = reveal {
         let index = char_index(edit_text_snapshot.as_str(), line, column);

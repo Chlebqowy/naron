@@ -138,6 +138,11 @@ A real terminal (VT100, 1500 lines of scrollback) on the bridge machine.
 **Toolbar:**
 - **"Shell" / "<Agent> TUI":** switches between a login shell and the selected agent's own terminal UI (`agy`, `claude`, `codex` or `kimi`). Local models have no TUI.
   - The agent TUI is useful for things the chat doesn't expose, such as Kimi sign-in or agent-native menus.
+- **"Tasks":** opens "Build & test", the project's commands with a "Run" button each (also `/task`). Needs a current bridge.
+  - Each task runs in a shell tab named after it, without the agent; the next run reuses that tab.
+  - Naron detects build, run and test commands from Cargo, npm/pnpm/yarn/bun, Go, Gradle, .NET, Zig, CMake, Python, just and Make files, in the nearest project folder at or above the session's folder.
+  - `.agents/tasks.json` in the project folder adds to or replaces them: `{"test": "cargo test --workspace", "lint": "cargo clippy", "run": null}`. One-line shell commands, run in the project folder; `null` hides a detected one. Agents keep this file up to date themselves; "Edit" opens it.
+  - `Alt+Shift+C` / `R` / `T` build, run and test directly.
 - **"+ Shell":** opens another persistent shell.
   - With two or more shells, a "Shell N ▾" picker appears.
   - "Close tab" detaches a shell (not Shell 1).
@@ -147,7 +152,8 @@ A real terminal (VT100, 1500 lines of scrollback) on the bridge machine.
   - On ("Kbd: ON"): keys go straight to the terminal.
 - **"Ctrl":** a sticky modifier for the next key (e.g. Ctrl, then R for history search).
 - **Extra keys:**
-  - Shell: Ctrl+C, Tab, Esc, arrows, Enter. Tab sends the draft and then switches to direct mode so Bash completion works.
+  - The command field colours commands, options, strings and variables as you type, and suggests programs, files, folders, `$VARIABLES` and common subcommands above it. Tap one, or press Tab (Up/Down to choose) on a hardware keyboard; Enter always sends. Needs a current bridge and a Linux or Termux host.
+  - Shell: Ctrl+C, Tab, Esc, arrows, Enter. The Tab button sends the draft and then switches to direct mode so Bash completion works.
   - Agent TUI: Ctrl+K (approve), Ctrl+C, Esc, Tab, arrows, "/model", "/usage", Enter, Ctrl+L.
   - These keys, plus Kbd and Ctrl, hide when a hardware keyboard is connected.
 - **"A−"/"A+":** zoom; pinch also zooms.

@@ -34,6 +34,9 @@ drift: search for the quoted names. `/ws/tui` (PTY) is out of scope.
 | `versions:refresh` / `usage:refresh` | - | `bridge:versions` / `usage:limits` | same |
 | `skills:list` | `backend, cwd` | `skills:list {skills:[{name,description,path,project}]}` | Scans the active project and bridge user's skill roots. |
 
+| `shell:complete` | `line, cwd, shellId?, bash?` | `shell:complete {start, items:[{label, kind, insert}]}` | Feature `shellComplete`. Completes the end of `line` in the folder that shell is in; `insert` replaces it from UTF-8 byte `start`. |
+| `tasks:list` | `cwd` | `tasks:list {dir, name, file, error, tasks:[{name, command, own}]}` | Feature `tasks`. Detected commands under the project's `.agents/tasks.json` (`own`). Acrux hosts it too. |
+
 Prompt to an unknown session id creates a session. Modes: claude `auto|manual|accept-edits|plan`;
 codex `workspace-write|read-only|danger-full-access`; local `chat|coder-verify`; agy: its own list.
 Effort: free string, default `medium`. Secondary types (logs, fs:create, setup/install, file:*,
