@@ -31,8 +31,8 @@ android {
         create("native") {
             dimension = "ui"
             applicationId = "io.github.chlebqowy.naron"
-            versionCode = 3030201
-            versionName = "3.3.2+1"
+            versionCode = 3030202
+            versionName = "3.3.2+2"
         }
     }
 
