@@ -56,7 +56,7 @@ Add [x] to each part of the plan when completed.
   Improve animations, particularly fading ones
   Add a simple way to compile or run tests without invoking the agent (per project, modified automatically by the agent)
   [x] Add a way to link certain lines of code to the agent from the editor
-  [x] Bring it back as an usable app for launching apps
+  [x] Bring it back as an usable app for launching apps (removed again in 3.3.2+2: it broke the regular launcher)
   [x] Make short windows (split screen, small desktop windows) usable: one compact layout by height, a sidebar that scrolls as one list, a collapsible composer
   [x] Show images in chat (made by the agent or on the bridge's disk) and send images to agents that can see them
   Add image gen support (maybe premium in the future): Codex's own images already show in Naron and Acrux

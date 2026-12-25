@@ -30,7 +30,6 @@ const INDEX: &[(SettingsTab, &str, &str)] = &[
     (SettingsTab::Look, "Agent colours", "colours follow active agent"),
     (SettingsTab::Look, "Quick accent override", "gold cyan ember violet emerald rust cobalt ramp"),
     (SettingsTab::Look, "App icon", "launcher icon android claude agy codex kimi local"),
-    (SettingsTab::Look, "Home app", "home button launcher apps android default"),
     (SettingsTab::Look, "Font", "typography naron geometric mono system space grotesk jetbrains inter"),
     (SettingsTab::Look, "Effects", "full fast none flat blur animation performance"),
     (SettingsTab::Look, "Snow", "snow snowfall winter christmas"),

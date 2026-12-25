@@ -689,8 +689,6 @@ pub struct Settings {
     pub custom_palette: CustomPalette,
     pub recent_cwds: Vec<String>,
     pub recent_files: Vec<String>,
-    /// Launcher activities started from Apps, latest first.
-    pub recent_apps: Vec<String>,
     /// Cloud conversations (web localStorage `naron.cloud.v1`); saving also sends
     /// `configure_request()`. Settings > Sync and the drawer's Cloud section.
     pub cloud: naron_proto::sync::CloudConfig,
@@ -765,7 +763,6 @@ impl Default for Settings {
             custom_palette: CustomPalette::default(),
             recent_cwds: Vec::new(),
             recent_files: Vec::new(),
-            recent_apps: Vec::new(),
             cloud: Default::default(),
             session_split: 0.5,
             composer_collapsed: false,

@@ -83,13 +83,11 @@ class EguiActivity : GameActivity() {
         }
 
         private const val ACTION_EDIT = "io.github.chlebqowy.naron.EDIT"
-        const val ACTION_APPS = "io.github.chlebqowy.naron.APPS"
         private const val NOTIFY_CHANNEL_ID = "naron_agent_events"
         private const val REQ_POST_NOTIFICATIONS = 1002
 
         @JvmStatic external fun nativeOpenFile(path: String)
         @JvmStatic external fun nativeOpenDeviceFile(uri: String, name: String, bytes: ByteArray, writable: Boolean, error: String)
-        @JvmStatic external fun nativeOpenApps()
         @JvmStatic external fun nativeImagePicked(name: String, bytes: ByteArray)
         @JvmStatic external fun nativeQrScanned(text: String, error: String)
         @JvmStatic external fun nativeOnForeground(foreground: Boolean)
@@ -378,10 +376,9 @@ class EguiActivity : GameActivity() {
     }
 
     /** `naron-edit` in the Termux app (`bridge/termux-setup.sh`) starts us with a file to edit,
-     *  [HomeActivity] to show Apps, and Android Files / Share sends VIEW / EDIT / SEND URIs. */
+     *  and Android Files / Share sends VIEW / EDIT / SEND URIs. */
     private fun handleRequest(intent: Intent) {
         when (intent.action) {
-            ACTION_APPS -> nativeOpenApps()
             ACTION_EDIT -> intent.getStringExtra("path")?.takeIf { it.startsWith("/") }?.let { nativeOpenFile(it) }
             Intent.ACTION_VIEW, Intent.ACTION_EDIT -> {
                 val uri = intent.data ?: return
@@ -1193,26 +1190,6 @@ class EguiActivity : GameActivity() {
     /** Rust: decrypt an API key read from settings.json (legacy plaintext passes through). */
     @Suppress("unused") // called through JNI
     fun decryptSecret(value: String): String = KeystoreCrypto.decrypt(value)
-
-    /** Rust: the launchable apps, their icons and starting one ([Apps]). */
-    @Suppress("unused") // called through JNI
-    fun listApps(): String = Apps.list(this)
-
-    @Suppress("unused") // called through JNI
-    fun appIcon(component: String, px: Int): ByteArray = Apps.icon(this, component, px)
-
-    @Suppress("unused") // called through JNI
-    fun launchApp(component: String): Boolean = Apps.launch(this, component)
-
-    @Suppress("unused") // called through JNI
-    fun isHomeApp(): Boolean = Apps.isHome(this)
-
-    /** Rust: offer Naron as a home app and open Android's choice of one, or stop offering it. */
-    @Suppress("unused") // called through JNI
-    fun setHomeApp(on: Boolean): Boolean {
-        Apps.offerAsHome(this, on)
-        return !on || openSettings(Intent(android.provider.Settings.ACTION_HOME_SETTINGS))
-    }
 
     /** Rust: restart under another launcher icon (`claude`, `agy`, `codex`, `kimi`, `local`). */
     @Suppress("unused") // called through JNI

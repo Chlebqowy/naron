@@ -1,4 +1,4 @@
-//! The titled popover sheet over the app (Changes, Apps): scrim, floating frame, title and Close.
+//! The titled popover sheet over the app (Changes): scrim, floating frame, title and Close.
 
 use egui::{Id, Rect, RichText, Ui, vec2};
 

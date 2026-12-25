@@ -7,7 +7,6 @@
 //! Desktop: `cargo run` opens the same UI in a window (quick checks without a phone).
 
 mod analytics;
-mod apps;
 mod analytics_ui;
 mod attachments;
 pub mod backdrop;
@@ -166,7 +165,6 @@ pub struct NaronApp {
     topbar_rename_draft: String,
     chat: chat::Chat,
     changes: changes::ChangesPanel,
-    apps: apps::AppsPanel,
     composer: ComposerState,
     composer_panel_height: f32,
     composer_only_height: f32,
@@ -296,7 +294,6 @@ impl NaronApp {
             topbar_rename_draft: String::new(),
             chat: chat::Chat::default(),
             changes: changes::ChangesPanel::default(),
-            apps: apps::AppsPanel::default(),
             composer,
             composer_panel_height: 144.0,
             composer_only_height: 144.0,
@@ -496,7 +493,6 @@ impl eframe::App for NaronApp {
         if self.onboarding.is_none() {
             // What other apps asked for waits until setup is closed.
             self.poll_external_open(&ctx);
-            self.poll_home_button(&ctx);
         }
         self.handle_session_result();
         self.ingest_skills(&events, &ctx);
@@ -674,8 +670,6 @@ impl eframe::App for NaronApp {
                 self.analytics.open = false;
             } else if self.changes.open {
                 self.changes.open = false;
-            } else if self.apps.open {
-                self.apps.open = false;
             } else if self.workspace.open {
                 self.workspace.close();
             } else if self.auto_mode_prompt.take().is_some() {
@@ -752,7 +746,6 @@ impl eframe::App for NaronApp {
             && !self.workspace_modal(&ctx, main_screen, main_safe, &pal)
             && !self.analytics_modal(&ctx, main_screen, main_safe, &pal)
             && !self.changes_modal(&ctx, main_screen, main_safe, &pal)
-            && !self.apps_modal(&ctx, main_screen, main_safe, &pal)
             && !docked
         {
             self.sessions_drawer(&ctx, screen, safe, &pal);
@@ -939,7 +932,7 @@ impl NaronApp {
                 self.topbar_rename_focus = false;
             }
             let show_native_rename =
-                (docked || !self.drawer_open) && self.sheet.is_none() && !self.workspace.open && !self.changes.open && !self.apps.open && !self.analytics.open && self.letter.is_none() && self.recap.is_none() && !self.composer.has_popup();
+                (docked || !self.drawer_open) && self.sheet.is_none() && !self.workspace.open && !self.changes.open && !self.analytics.open && self.letter.is_none() && self.recap.is_none() && !self.composer.has_popup();
             let col_layout = if compact {
                 egui::Layout::left_to_right(egui::Align::Center)
             } else {
@@ -1189,7 +1182,7 @@ impl NaronApp {
         ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
         let connected = self.conn.status() == Status::Connected;
         let drawer_mounted = !docked && self.drawer_mounted(ui.ctx());
-        let show_native_fields = self.sheet.is_none() && !drawer_mounted && !self.workspace.open && !self.changes.open && !self.apps.open && !self.analytics.open && self.letter.is_none() && self.recap.is_none() && self.auto_mode_prompt.is_none() && self.snow_prompt_kind().is_none();
+        let show_native_fields = self.sheet.is_none() && !drawer_mounted && !self.workspace.open && !self.changes.open && !self.analytics.open && self.letter.is_none() && self.recap.is_none() && self.auto_mode_prompt.is_none() && self.snow_prompt_kind().is_none();
         let mut composer_actions = Vec::new();
         let mut perm_action = None;
         let mut open_file = None;
@@ -1885,7 +1878,6 @@ impl NaronApp {
             "/new" => self.new_session(),
             "/skills" => self.open_skills(ctx),
             "/changes" => self.open_changes(),
-            "/apps" => self.open_apps(ctx, rest_text),
             "/usage" => self.open_usage(ctx),
             "/letter" => self.open_letter(ctx),
             "/recap" => self.open_recap(ctx),

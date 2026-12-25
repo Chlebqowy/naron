@@ -1,0 +1,1 @@
+Removed Apps (/apps) and the option to make Naron the phone's home app, because it broke the regular launcher. If Naron was your home app, Android goes back to your other launcher.

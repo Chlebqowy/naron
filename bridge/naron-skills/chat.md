@@ -54,7 +54,7 @@ From top to bottom:
    - Location pills appear if there are several locations. Tap a row to load that conversation.
    - A handle between Sessions and Cloud resizes the two sections.
    - In a short window everything above the footer scrolls as one list, without the handle.
-6. **Footer**: "Theme: <name>" (cycles), "Restart bridge" / "Start bridge", "Run Termux setup" (this phone only), "Apps" (Android, phone icon; same as `/apps`) and "Settings".
+6. **Footer**: "Theme: <name>" (cycles), "Restart bridge" / "Start bridge", "Run Termux setup" (this phone only), and "Settings".
 
 ## Workspace bar
 

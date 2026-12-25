@@ -153,7 +153,6 @@ struct DrawerActions {
     bridge: bool,
     termux_setup: bool,
     settings: bool,
-    apps: bool,
     cloud_save: bool,
     cloud_sync: bool,
     cloud_setup: bool,
@@ -991,8 +990,6 @@ impl NaronApp {
                 crate::settings_ui::SettingsTab::Bridges
             };
             self.open_settings(tab);
-        } else if a.apps {
-            self.open_apps(ctx, "");
         } else if a.settings {
             self.open_settings(crate::settings_ui::SettingsTab::Accounts);
         } else if a.close {
@@ -1926,13 +1923,6 @@ impl NaronApp {
             .clicked()
             {
                 act.termux_setup = true;
-            }
-        }
-        if platform::can_launch_apps() {
-            let apps = Rect::from_min_max(pos2(right - 40.0, row.top()), pos2(right, row.bottom()));
-            right = apps.left() - 4.0;
-            if icon_button(ui, apps, "Apps", Icon::Phone, 17.0, true, pal).clicked() {
-                act.apps = true;
             }
         }
         if phone || connected {
