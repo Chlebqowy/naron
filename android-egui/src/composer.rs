@@ -408,6 +408,7 @@ pub const SLASH_COMMANDS: &[SlashCommand] = &[
     SlashCommand { name: "/dictate", description: "Speak your message", hint: None },
     SlashCommand { name: "/tts", description: "Read replies aloud, or stop (on, off)", hint: None },
     SlashCommand { name: "/speak", description: "Read the last reply aloud", hint: None },
+    SlashCommand { name: "/drive", description: "Hands-free: talk and listen, screen off", hint: None },
     SlashCommand { name: "/copy", description: "Copy the last reply", hint: None },
     SlashCommand { name: "/allow", description: "Allow the pending tool approval once", hint: None },
     SlashCommand { name: "/always", description: "Always allow the pending tool approval", hint: None },
@@ -558,18 +559,16 @@ pub fn pick_variant<'a>(group: &'a EffortGroup, effort: &str) -> &'a str {
 const S1: f32 = 4.0;
 const S2: f32 = 8.0;
 const S3: f32 = 12.0;
-/// `.meta-pill` min-height and radius (`--radius-pill` 1rem, capped at half the height).
+/// `.meta-pill` min-height.
 const PILL_H: f32 = 30.0;
-const PILL_R: f32 = 15.0;
 /// The model pill still names the model family at this width.
 const MODEL_PILL_MIN_W: f32 = 72.0;
-/// `.composer` radius, `--control-h`, `.composer-textarea` max-height and radius.
+/// `--control-h`, `.composer-textarea` max-height.
 const CONTROL_H: f32 = 44.0;
 const COMPACT_CONTROL_H: f32 = 34.0;
 /// The chevron that folds and opens the composer in compact windows.
 const TOGGLE_W: f32 = 28.0;
 const TEXTAREA_MAX_H: f32 = 140.0;
-const TEXTAREA_R: f32 = 14.0;
 /// `.slash-menu` max-width / max-height, `.slash-item` min-height.
 const MENU_MAX_W: f32 = 480.0;
 const MENU_MAX_H: f32 = 300.0;
@@ -691,7 +690,7 @@ pub enum ComposerAction {
     Dictate,
     /// The voice panel's buttons.
     Dictation(PanelAction),
-    /// The loudspeaker: stops the reply being read, else switches reading aloud.
+    /// The loudspeaker button: stops the reply being read, else switches reading aloud.
     Speaker,
     Send(String),
     RunCommand(String),
@@ -960,6 +959,16 @@ impl ComposerState {
                 enabled: !props.disabled,
             });
         }
+        // Beside the image button and lit while on; while a reply is read, it stops that one.
+        let read_aloud = if props.speaking { "Stop reading aloud" } else if props.read_aloud { "Replies are read aloud" } else { "Replies stay silent" };
+        pills.push(Pill {
+            id: "speaker",
+            label: read_aloud.into(),
+            tooltip: read_aloud.into(),
+            kind: if props.read_aloud || props.speaking { PillKind::Model } else { PillKind::Neutral },
+            content: PillContent::Icon(if props.read_aloud || props.speaking { Icon::Speaker } else { Icon::SpeakerOff }, 14.0),
+            enabled: true,
+        });
         if let Some(text) = &usage_view.pill {
             pills.push(Pill {
                 id: "usage",
@@ -982,9 +991,8 @@ impl ComposerState {
                 }
             })
             .collect();
-        // When compact, cut the model name rather than start a second row
-        if compact
-            && let Some(i) = pills.iter().position(|p| p.id == "model")
+        // Cut the model name rather than start a second row
+        if let Some(i) = pills.iter().position(|p| p.id == "model")
             && let PillContent::Text { text, .. } = &pills[i].content
             && let (w, Some(galley)) = &measured[i]
         {
@@ -1066,6 +1074,9 @@ impl ComposerState {
                 "slash" => self.show_slash,
                 _ => false,
             };
+            if pill.id == "speaker" && props.speaking {
+                voice_panel::speaking_glow(ui, pal, rect);
+            }
             paint_pill(ui, pal, rect, id, pill, galley.clone(), &resp, open);
             let resp = resp.on_hover_text(&pill.tooltip);
             if !(resp.clicked() || (pill.enabled && self.press == Some(pill.id))) {
@@ -1105,6 +1116,7 @@ impl ComposerState {
                     self.show_skills = false;
                 }
                 "image" => actions.push(ComposerAction::AttachImage),
+                "speaker" => actions.push(ComposerAction::Speaker),
                 _ => actions.push(ComposerAction::RefreshUsage),
             }
         }
@@ -1142,24 +1154,16 @@ impl ComposerState {
         let mounted = props.show_native_fields && field_enabled && !folded;
         let mut submit_now = false;
         let mut inner = input_surface(ui, pal, area, self.focused && mounted);
-        // Voice sits in the field's empty end, so it takes no room from the text
         let empty = self.draft.is_empty() && self.attachments.is_empty() && !folded;
-        let tool_w = if compact { 28.0 } else { 32.0 };
-        let tool = |inner: &mut Rect| {
-            inner.max.x -= tool_w;
-            Rect::from_min_size(pos2(inner.max.x + S2, area.top()), vec2(tool_w, area.height()))
-        };
-        let mic_in_field = empty && props.is_streaming && props.can_listen && field_enabled;
-        let mic_rect = mic_in_field.then(|| tool(&mut inner));
-        if (empty || props.speaking) && !folded {
-            let rect = tool(&mut inner);
-            if props.speaking && empty {
-                voice_panel::speaking_wave(ui, pal, area);
-            }
-            if voice_panel::speaker(ui, pal, rect, props.read_aloud, props.speaking) {
-                actions.push(ComposerAction::Speaker);
-            }
+        if props.speaking && empty {
+            voice_panel::speaking_wave(ui, pal, area);
         }
+        // While the round button stops the turn, the microphone sits in the field's empty end.
+        let mic_rect = (empty && props.is_streaming && props.can_listen && field_enabled).then(|| {
+            let w = if compact { 28.0 } else { 32.0 };
+            inner.max.x -= w;
+            Rect::from_min_size(pos2(inner.max.x + S2, area.top()), vec2(w, area.height()))
+        });
         if let Some(rect) = mic_rect {
             let resp = ui.interact(rect, Id::unique("composer-mic"), Sense::click());
             resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Dictate a message"));
@@ -1733,7 +1737,7 @@ fn paint_pill(ui: &mut Ui, pal: &Palette, rect: Rect, id: Id, pill: &Pill, galle
         if !pill.enabled {
             painter.multiply_opacity(DISABLED_OPACITY);
         }
-        let pill_r = (rect.height() / 2.0).min(PILL_R);
+        let pill_r = pal.corners.pill(rect.height());
         fx::fill_rrect(&painter, rect, pill_r, fx::Fill::Linear(120.0, &[(0.0, bg.0), (1.0, bg.1)]));
         fx::ring(&painter, rect, pill_r, 1.0, |_| border);
         if pill.enabled {
@@ -1802,9 +1806,11 @@ fn footer(ui: &mut Ui, pal: &Palette, full_w: f32, comp_w: f32, folded: bool, co
 }
 
 fn input_surface(ui: &Ui, pal: &Palette, area: Rect, focused: bool) -> Rect {
-    fx::fill_rrect(ui.painter(), area, TEXTAREA_R, fx::Fill::Solid(pal.surface));
+    // Nested in the composer's own corners.
+    let r = if pal.corners.composer <= 8.0 { pal.corners.control } else { pal.corners.composer - 6.0 };
+    fx::fill_rrect(ui.painter(), area, r, fx::Fill::Solid(pal.surface));
     if focused {
-        fx::ring(ui.painter(), area, TEXTAREA_R, 1.0, |_| pal.agent_line);
+        fx::ring(ui.painter(), area, r, 1.0, |_| pal.agent_line);
     }
     area.shrink2(vec2(1.0 + S3, 1.0))
 }
@@ -1906,7 +1912,7 @@ fn round_button(ui: &mut Ui, pal: &Palette, rect: Rect, id: Id, label: &str, ico
     let s = fx::tween(ui.ctx(), id.with("scale"), if pressed { 0.96 } else { 1.0 }, 0.18, Ease::STANDARD);
     let h = fx::tween(ui.ctx(), id.with("hover"), if hovered { 1.0 } else { 0.0 }, 0.18, Ease::STANDARD);
     let t = TSTransform::new(rect.center().to_vec2() * (1.0 - s), s);
-    let r = rect.height() / 2.0;
+    let r = pal.corners.pill(rect.height());
     ui.with_visual_transform(t, |ui| {
         let mut painter = ui.painter().clone();
         if !enabled {

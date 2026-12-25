@@ -4,10 +4,6 @@ import android.view.ScaleGestureDetector
 import android.view.MotionEvent
 import android.Manifest
 import android.annotation.SuppressLint
-import android.app.Notification
-import android.app.NotificationChannel
-import android.app.NotificationManager
-import android.app.PendingIntent
 import android.content.ActivityNotFoundException
 import android.content.ClipboardManager
 import android.content.Intent
@@ -83,7 +79,6 @@ class EguiActivity : GameActivity() {
         }
 
         private const val ACTION_EDIT = "io.github.chlebqowy.naron.EDIT"
-        private const val NOTIFY_CHANNEL_ID = "naron_agent_events"
         private const val REQ_POST_NOTIFICATIONS = 1002
 
         @JvmStatic external fun nativeOpenFile(path: String)
@@ -175,7 +170,7 @@ class EguiActivity : GameActivity() {
         addContentView(fieldLayer, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         nativeOnHardwareKeyboard(resources.configuration.keyboard == Configuration.KEYBOARD_QWERTY)
         recreated = savedInstanceState != null
-        ensureNotificationChannel()
+        AgentMessages.ensureChannel(this)
     }
 
     private val imagePicker = registerForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(5)) { uris ->
@@ -290,7 +285,7 @@ class EguiActivity : GameActivity() {
         val animator = android.provider.Settings.Global.ANIMATOR_DURATION_SCALE
         nativeOnReducedMotion(android.provider.Settings.Global.getFloat(contentResolver, animator, 1f) == 0f)
         nativeOnForeground(true)
-        runCatching { getSystemService(NotificationManager::class.java)?.cancelAll() }
+        runCatching { AgentMessages.clear(this) }
     }
 
     override fun onPause() {
@@ -308,23 +303,9 @@ class EguiActivity : GameActivity() {
         }
     }
 
-    private fun ensureNotificationChannel() {
-        val mgr = getSystemService(NotificationManager::class.java) ?: return
-        if (mgr.getNotificationChannel(NOTIFY_CHANNEL_ID) != null) return
-        val ch = NotificationChannel(NOTIFY_CHANNEL_ID, "Agent alerts", NotificationManager.IMPORTANCE_DEFAULT).apply {
-            description = "Alerts when an agent finishes, asks a question, or needs approval"
-        }
-        mgr.createNotificationChannel(ch)
-    }
-
     /** Rust: whether Naron can post background notifications. */
     @Suppress("unused") // called through JNI
-    fun hasNotificationPermission(): Boolean {
-        val mgr = getSystemService(NotificationManager::class.java)
-        if (mgr != null && !mgr.areNotificationsEnabled()) return false
-        return Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
-            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
-    }
+    fun hasNotificationPermission(): Boolean = AgentMessages.allowed(this)
 
     /** Rust: ask Android 13+ for POST_NOTIFICATIONS, or open system notification settings. */
     @Suppress("unused") // called through JNI
@@ -348,32 +329,19 @@ class EguiActivity : GameActivity() {
         },
     )
 
-    /** Rust: post a background notification that brings Naron to the foreground on tap. */
+    /** Rust: post a background notification that opens Naron on tap and can be answered. */
     @Suppress("unused") // called through JNI
-    fun showNotification(id: Int, title: String, body: String) {
-        if (!hasNotificationPermission()) return
-        runCatching {
-            ensureNotificationChannel()
-            val mgr = getSystemService(NotificationManager::class.java) ?: return
-            val openIntent = Intent(this, EguiActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            }
-            val pi = PendingIntent.getActivity(
-                this,
-                id,
-                openIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-            )
-            val note = Notification.Builder(this, NOTIFY_CHANNEL_ID)
-                .setSmallIcon(R.drawable.ic_launcher_foreground)
-                .setContentTitle(title)
-                .setContentText(body)
-                .setStyle(Notification.BigTextStyle().bigText(body))
-                .setContentIntent(pi)
-                .setAutoCancel(true)
-                .build()
-            mgr.notify(id, note)
-        }
+    fun showNotification(id: Int, title: String, body: String, session: String) = AgentMessages.show(this, id, title, body, session)
+
+    /** Rust: hands-free conversation that goes on in the background ([CarService]). */
+    @Suppress("unused") // called through JNI
+    fun startDriveMode(): Boolean {
+        runOnUiThread { if (Voice.mayListen(this)) CarService.drive(this) else driveMicrophone.launch(Manifest.permission.RECORD_AUDIO) }
+        return true
+    }
+
+    private val driveMicrophone = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) CarService.drive(this) else nativeMicrophoneRefused()
     }
 
     /** Keys the app took on press, so their release is swallowed too. */
@@ -1237,10 +1205,14 @@ class EguiActivity : GameActivity() {
     @Suppress("unused") // called through JNI
     fun decryptSecret(value: String): String = KeystoreCrypto.decrypt(value)
 
-    /** Rust: restart under another launcher icon (`claude`, `agy`, `codex`, `kimi`, `local`). */
+    /** Rust: restart under another launcher icon (an id of `RestartActivity.ALIASES`). */
     @Suppress("unused") // called through JNI
     fun setLauncherIcon(iconId: String): Boolean =
         runCatching { RestartActivity.switchIcon(this, iconId) }.isSuccess
+
+    /** Rust: the id of the launcher icon shown now, or "". */
+    @Suppress("unused") // called through JNI
+    fun launcherIcon(): String = runCatching { RestartActivity.shownIcon(this) }.getOrNull().orEmpty()
 
     /**
      * The Rust event loop can only be created once per process: a process kept alive after its

@@ -9,7 +9,7 @@ use crate::event::ServerEvent;
 use futures_util::{SinkExt, StreamExt};
 use serde_json::Value;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 use tokio::sync::mpsc;
 use tokio_tungstenite::tungstenite::Message;
@@ -75,6 +75,22 @@ pub struct BridgeClient {
     events: std::sync::mpsc::Receiver<ClientEvent>,
     next_id: AtomicU64,
     target: Target,
+    connected: Arc<AtomicBool>,
+}
+
+/// Sends on a client's connection from elsewhere, without waiting for the reply (answering a
+/// notification while the UI sleeps).
+#[derive(Clone)]
+pub struct Link {
+    out: mpsc::UnboundedSender<(u64, Value)>,
+    connected: Arc<AtomicBool>,
+}
+
+impl Link {
+    /// False if the client isn't connected.
+    pub fn send(&self, msg: Value) -> bool {
+        self.connected.load(Ordering::Relaxed) && self.out.send((0, msg)).is_ok()
+    }
 }
 
 impl BridgeClient {
@@ -107,18 +123,25 @@ impl BridgeClient {
         let (ev_tx, ev_rx) = std::sync::mpsc::channel();
         let wake: Wake = Arc::new(wake);
         let t = target.clone();
+        let connected = Arc::new(AtomicBool::new(false));
+        let on = connected.clone();
         std::thread::Builder::new()
             .name("naron-bridge".into())
             .spawn(move || {
                 let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("tokio runtime");
-                rt.block_on(run(t, opts, out_rx, ev_tx, wake, observer));
+                rt.block_on(run(t, opts, out_rx, ev_tx, wake, observer, &on));
+                on.store(false, Ordering::Relaxed);
             })
             .expect("spawn bridge thread");
-        Self { out: out_tx, events: ev_rx, next_id: AtomicU64::new(1), target }
+        Self { out: out_tx, events: ev_rx, next_id: AtomicU64::new(1), target, connected }
     }
 
     pub fn target(&self) -> &Target {
         &self.target
+    }
+
+    pub fn link(&self) -> Link {
+        Link { out: self.out.clone(), connected: self.connected.clone() }
     }
 
     /// Queues a request (built with [`crate::request`]); returns its id for matching replies.
@@ -148,8 +171,12 @@ async fn run(
     events: std::sync::mpsc::Sender<ClientEvent>,
     wake: Wake,
     observer: Option<EventObserver>,
+    connected: &AtomicBool,
 ) {
     let emit = |e: ClientEvent| -> bool {
+        if let ClientEvent::State(state) = &e {
+            connected.store(matches!(state, ConnState::Connected), Ordering::Relaxed);
+        }
         let ok = events.send(e).is_ok();
         wake();
         ok

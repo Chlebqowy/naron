@@ -94,7 +94,7 @@ pub fn show(ui: &mut Ui, pal: &Palette, content: Rect, control: f32, d: &Dictati
     let quiet = |ui: &mut Ui, rect: Rect, icon: Icon, label: &str, id: &str| {
         let resp = ui.interact(rect, Id::unique(("voice", id)), Sense::click());
         resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
-        fx::fill_rrect(ui.painter(), rect, control / 2.0, fx::Fill::Solid(pal.surface));
+        fx::fill_rrect(ui.painter(), rect, pal.corners.pill(control), fx::Fill::Solid(pal.surface));
         ghost_icon_button(ui, pal, rect, icon, 18.0, &resp);
         resp.on_hover_text(label).clicked()
     };
@@ -111,22 +111,15 @@ pub fn show(ui: &mut Ui, pal: &Palette, content: Rect, control: f32, d: &Dictati
     action
 }
 
-/// The loudspeaker in the field: whether replies are read aloud, and whether one is right now.
-pub fn speaker(ui: &mut Ui, pal: &Palette, rect: Rect, on: bool, speaking: bool) -> bool {
-    let resp = ui.interact(rect, Id::unique("voice-speaker"), Sense::click());
-    let label = if speaking { "Stop reading aloud" } else if on { "Replies are read aloud" } else { "Replies stay silent" };
-    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, label));
-    if on || speaking {
-        let fxc = Fx::of(ui.ctx());
-        let beat = if speaking && fxc.full() && !fxc.still { 0.5 + 0.5 * (fxc.time * 5.0).sin() as f32 } else { 0.4 };
-        if speaking {
-            fx::glow_circle(ui.painter(), rect.center(), 7.0, 8.0 + 8.0 * beat, alpha(pal.agent[1], 0.25 + 0.35 * beat));
-        }
-        crate::style::paint_icon(ui.painter(), Icon::Speaker, rect.center(), 18.0, pal.ink);
-    } else {
-        ghost_icon_button(ui, pal, rect, Icon::SpeakerOff, 18.0, &resp);
+/// Beats behind the loudspeaker button while a reply is read.
+pub fn speaking_glow(ui: &Ui, pal: &Palette, button: Rect) {
+    let fxc = Fx::of(ui.ctx());
+    let moving = fxc.full() && !fxc.still;
+    let beat = if moving { 0.5 + 0.5 * (fxc.time * 5.0).sin() as f32 } else { 0.4 };
+    fx::box_shadows(ui.painter(), button, pal.corners.pill(button.height()), &[fx::BoxShadow::new(0.0, 0.0, 6.0 + 8.0 * beat, 0.0, alpha(pal.agent[1], 0.3 + 0.4 * beat))]);
+    if moving {
+        ui.ctx().request_repaint();
     }
-    resp.on_hover_text(label).clicked()
 }
 
 /// A reply being read: the wave runs quietly behind the empty field.

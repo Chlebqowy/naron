@@ -7,6 +7,8 @@
 //! sentence by sentence while they stream (`speech_text.rs`). Hands-free use in the car is
 //! `car.rs`.
 
+pub mod car;
+pub mod commands;
 pub mod panel;
 pub mod speech_text;
 pub mod wave;
@@ -59,6 +61,7 @@ static EVENTS: Mutex<VecDeque<Event>> = Mutex::new(VecDeque::new());
 
 /// From the platform, on any thread.
 pub fn push_event(event: Event) {
+    let Some(event) = car::take_event(event) else { return };
     let mut events = EVENTS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     // Levels are only worth drawing now; without frames (in the background) they'd pile up.
     if events.len() > 256 {
@@ -215,7 +218,7 @@ impl NaronApp {
     }
 
     fn read_aloud(&mut self) {
-        if !self.settings.read_aloud || self.voice.dictation.is_some() {
+        if !self.settings.read_aloud || self.voice.dictation.is_some() || car::engaged() {
             self.voice.reader.following = false;
             return;
         }
@@ -241,7 +244,7 @@ impl NaronApp {
     }
 
     pub(crate) fn silence(&mut self) {
-        if self.voice.speaking || self.settings.read_aloud {
+        if (self.voice.speaking || self.settings.read_aloud) && !car::engaged() {
             platform::silence();
         }
         self.voice.speaking = false;
@@ -251,6 +254,8 @@ impl NaronApp {
     pub(crate) fn dictate(&mut self, ctx: &egui::Context) {
         if self.voice.dictation.is_some() {
             self.end_dictation(ctx, Some(Then::Insert));
+        } else if car::engaged() {
+            self.toast("Drive mode has the microphone");
         } else if !self.voice.can_listen() {
             self.toast("This device has no speech recogniser");
         } else {
@@ -300,6 +305,24 @@ impl NaronApp {
         }
     }
 
+    /// `/drive`: a hands-free conversation that goes on with the screen off, also through the car.
+    pub(crate) fn drive(&mut self) {
+        if car::engaged() {
+            car::press(car::Button::Quit, || None);
+            self.toast("Drive mode is off");
+        } else if platform::start_drive_mode() {
+            self.end_dictation_quietly();
+            self.toast("Drive mode is on: just talk. Say help for commands");
+        } else {
+            self.toast("Drive mode needs a phone");
+        }
+    }
+
+    fn end_dictation_quietly(&mut self) {
+        self.voice.dictation = None;
+        self.voice.speaking = false;
+    }
+
     pub(crate) fn set_read_aloud(&mut self, on: bool) {
         if !on {
             self.silence();
@@ -312,6 +335,10 @@ impl NaronApp {
 
     /// `/speak`: the last reply, whether or not replies are read aloud.
     pub(crate) fn speak_last_reply(&mut self) {
+        if car::engaged() {
+            self.toast("Drive mode is speaking");
+            return;
+        }
         let Some(reply) = self.chat.last_reply().map(str::to_owned) else {
             self.toast("No reply to read yet");
             return;

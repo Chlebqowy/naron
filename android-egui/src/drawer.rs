@@ -1113,7 +1113,12 @@ impl NaronApp {
         } else {
             &pal.agent_grad
         };
+        let name_w = g.size().x;
         gradient_text(&painter, pos, g, grad);
+        if crate::platform::is_testing() {
+            let colours = crate::theme::Gradient::even(90.0, &crate::icons::testing_colours(pal.light));
+            gradient_text(&painter, pos + vec2(name_w + 6.0, 0.0), brand.galley(ui, "Testing", Color32::WHITE), &colours);
+        }
         if !docked {
             let close = Rect::from_min_max(pos2(head.right() - 44.0, head.top()), head.max);
             if icon_button(ui, close, "Close navigation", Icon::Close, 18.0, true, pal).clicked() {

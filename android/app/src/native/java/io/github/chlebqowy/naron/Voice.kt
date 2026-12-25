@@ -69,6 +69,9 @@ object Voice {
     private fun onDevice(context: Context): Boolean =
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
 
+    /** Reports that listening can't start, for [why]. */
+    fun refuse(why: String) = nativeVoice(LISTEN_FAILED, why, 0f)
+
     /** Listens for one stretch of speech. */
     fun listen(context: Context) {
         main.post {

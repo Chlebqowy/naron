@@ -159,8 +159,14 @@ These cards appear above the composer, one request at a time (the oldest first).
   - The cross drops what you said, the check puts it in the message to look over, and the arrow sends it at once. It also stops by itself after a pause and puts the text in the message.
   - While a turn runs, the microphone is inside the empty box instead, next to "Stop".
   - It uses the phone's own speech recogniser (on the device where Android offers that). Without one, the button stays an ordinary send button. Android asks for the microphone the first time.
-- **Loudspeaker** (right end of the empty box): switches reading replies aloud on or off. It is off at first and is remembered. Replies are read sentence by sentence as they arrive; code blocks are skipped. While a reply is being read a quiet wave runs through the box, and tapping the loudspeaker stops it.
+- **Loudspeaker** (button beside the image button, lit while on): switches reading replies aloud on or off. It is off at first and is remembered. Replies are read sentence by sentence as they arrive; code blocks are skipped. While a reply is being read a quiet wave runs through the box, and tapping the loudspeaker stops it.
 - Dictation and reading aloud are independent. Commands: `/dictate`, `/tts [on|off]`, `/speak`.
+
+**Drive mode and Android Auto** (Android)
+- `/drive` starts a hands-free conversation that goes on with the screen off: Naron reads the reply, then listens. `/drive` again, or saying "goodbye", ends it. Start it on the phone before driving, since Android allows the microphone only to an app that was open.
+- Say what you want done, or a command (in English, as the whole phrase): "status", "repeat", "stop", "approve", "deny", "new chat", "next chat", "previous chat", "switch to Claude", "help", "goodbye".
+- In Android Auto, Naron is among the media apps with a "Talk" item and buttons; it never shows the conversation. A Naron that wasn't installed from Google Play appears only after "Unknown sources" is turned on in Android Auto's developer settings.
+- Chats through a Direct API key aren't covered.
 
 **While a turn runs**
 - "Stop" (the Stop generation button) cancels the turn.

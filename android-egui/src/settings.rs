@@ -175,16 +175,28 @@ pub enum LauncherIcon {
     Codex,
     Kimi,
     Local,
+    /// Naron Testing's own; Naron doesn't offer it.
+    Testing,
 }
 
 impl LauncherIcon {
-    pub const ALL: [LauncherIcon; 5] = [
+    const ALL: [LauncherIcon; 6] = [
+        LauncherIcon::Testing,
         LauncherIcon::Claude,
         LauncherIcon::Agy,
         LauncherIcon::Codex,
         LauncherIcon::Kimi,
         LauncherIcon::Local,
     ];
+
+    /// The ones this app can be shown with.
+    pub fn offered() -> impl Iterator<Item = Self> {
+        Self::ALL.into_iter().filter(|icon| *icon != Self::Testing || crate::platform::is_testing())
+    }
+
+    pub fn from_id(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|icon| icon.id() == id)
+    }
 
     pub fn id(self) -> &'static str {
         match self {
@@ -193,11 +205,13 @@ impl LauncherIcon {
             Self::Codex => "codex",
             Self::Kimi => "kimi",
             Self::Local => "local",
+            Self::Testing => "testing",
         }
     }
 
     pub fn label(self) -> &'static str {
         match self {
+            Self::Testing => "Testing",
             Self::Claude => "Claude",
             Self::Agy => "agy",
             Self::Codex => "Codex",
@@ -206,14 +220,16 @@ impl LauncherIcon {
         }
     }
 
-    pub fn backend(self) -> Backend {
-        match self {
+    /// The agent it is coloured for.
+    pub fn backend(self) -> Option<Backend> {
+        Some(match self {
             Self::Claude => Backend::Claude,
             Self::Agy => Backend::Agy,
             Self::Codex => Backend::Codex,
             Self::Kimi => Backend::Kimi,
             Self::Local => Backend::Local,
-        }
+            Self::Testing => return None,
+        })
     }
 }
 
@@ -874,6 +890,11 @@ impl Settings {
                     let mut t = self.targets.remove(pos);
                     t.kind = builtin.kind;
                     t.label = builtin.label;
+                    // Settings that came from the other app (Naron or Naron Testing, through a
+                    // backup) name that one's bridge, which refuses this app.
+                    if t.is_this_phone() && t.url.trim().trim_end_matches('/').ends_with(&format!(":{}", crate::platform::sibling_port())) {
+                        t.url = builtin.url;
+                    }
                     self.targets.insert(i, t);
                 }
                 None => self.targets.insert(i, builtin),
@@ -1477,6 +1498,21 @@ mod tests {
         assert_eq!(s.active_target, "phone");
         assert_eq!(s.effects(), Effects::Full);
         assert!(s.run_on_phone, "older settings files keep agents on the phone");
+    }
+
+    #[test]
+    fn the_phone_never_points_at_the_other_apps_bridge() {
+        let mut s = Settings::default();
+        let own = s.targets[0].url.clone();
+        s.targets[0].url = format!("http://127.0.0.1:{}/", crate::platform::sibling_port());
+        s.repair();
+        assert_eq!(s.targets[0].url, own);
+        // Another port, or another computer, is a choice.
+        for url in ["http://127.0.0.1:9000", "http://192.168.1.5:8797"] {
+            s.targets[0].url = url.into();
+            s.repair();
+            assert_eq!(s.targets[0].url, url);
+        }
     }
 
     #[test]

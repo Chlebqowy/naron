@@ -19,7 +19,7 @@ It bundles or depends on the following open-source libraries, all under MIT-comp
 - **node-forge** (`node-forge`) — used under the BSD 3-Clause License (offered as BSD-3-Clause OR GPL-2.0) — Copyright (c) Digital Bazaar, Inc. Generates the bridge's TLS certificate.
 
 ## Android Wrapper (`android/app/build.gradle.kts`)
-- **AndroidX Core KTX, AppCompat, WebKit, Games Activity** (`androidx.*`) — Apache License 2.0 — Copyright (c) The Android Open Source Project.
+- **AndroidX Core KTX, AppCompat, Media, WebKit, Games Activity** (`androidx.*`) — Apache License 2.0 — Copyright (c) The Android Open Source Project.
 
 ## Naron (`android-egui/Cargo.toml`)
 - **egui / eframe** (`egui`, `eframe`) — MIT / Apache-2.0 License — Copyright (c) Emil Ernerfeldt.

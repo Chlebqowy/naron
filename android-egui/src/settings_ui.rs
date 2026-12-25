@@ -2154,6 +2154,9 @@ impl NaronApp {
                 pal,
                 "The Phone bridge runs in Termux. Naron starts it when it connects.",
             );
+            if platform::is_testing() {
+                hint(ui, pal, crate::guide::TESTING_BRIDGE);
+            }
             hint(ui, pal, crate::guide::KEEP_RUNNING_TIP);
             actions(ui, |ui| {
                 if btn(
@@ -2438,13 +2441,13 @@ impl NaronApp {
             });
             field(ui, pal, &[("App icon", false)], |ui| {
                 pills_row(ui, |ui| {
-                    for icon in LauncherIcon::ALL {
+                    for icon in LauncherIcon::offered() {
                         let active = self.settings.launcher_icon == icon;
                         if peer_pill(
                             ui,
                             pal,
                             icon.label(),
-                            Some(Icon::agent(icon.backend())),
+                            Some(icon.backend().map_or(Icon::Terminal, Icon::agent)),
                             active,
                         )
                         .clicked()
@@ -2465,7 +2468,7 @@ impl NaronApp {
                     ui,
                     pal,
                     if platform::can_change_launcher_icon() {
-                        "Pick an Naron launcher icon in any agent's colour (Claude orange is the default). Changing it restarts Naron."
+                        "Pick a launcher icon in any agent's colour. Changing it restarts Naron."
                     } else {
                         "Custom launcher icons apply on Android."
                     },
@@ -3614,9 +3617,10 @@ impl NaronApp {
         }
         const SUPPORT_EMAIL: &str = "subpage_commute_0t@icloud.com";
         const TRACKER: &str = "https://github.com/Chlebqowy/naron/issues";
-        if platform::is_testing() {
-            section(ui, pal, |ui| {
-                section_head(ui, pal, Tone::Web, Icon::Alert, "Naron Testing", None);
+        let testing = platform::is_testing();
+        if testing {
+            col(ui, 12.0, |ui| {
+                section_head(ui, pal, Tone::Edit, Icon::Alert, "Naron Testing", Some(&testing_build()));
                 hint(
                     ui,
                     pal,
@@ -3629,7 +3633,7 @@ impl NaronApp {
                 );
             });
         }
-        col(ui, 12.0, |ui| {
+        let report = |ui: &mut Ui| {
             section_head(
                 ui,
                 pal,
@@ -3652,7 +3656,9 @@ impl NaronApp {
                     platform::open_url(ui.ctx(), &format!("mailto:{SUPPORT_EMAIL}?subject=Naron%20feedback&body={body}"));
                 }
             });
-        });
+        };
+        // The page's first part has no line above it.
+        if testing { section(ui, pal, report) } else { col(ui, 12.0, report) };
         if s.acrux_available {
             section(ui, pal, |ui| {
                 section_head(
@@ -4435,3 +4441,15 @@ fn version_agent_pill(ui: &mut Ui, pal: &Palette, w: f32, name: &str, installed:
 
 #[allow(dead_code)]
 fn _unused(_: Arc<egui::Galley>) {}
+
+/// What Naron Testing was built from; a `+` after the hash means changes on top of that commit.
+fn testing_build() -> String {
+    let version = crate::version::display(env!("CARGO_PKG_VERSION"));
+    match env!("NARON_COMMIT") {
+        "" => format!("Version {version}"),
+        commit => match commit.strip_suffix('+') {
+            Some(commit) => format!("Version {version}, commit {commit} with changes not committed yet"),
+            None => format!("Version {version}, commit {commit}"),
+        },
+    }
+}

@@ -13,7 +13,11 @@
         </intent>
     </queries>
 
-    <!-- Dictation only: asked for the first time the microphone is tapped. -->
+    <!-- Drive mode (CarService): listens and speaks with the screen off, only while it is on. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <!-- Dictation and drive mode: asked for the first time either is used. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
@@ -26,6 +30,24 @@
         android:icon="${naronIcon}"
         android:label="${naronLabel}"
         tools:replace="android:icon,android:label">
+        <meta-data
+            android:name="com.google.android.gms.car.application"
+            android:resource="@xml/automotive_app_desc" />
+        <!-- Android Auto and drive mode. Exported for the car; CarService.onGetRoot decides who gets in. -->
+        <service
+            android:name=".CarService"
+            android:exported="true"
+            android:foregroundServiceType="microphone|mediaPlayback"
+            android:icon="${naronIcon}"
+            android:label="${naronLabel}">
+            <intent-filter>
+                <action android:name="android.media.browse.MediaBrowserService" />
+            </intent-filter>
+        </service>
+        <!-- Replies to a message notification. -->
+        <receiver
+            android:name=".MessageReceiver"
+            android:exported="false" />
         <!-- Scans a pairing QR code and returns its text, nothing else. -->
         <activity
             android:name=".ScannerActivity"
@@ -130,12 +152,25 @@
             android:taskAffinity="io.github.chlebqowy.naron.restart"
             android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" />
 
-        <!-- Customisable launcher icons per agent colour; Claude (ember orange) is the default. -->
+        <!-- Customisable launcher icons per agent colour; Claude (ember orange) is the default,
+             in Naron Testing its own icon, which only it offers. -->
+        <activity-alias
+            android:name=".LauncherTesting"
+            android:enabled="${naronTestingIcon}"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_testing"
+            android:label="${naronLabel}"
+            android:targetActivity=".EguiActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
         <activity-alias
             android:name=".LauncherClaude"
-            android:enabled="true"
+            android:enabled="${naronClaudeIcon}"
             android:exported="true"
-            android:icon="${naronIcon}"
+            android:icon="@mipmap/ic_launcher_egui"
             android:label="${naronLabel}"
             android:targetActivity=".EguiActivity">
             <intent-filter>

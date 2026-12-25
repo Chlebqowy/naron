@@ -185,6 +185,9 @@ pub fn icon(ui: &mut Ui, icon: Icon, size: f32, colour: Color32) -> Response {
 /// agent-3 (diagonal), ring `rx 14 ry 5` rotated -24deg stroked 2 with agent-1 @0.2 -> agent-2
 /// -> agent-3 @0.9 along its major axis, moon `r 1.8` in `--text`.
 pub fn paint_naron_mark(painter: &Painter, center: Pos2, size: f32, pal: &Theme) {
+    if crate::platform::is_testing() {
+        return paint_testing_mark(painter, center, size, pal);
+    }
     let u = size / 32.0;
     let at = |x: f32, y: f32| center + vec2((x - 16.0) * u, (y - 16.0) * u);
     let c = at(16.0, 16.0);
@@ -211,6 +214,49 @@ pub fn paint_naron_mark(painter: &Painter, center: Pos2, size: f32, pal: &Theme)
     });
     painter.add(Shape::Path(PathShape::closed_line(pts, stroke)));
     painter.circle_filled(at(27.2, 9.8), 1.8 * u, pal.text);
+}
+
+/// The agents' colours round Naron Testing's icon: Antigravity, Claude, Codex, Kimi. Deeper on
+/// light themes, where the icon's own would be too pale for text.
+pub fn testing_colours(light: bool) -> [Color32; 4] {
+    let hex = if light { [0x0E7C93, 0xB45309, 0x9333EA, 0x8A6A00] } else { [0x36BDD8, 0xF0A35E, 0xC084FC, 0xFDE047] };
+    hex.map(|c: u32| Color32::from_rgb((c >> 16) as u8, (c >> 8) as u8, c as u8))
+}
+
+/// Naron Testing's launcher icon without its tile (`ic_launcher_testing_foreground.xml`, whose
+/// coordinates these are).
+fn paint_testing_mark(painter: &Painter, center: Pos2, size: f32, pal: &Theme) {
+    let u = size / 64.0;
+    let at = |x: f32, y: f32| center + vec2((x - 54.0) * u, (y - 54.0) * u);
+    let ring = |rx: f32, ry: f32, degrees: f32, width: f32, stops: Gradient| {
+        let (s, co) = degrees.to_radians().sin_cos();
+        let pts = (0..96)
+            .map(|k| {
+                let (y, x) = (k as f32 / 96.0 * std::f32::consts::TAU).sin_cos();
+                at(54.0 + rx * x * co - ry * y * s, 54.0 + rx * x * s + ry * y * co)
+            })
+            .collect();
+        let stroke = egui::epaint::PathStroke::new_uv((width * u).max(1.0), move |_, p| {
+            let d = p - center;
+            stops.at((d.x * co + d.y * s) / (2.0 * rx * u) + 0.5)
+        });
+        painter.add(Shape::Path(PathShape::closed_line(pts, stroke)));
+    };
+    let colours = testing_colours(pal.light);
+    ring(28.0, 11.0, 28.0, 1.6, Gradient::even(90.0, &[fade(colours[3], 0.5), fade(colours[2], 0.5)]));
+    ring(30.0, 13.0, -28.0, 3.4, Gradient::even(90.0, &colours));
+    let rim = Gradient::even(135.0, &[Color32::from_rgb(0x28, 0x87, 0xED), Color32::from_rgb(0xD9, 0x46, 0xEF), Color32::from_rgb(0xEA, 0xB3, 0x08)]);
+    crate::theme::gradient_circle(painter, center, 18.8 * u, &rim);
+    painter.circle_filled(center, 17.2 * u, Color32::from_rgb(0x23, 0x26, 0x32));
+    let line = |points: Vec<Pos2>, width: f32, colour: Color32| {
+        for p in &points {
+            painter.circle_filled(*p, width * u / 2.0, colour);
+        }
+        painter.add(Shape::line(points, egui::Stroke::new(width * u, colour)));
+    };
+    line(vec![at(46.0, 45.5), at(56.5, 54.0), at(46.0, 62.5)], 3.8, Color32::WHITE);
+    line(vec![at(58.0, 61.5), at(64.5, 61.5)], 3.4, Color32::from_rgb(0xF0, 0xA3, 0x5E));
+    painter.circle_filled(at(78.5, 39.5), 3.6 * u, pal.text);
 }
 
 #[cfg(test)]

@@ -51,6 +51,7 @@ class RestartActivity : Activity() {
         private const val EXTRA_ALIAS = "alias"
         private const val EXTRA_PID = "pid"
         private val ALIASES = mapOf(
+            "testing" to "io.github.chlebqowy.naron.LauncherTesting",
             "claude" to "io.github.chlebqowy.naron.LauncherClaude",
             "agy" to "io.github.chlebqowy.naron.LauncherAgy",
             "codex" to "io.github.chlebqowy.naron.LauncherCodex",
@@ -65,6 +66,34 @@ class RestartActivity : Activity() {
 
         fun recreateNativeApp(context: Context) {
             context.startActivity(restartIntent(context).setAction(RECREATE))
+        }
+
+        /**
+         * The launcher icon shown now. An update can add one that is on by default next to the
+         * chosen one: then the one [activity] was opened from stays, else the chosen one.
+         */
+        fun shownIcon(activity: Activity): String? {
+            val pm = activity.packageManager
+            val state = ALIASES.mapValues { (_, name) -> pm.getComponentEnabledSetting(ComponentName(activity.packageName, name)) }
+            val shown = ALIASES.keys.filter { id ->
+                when (state[id]) {
+                    PackageManager.COMPONENT_ENABLED_STATE_ENABLED -> true
+                    PackageManager.COMPONENT_ENABLED_STATE_DEFAULT ->
+                        pm.getActivityInfo(ComponentName(activity.packageName, ALIASES.getValue(id)), PackageManager.MATCH_DISABLED_COMPONENTS).enabled
+                    else -> false
+                }
+            }
+            val keep = shown.find { ALIASES[it] == activity.intent?.component?.className }
+                ?: shown.find { state[it] == PackageManager.COMPONENT_ENABLED_STATE_ENABLED }
+                ?: shown.firstOrNull()
+            for (id in shown - setOfNotNull(keep)) {
+                pm.setComponentEnabledSetting(
+                    ComponentName(activity.packageName, ALIASES.getValue(id)),
+                    PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                    PackageManager.DONT_KILL_APP,
+                )
+            }
+            return keep
         }
 
         /** Restarts the calling app under the launcher icon [iconId]. */

@@ -250,7 +250,11 @@ impl NaronApp {
     /// The app with the user's saved settings.
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         let store = platform::data_dir();
-        let settings = store.as_deref().map(Settings::load).unwrap_or_default();
+        let mut settings = store.as_deref().map(Settings::load).unwrap_or_default();
+        // Android has the last word: an update can change the default icon.
+        if let Some(icon) = settings::LauncherIcon::from_id(&platform::launcher_icon()) {
+            settings.launcher_icon = icon;
+        }
         let mut app = Self::with_settings(cc, settings, store);
         app.resume_setup();
         app
@@ -1637,15 +1641,7 @@ impl NaronApp {
     }
 
     pub(crate) fn send_prompt_to_session(&mut self, session_id: &str, backend: Backend, text: &str) {
-        let mut req = request::prompt_with_title(
-            session_id,
-            text,
-            backend,
-            self.settings.agents.auto_title,
-            Some(self.settings.agents.effective_title_prompt()),
-        );
-        req["runtimeNote"] = self.settings.agents.runtime_note.into();
-        req["customInstructions"] = self.settings.agents.custom_instructions.trim().into();
+        let req = voice::car::prompt_request(&self.settings, session_id, backend, text);
         if self.chat.is_streaming_session(session_id) {
             // The bridge queues it and reports the queue back (`acp:queue`)
             if !self.can_queue() {
@@ -2125,6 +2121,7 @@ impl NaronApp {
                 _ => self.toast("Usage: /tts [on|off]"),
             },
             "/speak" => self.speak_last_reply(),
+            "/drive" => self.drive(),
             "/top" => self.run_key(ctx, keyboard::Cmd::Page(-1000)),
             "/bottom" => self.run_key(ctx, keyboard::Cmd::Page(1000)),
             "/image" => self.attach_image(rest_text),

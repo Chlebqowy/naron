@@ -24,6 +24,16 @@ pub fn local_port() -> u16 {
     if is_testing() { 8797 } else { 8787 }
 }
 
+/// What the app calls itself.
+pub fn app_name() -> &'static str {
+    if is_testing() { "Naron Testing" } else { "Naron" }
+}
+
+/// The one Naron and Naron Testing leave to each other.
+pub fn sibling_port() -> u16 {
+    if is_testing() { 8787 } else { 8797 }
+}
+
 /// The Termux command that starts this app's bridge (`termux-setup.sh` links it into `$PREFIX/bin`).
 pub fn start_command() -> &'static str {
     if is_testing() { "naron-testing-start-bridge" } else { "naron-start-bridge" }
@@ -301,6 +311,9 @@ mod desktop {
     pub fn set_launcher_icon(_icon_id: &str) -> bool {
         false
     }
+    pub fn launcher_icon() -> String {
+        String::new()
+    }
     pub fn can_change_launcher_icon() -> bool {
         false
     }
@@ -314,7 +327,10 @@ mod desktop {
     pub fn open_notification_settings() -> bool {
         false
     }
-    pub fn show_notification(_id: i32, _title: &str, _body: &str) {}
+    pub fn show_notification(_id: i32, _title: &str, _body: &str, _session: &str) {}
+    pub fn start_drive_mode() -> bool {
+        false
+    }
     pub fn copy_to_clipboard(ctx: &egui::Context, text: &str) {
         ctx.copy_text(text.to_owned());
     }
@@ -372,8 +388,9 @@ mod desktop {
     pub fn app_build_tag() -> Option<String> {
         None
     }
+    /// `NARON_INSTANCE=testing` shows what Naron Testing looks like.
     pub fn instance() -> Option<String> {
-        None
+        std::env::var("NARON_INSTANCE").ok().filter(|i| !i.is_empty())
     }
     pub fn bundled_bridge_json() -> Option<String> {
         None
@@ -413,14 +430,22 @@ mod android {
     /// `AndroidApp::activity_as_ptr` (ndk-context's context is the `Application`). A Java
     /// exception is described and cleared: left pending, the next JNI call aborts the process.
     fn with_activity<T>(what: &str, f: impl FnOnce(&mut JNIEnv, &JObject) -> jni::errors::Result<T>) -> Option<T> {
-        let app = ANDROID_APP.get()?;
+        let Some(app) = ANDROID_APP.get() else {
+            // Started by the car, without a window: its service has the few methods needed then.
+            let service = CAR_SERVICE.lock().ok()?.clone()?;
+            return with_object(&service.0, what, &service.1, f);
+        };
+        // Safety: android-activity initialised ndk-context with the process VM; the activity
+        // pointer is a global reference android-activity holds while the activity lives.
+        let vm = unsafe { jni::JavaVM::from_raw(ndk_context::android_context().vm().cast()) }.ok()?;
+        let activity = unsafe { JObject::from_raw(app.activity_as_ptr().cast()) };
+        with_object(&vm, what, &activity, f)
+    }
+
+    fn with_object<T>(vm: &jni::JavaVM, what: &str, object: &JObject, f: impl FnOnce(&mut JNIEnv, &JObject) -> jni::errors::Result<T>) -> Option<T> {
         let run = || -> jni::errors::Result<T> {
-            // Safety: android-activity initialised ndk-context with the process VM; the activity
-            // pointer is a global reference android-activity holds while the activity lives.
-            let vm = unsafe { jni::JavaVM::from_raw(ndk_context::android_context().vm().cast()) }?;
             let mut env = vm.attach_current_thread()?;
-            let activity = unsafe { JObject::from_raw(app.activity_as_ptr().cast()) };
-            let result = f(&mut env, &activity);
+            let result = f(&mut env, object);
             if env.exception_check()? {
                 env.exception_describe()?;
                 env.exception_clear()?;
@@ -430,8 +455,93 @@ mod android {
         run().map_err(|e| log::warn!("{what}: {e}")).ok()
     }
 
+    /// `CarService` while a hands-free conversation runs, and the app's files folder.
+    type Service = std::sync::Arc<(jni::JavaVM, jni::objects::GlobalRef, std::path::PathBuf)>;
+    static CAR_SERVICE: Mutex<Option<Service>> = Mutex::new(None);
+
+    struct CarHost(Service);
+
+    impl CarHost {
+        fn call(&self, name: &str) {
+            with_object(&self.0.0, name, &self.0.1, |env, service| env.call_method(service, name, "()V", &[]).map(drop));
+        }
+    }
+
+    impl crate::voice::car::Host for CarHost {
+        fn speak(&self, text: &str) {
+            with_object(&self.0.0, "say", &self.0.1, |env, service| {
+                let text = env.new_string(text)?;
+                env.call_method(service, "say", "(Ljava/lang/String;)V", &[JValue::Object(&text)]).map(drop)
+            });
+        }
+        fn silence(&self) {
+            self.call("hush");
+        }
+        fn listen(&self) {
+            self.call("hear");
+        }
+        fn stop_listening(&self) {
+            self.call("stopHearing");
+        }
+        fn active(&self, on: bool) {
+            with_object(&self.0.0, "conversation", &self.0.1, |env, service| {
+                env.call_method(service, "conversation", "(Z)V", &[JValue::Bool(on.into())]).map(drop)
+            });
+        }
+        fn start_bridge(&self) {
+            start_termux_bridge(false);
+        }
+    }
+
+    impl Drop for CarHost {
+        fn drop(&mut self) {
+            self.call("ended");
+            if let Ok(mut service) = CAR_SERVICE.lock()
+                && service.as_ref().is_some_and(|s| std::sync::Arc::ptr_eq(s, &self.0))
+            {
+                *service = None;
+            }
+        }
+    }
+
+    #[unsafe(no_mangle)]
+    extern "system" fn Java_io_github_chlebqowy_naron_CarService_nativeButton(mut env: JNIEnv, service: JObject, button: jint, text: JString, data_dir: JString) {
+        use crate::voice::car::{Button, press};
+        let text = env.get_string(&text).map(String::from).unwrap_or_default();
+        let Ok(dir) = env.get_string(&data_dir).map(|d| std::path::PathBuf::from(String::from(d))) else { return };
+        let button = match button {
+            0 => Button::Talk,
+            1 => Button::Pause,
+            2 => Button::Next,
+            3 => Button::Previous,
+            4 => Button::Repeat,
+            5 => Button::Said(text),
+            _ => Button::Quit,
+        };
+        press(button, || {
+            let host = std::sync::Arc::new((env.get_java_vm().ok()?, env.new_global_ref(&service).ok()?, dir.clone()));
+            *CAR_SERVICE.lock().ok()? = Some(host.clone());
+            Some((Box::new(CarHost(host)) as Box<dyn crate::voice::car::Host>, crate::settings::Settings::load(&dir)))
+        });
+    }
+
+    #[unsafe(no_mangle)]
+    extern "system" fn Java_io_github_chlebqowy_naron_MessageReceiver_nativeReply(mut env: JNIEnv, _class: JClass, session: JString, text: JString) -> jboolean {
+        let session = env.get_string(&session).map(String::from).unwrap_or_default();
+        let text = env.get_string(&text).map(String::from).unwrap_or_default();
+        crate::notify::reply(&session, &text).into()
+    }
+
+    /// Hands-free from here on, also in the background (asks for the microphone the first time).
+    pub fn start_drive_mode() -> bool {
+        call_bool("startDriveMode", "()Z", &[])
+    }
+
     pub(super) fn internal_data_path() -> Option<std::path::PathBuf> {
-        ANDROID_APP.get()?.internal_data_path()
+        match ANDROID_APP.get() {
+            Some(app) => app.internal_data_path(),
+            None => CAR_SERVICE.lock().ok()?.as_ref().map(|s| s.2.clone()),
+        }
     }
 
     /// A no-argument (or simple) `EguiActivity` method returning `boolean`.
@@ -599,18 +709,24 @@ mod android {
         call_bool("openNotificationSettings", "()Z", &[])
     }
 
-    pub fn show_notification(id: i32, title: &str, body: &str) {
+    pub fn show_notification(id: i32, title: &str, body: &str, session: &str) {
         with_activity("showNotification", |env, activity| {
             let title = env.new_string(title)?;
             let body = env.new_string(body)?;
+            let session = env.new_string(session)?;
             env.call_method(
                 activity,
                 "showNotification",
-                "(ILjava/lang/String;Ljava/lang/String;)V",
-                &[JValue::Int(id), JValue::Object(&title), JValue::Object(&body)],
+                "(ILjava/lang/String;Ljava/lang/String;Ljava/lang/String;)V",
+                &[JValue::Int(id), JValue::Object(&title), JValue::Object(&body), JValue::Object(&session)],
             )?;
             Ok(())
         });
+    }
+
+    /// The id of the launcher icon shown now, or "".
+    pub fn launcher_icon() -> String {
+        call_string("launcherIcon").unwrap_or_default()
     }
 
     /// Restarts the app under another launcher icon.

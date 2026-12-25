@@ -125,15 +125,16 @@ object Termux {
         if (parts.indices.any { i ->
                 !runScript(ctx, BASH, arrayOf("-c", write, "naron-part", "part-%03d".format(i), parts[i]), background = true)
             }) return false
-        val setup = "set -e; " + env(ctx) + saveToken(token) + "echo 'Naron: unpacking bridge files…'; " +
+        val name = if (instance(ctx).isEmpty()) "Naron" else "Naron Testing"
+        val setup = "set -e; " + env(ctx) + saveToken(token) + "echo '$name: unpacking bridge files…'; " +
             "D=\"$dir\"; n=${parts.size}; t=0; " +
             "while [ \"\$(ls \"\$D\"/part-??? 2>/dev/null | wc -l)\" -lt \"\$n\" ] && [ \$t -lt 120 ]; do sleep 1; t=\$((t+1)); done; " +
-            "[ \"\$(ls \"\$D\"/part-??? 2>/dev/null | wc -l)\" -eq \"\$n\" ] || { echo 'Naron: the files did not arrive. Try again.'; exit 1; }; " +
+            "[ \"\$(ls \"\$D\"/part-??? 2>/dev/null | wc -l)\" -eq \"\$n\" ] || { echo '$name: the files did not arrive. Try again.'; exit 1; }; " +
             "B=\"\$NARON_HOME/bridge-bootstrap\"; mkdir -p \"\$B\"; cd \"\$B\"; " +
             "cat \"\$D\"/part-??? | base64 -d | tar -xzf -; rm -rf \"\$D\"; bash termux-setup.sh"
         val session = "if bash -c \"\$1\" naron-setup; then " +
-            "echo 'Naron: setup finished. Switch back to Naron: it carries on by itself.'; else " +
-            "echo 'Naron: setup stopped. Switch back to Naron: it says what to do, and Try again continues.'; fi; exec bash -i"
+            "echo '$name: setup finished. Switch back to $name: it carries on by itself.'; else " +
+            "echo '$name: setup stopped. Switch back to $name: it says what to do, and Try again continues.'; fi; exec bash -i"
         val started = runScript(ctx, BASH, arrayOf("-c", session, "naron-session", setup), background = false)
         if (started) {
             // Naron can open the activity even when Android blocks Termux's service from doing so.

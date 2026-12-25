@@ -12,6 +12,9 @@ pub(crate) enum Span<'a> {
     Code(&'a str),
 }
 
+/// Where Naron Testing offers to set up Termux.
+pub(crate) const TESTING_BRIDGE: &str = "This is the Naron Testing bridge, not Naron's. It has its own folders and port, and Naron's bridge stays as it is.";
+
 /// Optional Android settings for phones that still close Termux (it already holds a wake lock).
 pub(crate) const KEEP_RUNNING_TIP: &str = "Optional, if the bridge stops while the phone is locked: set Termux's battery usage to Unrestricted, allow its background activity, and on Android 14+ turn on \"Disable child process restrictions\" in Developer options. Uses more battery.";
 
@@ -138,6 +141,9 @@ pub(crate) fn termux_setup_steps(ui: &mut egui::Ui, pal: &Palette, width: f32, t
                 &[Text("The setup also asks once for access to your files, so agents can reach them (you can deny).")],
                 &[Text(KEEP_RUNNING_TIP)],
             ]);
+            if this_phone && crate::platform::is_testing() {
+                ui.label(TextStyle::web(Family::Sans, Weight::W600, theme::TEXT_XS).rich(TESTING_BRIDGE).color(pal.text));
+            }
         });
     copy
 }

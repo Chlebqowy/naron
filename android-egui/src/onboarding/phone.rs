@@ -464,11 +464,11 @@ impl NaronApp {
         }
         if files && !running {
             // Installed: starting it is Naron's job.
-            section_text(ui, pal, "The bridge is installed. Naron is starting it.");
+            section_text(ui, pal, &format!("The {} bridge is installed and starting.", platform::app_name()));
             waiting(ui, pal, ctx, "Starting the bridge…");
         } else if running {
             let text = status.map(|s| s.message.clone()).filter(|m| !m.is_empty()).unwrap_or_else(|| "Installing…".into());
-            section_text(ui, pal, "Termux is installing the bridge. This takes a few minutes and continues even if you leave Naron.");
+            section_text(ui, pal, &format!("Termux is installing the {} bridge. This takes a few minutes and continues even if you leave the app.", platform::app_name()));
             waiting(ui, pal, ctx, &text);
             actions(ui, |ui| {
                 if btn(ui, pal, Kind::Secondary, Size::Sm, Some(Icon::External), "Watch it in Termux", true).clicked() {
@@ -479,14 +479,17 @@ impl NaronApp {
             let text = if interrupted {
                 "The install was interrupted before it finished. It is safe to start it again: it repairs what was cut short and continues."
             } else {
-                "Naron now installs the bridge in Termux: Node.js, Python, Git and Naron's own files. A Termux window opens to show the progress; come back here when it says it finished."
+                "The app now installs its bridge in Termux: Node.js, Python, Git and its own files. A Termux window opens to show the progress; come back here when it says it finished."
             };
             section_text(ui, pal, text);
+            if platform::is_testing() {
+                section_text(ui, pal, crate::guide::TESTING_BRIDGE);
+            }
             if let Some(f) = failed {
                 // The script's message already says what to do about it.
                 notice_box(ui, pal, pal.danger, Icon::Alert, &f.message);
             }
-            let label = if failed.is_some() || interrupted || sent.is_some() { "Try again" } else { "Install the bridge" };
+            let label = if failed.is_some() || interrupted || sent.is_some() { "Try again" } else if platform::is_testing() { "Install the Naron Testing bridge" } else { "Install the bridge" };
             actions(ui, |ui| {
                 if btn(ui, pal, Kind::Primary, Size::Md, None, label, low.is_none()).clicked() {
                     *act = Some(Act::InstallBridge);
@@ -804,7 +807,7 @@ fn troubleshooting(stage: Stage) -> &'static [&'static str] {
         Stage::Termux => &["Install Termux from F-Droid or GitHub. The Google Play version is outdated.", "If you already installed it, tap Check again. Some phones need Naron reopened after Termux is installed."],
         Stage::Access => &["The permission is called \"Run commands in Termux environment\". Android shows it only after Termux is installed.", "If you tapped Don't allow twice, Android stops asking: allow it in Naron's app settings."],
         Stage::Configure => &["Open Termux once and wait until it has finished its first start (a prompt like $ appears).", "Paste the command with a long-press and press Enter, then return to Naron.", "Termux from Google Play doesn't work; use the F-Droid or GitHub version."],
-        Stage::Bridge => &["Needs internet and about 900 MB of free space.", "If it says it was interrupted, Try again repairs and continues it.", "If Termux closes or the phone sleeps, open Termux and run: bash ~/.naron/bridge/termux-setup.sh", "Set Termux's battery use to Unrestricted so Android doesn't stop it."],
+        Stage::Bridge => &["Needs internet and about 900 MB of free space.", "If it says it was interrupted, Try again repairs and continues it.", "If Termux closes or the phone sleeps, come back here and tap Try again.", "Set Termux's battery use to Unrestricted so Android doesn't stop it."],
         Stage::Install => &["Needs internet. The log shows what the installer did.", "Antigravity needs an arm64 phone. Try again continues a stopped install."],
         Stage::SignIn => &["Sign-in opens the provider's page in your browser. Come back to Naron when it says you are signed in.", "Some pages need the code they show pasted back into Naron."],
         Stage::Agent | Stage::Ready => &[],

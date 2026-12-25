@@ -187,6 +187,7 @@ impl Connection {
             move || wake_ctx.request_repaint(),
             crate::notify::on_server_event,
         ));
+        crate::notify::set_link(self.client.as_ref().map(BridgeClient::link));
         self.key = Some(key);
         self.url = target.url.clone();
         self.kind = Some(target.kind);

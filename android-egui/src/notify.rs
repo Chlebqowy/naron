@@ -28,6 +28,8 @@ pub struct Notice {
     pub id: i32,
     pub title: String,
     pub body: String,
+    /// Where a reply to it goes.
+    pub session: String,
 }
 
 #[derive(Default)]
@@ -45,6 +47,8 @@ struct State {
     unread: HashSet<String>,
     /// The host keeps the unread marks itself (`flow` feature), so what it reports as read is read.
     flow_host: bool,
+    /// Requests nobody answered yet, for a reply from a notification.
+    permissions: Vec<Permission>,
 }
 
 fn state() -> &'static Mutex<State> {
@@ -129,6 +133,55 @@ fn remember_meta(map: &mut HashMap<String, SessionInfo>, meta: &SessionMeta, fal
     }
 }
 
+/// "use Bash: cargo test": what a request asks for, as said aloud.
+pub(crate) fn permission_text(perm: &Permission) -> String {
+    let title = clip(&perm.tool_call.title);
+    let detail = permission_input_summary(perm);
+    match (title.is_empty(), detail.is_empty() || detail == title) {
+        (false, false) => format!("use {title}: {detail}"),
+        (false, true) => format!("use {title}"),
+        (true, false) => format!("run {detail}"),
+        (true, true) => "use a tool".into(),
+    }
+}
+
+/// The app's connection, for replies that arrive while its UI sleeps.
+static LINK: Mutex<Option<naron_proto::client::Link>> = Mutex::new(None);
+
+pub(crate) fn set_link(link: Option<naron_proto::client::Link>) {
+    *LINK.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = link;
+}
+
+/// A reply typed or spoken into a notification (also from the car). Whole-phrase commands work
+/// as in drive mode. False if it can't be delivered.
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+pub fn reply(session: &str, text: &str) -> bool {
+    use crate::voice::{car, commands};
+    let link = LINK.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
+    let (Some(link), text) = (link, text.trim()) else { return false };
+    if text.is_empty() || session.is_empty() {
+        return false;
+    }
+    let (backend, permission) = {
+        let Ok(mut st) = state().lock() else { return false };
+        let backend = st.sessions.get(session).map_or_else(|| Backend::from_session_id(session), |s| s.backend);
+        let permission = st.permissions.iter().position(|p| p.session_id == session);
+        let answers = matches!(commands::parse(text), Some(commands::Command::Approve | commands::Command::Deny));
+        (backend, permission.filter(|_| answers).map(|i| st.permissions.remove(i)))
+    };
+    let msg = match (commands::parse(text), permission) {
+        (Some(commands::Command::Approve), Some(p)) => car::permission_answer(&p, true),
+        (Some(commands::Command::Deny), Some(p)) => car::permission_answer(&p, false),
+        (Some(commands::Command::Approve | commands::Command::Deny), None) => None,
+        (Some(commands::Command::Stop), _) => Some(naron_proto::request::cancel(session)),
+        _ => {
+            let settings = crate::platform::data_dir().map(|dir| crate::settings::Settings::load(&dir)).unwrap_or_default();
+            Some(car::prompt_request(&settings, session, backend, text))
+        }
+    };
+    msg.is_some_and(|msg| link.send(msg))
+}
+
 fn permission_input_summary(perm: &Permission) -> String {
     let Some(raw) = &perm.tool_call.raw_input else {
         return String::new();
@@ -157,6 +210,7 @@ fn build_permission_notice(backend: Backend, place: &str, perm: &Permission) -> 
             id: NOTIF_QUESTION,
             title: format!("{src} has a question"),
             body,
+            session: perm.session_id.clone(),
         }
     } else {
         let title = clip(&perm.tool_call.title);
@@ -177,6 +231,7 @@ fn build_permission_notice(backend: Backend, place: &str, perm: &Permission) -> 
             id: NOTIF_APPROVAL,
             title: format!("{src} needs approval"),
             body,
+            session: perm.session_id.clone(),
         }
     }
 }
@@ -185,6 +240,7 @@ fn build_permission_notice(backend: Backend, place: &str, perm: &Permission) -> 
 fn process_event(st: &mut State, event: &ServerEvent) -> Option<Notice> {
     match event {
         ServerEvent::Hello(h) => {
+            st.permissions = h.pending_permissions.clone();
             st.flow_host = h.features.iter().any(|f| f == "flow");
             for s in &h.sessions {
                 remember_meta(&mut st.sessions, s, st.default_backend);
@@ -268,9 +324,15 @@ fn process_event(st: &mut State, event: &ServerEvent) -> Option<Notice> {
                 id: NOTIF_FINISHED,
                 title: format!("{} finished", source_label(backend, pl)),
                 body,
+                session: session_id.clone(),
             })
         }
+        ServerEvent::PermissionResolved { rpc_id } => {
+            st.permissions.retain(|p| p.rpc_id != *rpc_id);
+            None
+        }
         ServerEvent::PermissionRequest(perm) => {
+            st.permissions.push((**perm).clone());
             st.unread.insert(perm.session_id.clone());
             let (backend, pl) = st
                 .sessions
@@ -297,8 +359,10 @@ pub fn on_server_event(event: &ServerEvent) {
     if let Some(n) = notice
         && ENABLED.load(Ordering::Relaxed)
         && !crate::platform::is_foreground()
+        // Hands-free: said aloud there.
+        && !crate::voice::car::engaged()
     {
-        crate::platform::show_notification(n.id, &n.title, &n.body);
+        crate::platform::show_notification(n.id, &n.title, &n.body, &n.session);
     }
 }
 

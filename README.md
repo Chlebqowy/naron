@@ -40,6 +40,7 @@ A mobile-first Android client (60 fps native Rust/egui) and lightweight zero-nat
   - **Shell**: Persistent VT100 PTYs (`/ws/tui`) with theme- and agent-synced ANSI palettes, touch keys, and scrollback.
   - **Editor**: Visual GUI editor (monospace native editing, Undo/Redo, Find, Wrap, syntax preview) with 1-tap switching to the Terminal Editor (`micro` / `$VISUAL` / `$EDITOR`).
 - **Voice**: Dictate a message and have replies read aloud as they stream, each switched from the message box, using the phone's own speech services (on the device where Android supports it).
+- **Drive mode and Android Auto**: Talk with the agent hands-free and without text (`/drive`), with spoken commands such as "status", "stop" or "approve". Messages can be answered from the notification or by voice in the car.
 - **Claude Remote Control (`claude rc`)**: Start/stop `claude remote-control` on a supported PC bridge or join an existing session via `/rc <link>`.
 - **Cloud Conversations & Config Sync**: Multi-location Git conversation sync (`~/.naron-cloud`) and cross-agent instruction/config sync (`CLAUDE.md` / `GEMINI.md` / `AGENTS.md`).
 - **Optional Termux Rice**: One-tap Starship capsule prompt, `ble.sh`, `fastfetch` greeting, `eza`/`bat`/`fzf` theme, and JetBrains Mono Nerd Font synced to your active Naron theme and agent (with full backup & restore).

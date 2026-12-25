@@ -21,7 +21,7 @@ android {
         versionName = "2.1.0"
         // CameraX ships helper libraries for four ABIs; Naron supports these two.
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
-        manifestPlaceholders += mapOf("naronLabel" to "Naron", "naronIcon" to "@mipmap/ic_launcher_egui")
+        manifestPlaceholders += mapOf("naronLabel" to "Naron", "naronIcon" to "@mipmap/ic_launcher_egui", "naronClaudeIcon" to "true", "naronTestingIcon" to "false")
     }
 
     // Naron, the Rust-drawn UI (io.github.chlebqowy.naron).
@@ -42,7 +42,7 @@ android {
             (findProperty("naronIdSuffix") as String?)?.let {
                 applicationIdSuffix = it
                 // Its own name and icon (a ring in every agent's colour), so it is told apart from the real Naron.
-                manifestPlaceholders += mapOf("naronLabel" to "Naron Testing", "naronIcon" to "@mipmap/ic_launcher_testing")
+                manifestPlaceholders += mapOf("naronLabel" to "Naron Testing", "naronIcon" to "@mipmap/ic_launcher_testing", "naronClaudeIcon" to "false", "naronTestingIcon" to "true")
             }
         }
         release {
@@ -223,6 +223,8 @@ dependencies {
     // EguiActivity (native flavor). Must match android-activity 0.6.1 (via eframe 0.37 /
     // winit 0.30): 4.4.0, and never enable its prefab C++ glue (android-activity brings its own).
     "nativeImplementation"("androidx.games:games-activity:4.4.0")
+    // Android Auto and media buttons (CarService): the supported browser service (Apache-2.0).
+    "nativeImplementation"("androidx.media:media:1.7.0")
     // The QR scanner for pairing (ScannerActivity): CameraX (Apache-2.0, no Google Play services)
     // and ZXing's decoder (Apache-2.0), both fine for F-Droid. The camera is asked for only there.
     "nativeImplementation"("androidx.camera:camera-camera2:1.4.2")

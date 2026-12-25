@@ -1,8 +1,6 @@
 #!/data/data/com.termux/files/usr/bin/bash
 set -euo pipefail
 
-echo "=== Naron Termux Setup ==="
-
 # One setup at a time, a status file for Naron, a storage check and package repair. A copy of the
 # bridge without the library (an update from an older bridge drops unknown files) still sets up.
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -11,6 +9,9 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 # by hand is told by where it is.
 case "$SCRIPT_DIR" in *naron-testing*) : "${NARON_INSTANCE:=testing}" ;; esac
 export NARON_INSTANCE="${NARON_INSTANCE:-}"
+NARON_NAME="Naron${NARON_INSTANCE:+ Testing}"
+echo "=== $NARON_NAME: Termux setup ==="
+[ -z "$NARON_INSTANCE" ] || echo "This installs the Naron Testing bridge, not Naron's. Naron's own bridge stays as it is."
 if [ -n "$NARON_INSTANCE" ]; then LOCAL_PORT=8797; else LOCAL_PORT=8787; fi
 if [ -f "$SCRIPT_DIR/naron-setup-lib.sh" ]; then
   . "$SCRIPT_DIR/naron-setup-lib.sh"
@@ -110,7 +111,7 @@ fi
 termux-reload-settings || true
 
 # 3. Install bridge files to $NARON_HOME/bridge
-naron_stage bridge "Installing the Naron bridge"
+naron_stage bridge "Installing the $NARON_NAME bridge"
 DEST="$NARON_HOME/bridge"
 mkdir -p "$DEST"
 for f in package.json server.mjs skills.mjs title.mjs config-host.mjs telemetry.mjs session-flow.mjs images.mjs news.mjs recap.mjs shell-tools.mjs bwrap.mjs tls-identity.mjs storage.mjs naron-setup-lib.sh pty-helper.py install-agy.sh install-claude.sh install-codex.sh install-kimi.sh termux-setup.sh bridge-version.txt; do
@@ -135,7 +136,7 @@ for f in "$DEST"/*.sh; do chmod +x "$f"; done
 PKG_SUM="$(md5sum "$DEST/package.json" 2>/dev/null | cut -d' ' -f1)"
 if [ ! -d "$DEST/node_modules/ws" ] || [ "$PKG_SUM" != "$(cat "$DEST/.package.sum" 2>/dev/null)" ]; then
   naron_need 200
-  naron_step "Installing the bridge's dependencies"
+  naron_step "Installing the $NARON_NAME bridge's dependencies"
   naron_run "Could not install the bridge's dependencies." bash -c "cd '$DEST' && npm install --omit=dev"
   echo "$PKG_SUM" > "$DEST/.package.sum"
 fi
@@ -302,7 +303,7 @@ if [ "$LAN" -eq 1 ]; then
     (umask 077; printf '%s\n' "$TOKEN" > "$TOKENFILE") || exit 1
     chmod 600 "$TOKENFILE" || exit 1
   fi
-  echo "Starting Naron Termux bridge on HTTPS port $PORT"
+  echo "Starting the Naron${INSTANCE:+ Testing} bridge on HTTPS port $PORT"
   ARGS=(--lan --port "$PORT" --token "$TOKEN")
 else
   ARGS=(--host 127.0.0.1 --port "$PORT")
@@ -377,14 +378,14 @@ else
 fi
 
 echo ""
-echo "Starting bridge..."
+echo "Starting the $NARON_NAME bridge..."
 "$LAUNCHER" --restart 7>&-
 for _ in {1..10}; do
   if curl -fs --max-time 1 "http://127.0.0.1:$LOCAL_PORT/health"; then
     echo ""
     echo "Setup complete!"
     echo ""
-    naron_done "The bridge is running"
+    naron_done "The $NARON_NAME bridge is running"
     echo "Optional, if the bridge stops while the phone is locked:"
     echo "  - set Termux's battery usage to Unrestricted and allow its background activity"
     echo "  - Android 14+: turn on 'Disable child process restrictions' in Developer options"
@@ -397,6 +398,6 @@ case "${XDG_STATE_HOME:-}" in
   /*) STATE="$XDG_STATE_HOME/naron${NARON_INSTANCE:+-$NARON_INSTANCE}" ;;
   *) STATE="$HOME/.local/state/naron${NARON_INSTANCE:+-$NARON_INSTANCE}" ;;
 esac
-echo "The bridge did not become ready. Recent output from $STATE/bridge.log:" >&2
+echo "The $NARON_NAME bridge did not become ready. Recent output from $STATE/bridge.log:" >&2
 tail -n 20 "$STATE/bridge.log" >&2
-naron_fail other "The bridge did not start. See $STATE/bridge.log in Termux."
+naron_fail other "The $NARON_NAME bridge did not start. See $STATE/bridge.log in Termux."
