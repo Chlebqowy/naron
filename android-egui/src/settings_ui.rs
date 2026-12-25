@@ -2471,19 +2471,6 @@ impl NaronApp {
                     },
                 );
             });
-            if platform::can_launch_apps() {
-                let home = self.is_home_app();
-                field(ui, pal, &[("Home app", false)], |ui| {
-                    pills_row(ui, |ui| {
-                        for (label, on) in [("Off", false), ("On", true)] {
-                            if peer_pill(ui, pal, label, None, home == on).clicked() && home != on && !platform::set_home_app(on) {
-                                self.toast("Could not open Android's home app settings");
-                            }
-                        }
-                    });
-                    hint(ui, pal, "Makes the Home button open Naron's Apps. On opens Android's settings, where you pick Naron as the home app. Off gives Home back to another launcher.");
-                });
-            }
             field(ui, pal, &[("Font", false)], |ui| {
                 pills_row(ui, |ui| {
                     for mode in FontMode::ALL {

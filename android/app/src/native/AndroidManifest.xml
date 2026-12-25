@@ -3,16 +3,7 @@
      the WebView one. It has no WebView: MainActivity and the web assets belong to the web flavor. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
-    <!-- Apps lists what the launcher would; no QUERY_ALL_PACKAGES needed. -->
     <queries>
-        <intent>
-            <action android:name="android.intent.action.MAIN" />
-            <category android:name="android.intent.category.LAUNCHER" />
-        </intent>
-        <intent>
-            <action android:name="android.intent.action.MAIN" />
-            <category android:name="android.intent.category.HOME" />
-        </intent>
         <!-- The phone's speech recogniser and text-to-speech engine (Voice.kt). -->
         <intent>
             <action android:name="android.speech.RecognitionService" />
@@ -127,22 +118,6 @@
                 <data android:mimeType="application/x-tex" />
                 <data android:mimeType="application/x-makefile" />
                 <data android:mimeType="application/octet-stream" />
-            </intent-filter>
-        </activity>
-
-        <!-- Naron as the home app; disabled until Settings > Look > Home app offers it. -->
-        <activity
-            android:name=".HomeActivity"
-            android:enabled="false"
-            android:excludeFromRecents="true"
-            android:exported="true"
-            android:launchMode="singleTask"
-            android:taskAffinity="io.github.chlebqowy.naron.home"
-            android:theme="@android:style/Theme.Wallpaper.NoTitleBar">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.HOME" />
-                <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
 

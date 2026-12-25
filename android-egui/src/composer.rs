@@ -392,7 +392,6 @@ pub const SLASH_COMMANDS: &[SlashCommand] = &[
     SlashCommand { name: "/skills", description: "Choose a project or user skill", hint: None },
     SlashCommand { name: "/task", description: "Build, run or test without the agent", hint: Some("/task test") },
     SlashCommand { name: "/changes", description: "Summarize skills, tools and modified files", hint: None },
-    SlashCommand { name: "/apps", description: "Launch an app on this phone", hint: Some("/apps maps") },
     SlashCommand { name: "/usage", description: "Token and cost usage analytics", hint: None },
     SlashCommand { name: "/letter", description: "Open the letter from the Claude Code team", hint: None },
     SlashCommand { name: "/recap", description: "Watch your Codex Recap", hint: None },

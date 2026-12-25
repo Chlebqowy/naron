@@ -6,7 +6,7 @@
 //! Hash keys (same as the web): `state=populated|empty|loading|error|permission|question|
 //! launching|shell|files|editor-home|visual|limit|warn|setup|setup-phone[-agent|-agent-picked|-install-many|-termux|-access|-configure|-bridge|-installing|-failed|-storage|-install|-signin|-ready]|setup-computer[-scanning|-connecting|-denied|-invalid|-unreachable|-advanced|-help]|setup-api|setup-api-testing|
 //! setup-api-failed|setup-api-ready|not-set-up`, `agent=`, `target=phone|pc`,
-//! `open=drawer|settings|skills|changes|apps`, `theme=`, `font=`, `effects=`, `unavailable=a,b`, `perf=stream`.
+//! `open=drawer|settings|skills|changes`, `theme=`, `font=`, `effects=`, `unavailable=a,b`, `perf=stream`.
 //! Native-only extras: `settings-tab=accounts|bridges|look|diagnostics`, `time=<secs>`.
 
 use crate::NaronApp;
@@ -27,7 +27,6 @@ pub enum DemoOpen {
     Settings,
     Skills,
     Changes,
-    Apps,
     Tasks,
     Listening,
     Dictated,
@@ -110,7 +109,6 @@ impl DemoOptions {
                         "settings" => Some(DemoOpen::Settings),
                         "skills" => Some(DemoOpen::Skills),
                         "changes" => Some(DemoOpen::Changes),
-                        "apps" => Some(DemoOpen::Apps),
                         "tasks" => Some(DemoOpen::Tasks),
                         "listening" => Some(DemoOpen::Listening),
                         "dictated" => Some(DemoOpen::Dictated),
@@ -608,7 +606,6 @@ impl NaronApp {
                 ])).unwrap_or_default();
             }
             Some(DemoOpen::Changes) => app.open_changes(),
-            Some(DemoOpen::Apps) => app.apps = crate::apps::AppsPanel::demo(),
             Some(DemoOpen::Suggestions) => app.shells.active(false).0.demo_suggestions(),
             Some(DemoOpen::Tasks) => app.tasks = crate::tasks::TasksPanel::demo(),
             Some(DemoOpen::Listening) => app.voice = crate::voice::Voice::demo(Some(""), app.demo_clock.unwrap_or_default().into()),

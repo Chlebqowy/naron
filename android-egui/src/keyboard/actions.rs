@@ -31,7 +31,7 @@ impl NaronApp {
     pub(crate) fn key_mode(&self) -> Mode {
         if self.sheet.is_some() {
             Mode::Settings
-        } else if self.workspace.open || self.changes.open || self.apps.open || self.tasks.open || self.analytics.open || self.auto_mode_prompt.is_some() {
+        } else if self.workspace.open || self.changes.open || self.tasks.open || self.analytics.open || self.auto_mode_prompt.is_some() {
             Mode::Overlay
         } else if self.drawer_open || self.keys.side.is_some() {
             Mode::Sidebar
