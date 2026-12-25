@@ -296,8 +296,8 @@ object Voice {
             hush()
             recording = true
             thread(name = "naron-microphone") {
-                val chunk = ByteArray(RATE / 10) // 50 ms
-                val space = maxOf(AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT), chunk.size * 8)
+                val chunk = ByteArray(RATE / 20) // 25 ms
+                val space = maxOf(AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT), chunk.size * 16)
                 val made = runCatching {
                     AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, space)
                 }.getOrNull()

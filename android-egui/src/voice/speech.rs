@@ -142,7 +142,8 @@ impl NaronApp {
         };
         let notice = self.voice.speech.notice.clone();
         let engine = usize::from(self.settings.speech_engine == Engine::Phone);
-        let (mut chosen, mut runs) = (None, None);
+        let ends = usize::from(!self.settings.speech_auto_send);
+        let (mut chosen, mut runs, mut sends) = (None, None, None);
         let mounted = self.popover(ctx, [screen, safe], pal, "speech", "Speech", &mut open, |ui, _| {
             section(ui, "Recognise and speak on", pal);
             runs = widgets::segmented(ui, pal, "speech-engine", &["Linked computer", "This phone"], engine);
@@ -151,6 +152,9 @@ impl NaronApp {
             } else if linked {
                 empty(ui, "The computer's speech model is chosen in Acrux with /speech", pal);
             }
+            ui.add_space(4.0);
+            section(ui, "When you stop talking", pal);
+            sends = widgets::segmented(ui, pal, "speech-end", &["Send", "Let me check it"], ends);
             ui.add_space(4.0);
             section(ui, "Language", pal);
             if !notice.is_empty() {
@@ -176,6 +180,10 @@ impl NaronApp {
         self.voice.speech.open = open;
         if let Some(i) = runs {
             self.settings.speech_engine = ENGINES[i];
+            self.mark_dirty();
+        }
+        if let Some(i) = sends {
+            self.settings.speech_auto_send = i == 0;
             self.mark_dirty();
         }
         if let Some(tag) = chosen {

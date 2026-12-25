@@ -77,6 +77,13 @@ impl Event {
     }
 }
 
+/// Naron went to the background, which closes the microphone.
+static LEFT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn left() {
+    LEFT.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
 static EVENTS: Mutex<VecDeque<Event>> = Mutex::new(VecDeque::new());
 
 /// From the platform, on any thread.
@@ -100,6 +107,11 @@ pub enum Then {
 /// The recogniser answers within a second or so of being stopped; after this the text so far counts.
 const FINISH_WAIT: Duration = Duration::from_secs(4);
 
+/// Someone who was silent this long has finished (seconds).
+const PAUSE: f64 = 1.5;
+/// Finished too when no new words come for this long, in a room that is never silent.
+const STALE: f64 = 4.0;
+
 /// One stretch of listening.
 #[derive(Debug, Clone)]
 pub struct Dictation {
@@ -114,6 +126,8 @@ pub struct Dictation {
     pub notice: String,
     /// The language listened for: its short code, and its name.
     pub language: (String, String),
+    /// The effects clock when `heard` last changed.
+    changed: f64,
     finishing: Option<Instant>,
 }
 
@@ -122,8 +136,14 @@ impl Dictation {
         self.finishing.is_some()
     }
 
+    /// The speaker is done, as far as can be heard (for the computer; the phone finds out itself).
+    fn over(&self, now: f64) -> bool {
+        let same = now - self.changed;
+        !self.finishing() && !self.heard.trim().is_empty() && (same > STALE || (same > 0.6 && self.wave.quiet(now).is_some_and(|s| s > PAUSE)))
+    }
+
     fn new(since: f64) -> Self {
-        Self { heard: String::new(), wave: Wave::default(), ready: false, since, then: Then::Insert, notice: String::new(), language: speech::label(""), finishing: None }
+        Self { heard: String::new(), wave: Wave::default(), ready: false, since, then: Then::Insert, notice: String::new(), language: speech::label(""), changed: since, finishing: None }
     }
 }
 
@@ -208,6 +228,12 @@ impl NaronApp {
     /// Once per frame, after the conversation took in its events.
     pub(crate) fn voice_tick(&mut self, ctx: &egui::Context) {
         let now = fx::Fx::of(ctx).time;
+        // Half a message is for the user to look at. (Android's microphone question comes earlier.)
+        if LEFT.swap(false, std::sync::atomic::Ordering::Relaxed)
+            && let Some(d) = self.voice.dictation.as_mut().filter(|d| d.ready && !d.finishing())
+        {
+            d.then = Then::Insert;
+        }
         let events = std::mem::take(&mut *EVENTS.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
         for event in events {
             match (event, &mut self.voice.dictation) {
@@ -226,13 +252,23 @@ impl NaronApp {
                 (Event::Said, _) => self.voice.linked.said(),
                 (Event::Recorded, Some(d)) if !d.finishing() && self.voice.linked.hearing() => self.end_dictation(ctx, Some(Then::Insert)),
                 (Event::Level(level), Some(d)) => d.wave.push(now, level),
-                (Event::Partial(text), Some(d)) => d.heard = text,
+                (Event::Partial(text), Some(d)) => {
+                    if d.heard != text {
+                        d.changed = now;
+                    }
+                    d.heard = text;
+                }
                 (Event::Final(text), Some(d)) => {
                     d.heard = text;
                     self.finish_dictation(ctx, None);
                 }
                 (Event::HeardNothing, Some(_)) => self.finish_dictation(ctx, Some("Didn’t hear anything")),
-                (Event::ListenFailed(why), _) => self.finish_dictation(ctx, Some(&why)),
+                (Event::ListenFailed(why), dictation) => {
+                    if let Some(d) = dictation {
+                        d.then = Then::Insert;
+                    }
+                    self.finish_dictation(ctx, Some(&why));
+                }
                 (Event::Speaking, _) => self.voice.speaking = true,
                 (Event::Spoken, _) => self.voice.speaking = self.voice.linked.speaking(),
                 (Event::SpeakFailed(why), _) => {
@@ -245,6 +281,9 @@ impl NaronApp {
             }
         }
         self.linked_tick(ctx);
+        if self.settings.speech_auto_send && self.voice.linked.hearing() && self.voice.dictation.as_ref().is_some_and(|d| d.over(now)) {
+            self.end_dictation(ctx, Some(Then::Send));
+        }
         if let Some(since) = self.voice.dictation.as_ref().and_then(|d| d.finishing) {
             match FINISH_WAIT.checked_sub(since.elapsed()) {
                 Some(left) => ctx.request_repaint_after(left),
@@ -304,7 +343,10 @@ impl NaronApp {
             platform::hide_keyboard();
             self.active_tab = crate::ViewTab::Chat;
             self.composer.close_popups();
-            self.voice.dictation = Some(Dictation { language: speech::label(&self.settings.speech_language), ..Dictation::new(fx::Fx::of(ctx).time) });
+            self.voice.dictation = Some(Dictation {
+                language: speech::label(&self.settings.speech_language),
+                then: if self.settings.speech_auto_send { Then::Send } else { Then::Insert },
+                ..Dictation::new(fx::Fx::of(ctx).time) });
             if !self.open_microphone() {
                 self.voice.dictation = None;
                 self.toast("Couldn’t open the microphone");
@@ -442,6 +484,19 @@ mod tests {
         chunk(&mut model, "Second.");
         model.finish_stream();
         assert_eq!(reader.read("claude-1", &model.messages, false), ["More.", "Second."]);
+    }
+
+    #[test]
+    fn a_pause_after_words_ends_the_message() {
+        let mut d = Dictation::new(0.0);
+        for i in 0..40 {
+            d.wave.push(f64::from(i) * 0.05, if i % 8 < 4 { 0.7 } else { 0.1 });
+        }
+        assert!(!d.over(9.0), "nothing was understood");
+        (d.heard, d.changed) = ("hello".into(), 2.0);
+        assert!(!d.over(2.8) && d.over(3.6));
+        d.finishing = Some(Instant::now());
+        assert!(!d.over(9.0));
     }
 
     #[test]

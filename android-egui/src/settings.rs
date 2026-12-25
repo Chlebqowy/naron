@@ -718,6 +718,8 @@ pub struct Settings {
     pub speech_engine: crate::voice::speech::Engine,
     /// The spoken language as a tag; empty = the phone's, or whatever the computer hears.
     pub speech_language: String,
+    /// A dictated message is sent when the speaker stops.
+    pub speech_auto_send: bool,
     /// Agent config git sync (web `naron.sync.v1`); saving also sends `configure_request()`.
     pub sync: naron_proto::sync::SyncConfig,
     /// Preferred terminal editor (web `naron.editor.v1`): `auto` or a command name.
@@ -791,6 +793,7 @@ impl Default for Settings {
             read_aloud: false,
             speech_engine: Default::default(),
             speech_language: String::new(),
+            speech_auto_send: true,
             sync: Default::default(),
             editor_pref: "auto".into(),
             shell_bash: false,

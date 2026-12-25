@@ -156,7 +156,7 @@ These cards appear above the composer, one request at a time (the oldest first).
 
 **Voice**
 - **Microphone**: while the box is empty, the send button is a microphone ("Dictate a message"). Tapping it turns the composer into the voice panel: glowing threads that follow your voice, and the words as they are recognised.
-  - The cross drops what you said, the button beside it ("Auto", "EN"…) chooses the language, the check puts the text in the message to look over, and the arrow sends it at once. The phone's own recogniser also stops by itself after a pause and puts the text in the message; a linked computer listens until you tap.
+  - The cross drops what you said, the button beside it ("Auto", "EN"…) chooses the language, the check puts the text in the message to look over, and the arrow sends it at once. When you stop talking the message is sent by itself; **"When you stop talking"** in "Speech" can be set to "Let me check it" instead, which leaves the text in the box (a linked computer then listens until you tap).
   - While a turn runs, the microphone is inside the empty box instead, next to "Stop".
   - A linked computer running Acrux recognises the speech, and speaks; otherwise the phone's own speech services do (on the device where Android offers that). Without either, the button stays an ordinary send button. Android asks for the microphone the first time.
 - **Loudspeaker** (button beside the image button, lit while on): switches reading replies aloud on or off. It is off at first and is remembered. Replies are read sentence by sentence as they arrive; code blocks are skipped. While a reply is being read a quiet wave runs through the box, and tapping the loudspeaker stops it.

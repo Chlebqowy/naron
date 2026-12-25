@@ -83,6 +83,9 @@ pub fn is_foreground() -> bool {
 #[cfg_attr(not(target_os = "android"), allow(dead_code))]
 pub(crate) fn set_foreground(foreground: bool) {
     FOREGROUND.store(foreground, Ordering::Relaxed);
+    if !foreground {
+        crate::voice::left();
+    }
 }
 
 pub fn hardware_keyboard() -> bool {
