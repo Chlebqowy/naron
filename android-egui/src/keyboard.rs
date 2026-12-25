@@ -60,6 +60,10 @@ pub enum Cmd {
     CloudSave,
     CloudSync,
     CloudNext,
+    /// Opens the microphone, or closes it and keeps the text.
+    Dictate,
+    /// Switches reading replies aloud.
+    ReadAloud,
     Stop,
     Pause,
     Resend,

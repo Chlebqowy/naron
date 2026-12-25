@@ -49,6 +49,9 @@ Naron handles the commands below itself, so they never reach the agent. Any othe
 | `/cloud repo [url [branch]]` | Shows the active location's repository, or sets its URL (and branch) |
 | `/cloud open <id or title>` | Opens a saved cloud conversation from the list |
 | `/image [path]` | Attaches an image to the message. With a path, one on the bridge's machine; with none, opens Android's photo picker. Shows a toast if the agent or model can't see images. |
+| `/dictate`, `/voice` | Opens the microphone to speak a message (`Alt+V`). Android only. |
+| `/tts [on\|off]` | Reads replies aloud, or stops doing so (`Alt+R`); the same as the loudspeaker in the message box. Android only. |
+| `/speak` | Reads the last reply aloud once, even when replies are otherwise silent |
 | `/copy` | Copies the last reply |
 | `/allow`, `/always`, `/deny` | Answer the pending tool approval like the card's buttons (`Alt+Y`, `Alt+A`, `Alt+N`). A toast says so when none is pending. |
 | `/top`, `/bottom` | Scroll the conversation to the start or the latest message (`Alt+PageUp`, `Alt+PageDown`) |
@@ -104,6 +107,8 @@ Set effort with the "Effort: …" pill (tap cycles) or with `/effort`.
 | `Ctrl+O` | Mode |
 | `Ctrl+E` | Effort |
 | `Alt+1`…`Alt+4`, `Alt+9` | Switch agent (agy, Claude, Codex, Local, Kimi) |
+| `Alt+V` | Dictate a message; again to stop and keep the text |
+| `Alt+R` | Read replies aloud, or stop |
 | `Alt+Z` | Pause all work, or resume it when paused |
 | `Alt+Enter` | Resend the messages the agent hasn't seen |
 

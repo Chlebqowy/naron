@@ -19,6 +19,7 @@ use crate::fx::{self, Ease, Floating, Fx, Motion};
 use crate::style::{Icon, Palette, alpha, paint_icon};
 use crate::text_field::{FieldKind, TextFieldOptions, text_field};
 use crate::theme::{TEXT_SM, TEXT_XS, Tone, mix};
+use crate::voice::panel::{self as voice_panel, PanelAction};
 use crate::usage::{UsageLevel, UsageNotice, describe_usage, usage_colour};
 use egui::emath::TSTransform;
 use egui::{Color32, Id, Rect, Sense, Shape, Stroke, Ui, Vec2, pos2, vec2};
@@ -405,6 +406,9 @@ pub const SLASH_COMMANDS: &[SlashCommand] = &[
     SlashCommand { name: "/codex", description: "Switch to OpenAI Codex (optional prompt)", hint: Some("/codex ") },
     SlashCommand { name: "/local", description: "Switch to Local LLM on PC (optional prompt)", hint: Some("/local ") },
     SlashCommand { name: "/cloud", description: "Cloud conversations (sync|save|list|next|repo|open)", hint: Some("/cloud open <id>") },
+    SlashCommand { name: "/dictate", description: "Speak your message", hint: None },
+    SlashCommand { name: "/tts", description: "Read replies aloud, or stop (on, off)", hint: None },
+    SlashCommand { name: "/speak", description: "Read the last reply aloud", hint: None },
     SlashCommand { name: "/copy", description: "Copy the last reply", hint: None },
     SlashCommand { name: "/allow", description: "Allow the pending tool approval once", hint: None },
     SlashCommand { name: "/always", description: "Always allow the pending tool approval", hint: None },
@@ -671,12 +675,25 @@ pub struct ComposerProps<'a> {
     pub collapsed: bool,
     /// An approval or question card is open above the composer.
     pub approval_waiting: bool,
+    /// The microphone is open: the voice panel takes the composer's place.
+    pub dictation: Option<&'a crate::voice::Dictation>,
+    /// The device can recognise speech.
+    pub can_listen: bool,
+    pub read_aloud: bool,
+    /// A reply is being read aloud.
+    pub speaking: bool,
     /// The backdrop's blur source for the glass (`Backdrop::frost`); `None` = tinted fill only.
     pub frost: Option<fx::Frost>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ComposerAction {
+    /// Open the microphone.
+    Dictate,
+    /// The voice panel's buttons.
+    Dictation(PanelAction),
+    /// The loudspeaker: stops the reply being read, else switches reading aloud.
+    Speaker,
     Send(String),
     RunCommand(String),
     AttachImage,
@@ -729,6 +746,13 @@ impl ComposerState {
 
     /// The web's `prefill` prop (U4): replaces the draft, closes the slash menu and focuses the
     /// field (home suggestion cards, "edit and resend").
+    /// Dictated text, to look over before sending. The keyboard stays away.
+    pub(crate) fn insert_heard(&mut self, draft: String) {
+        self.draft = draft;
+        self.show_slash = false;
+        self.peek = true;
+    }
+
     pub fn set_draft(&mut self, text: &str) {
         self.draft = text.to_owned();
         self.show_slash = false;
@@ -1011,6 +1035,15 @@ impl ComposerState {
         let focus_line = (self.focused || self.show_models || self.show_slash || self.show_skills).then_some(pal.agent_line);
         fx::composer(painter, comp, &env, focus_line);
         let mut content = comp.shrink(1.0 + pad);
+        if let Some(dictation) = props.dictation {
+            self.focused = false;
+            self.press = None;
+            if let Some(action) = voice_panel::show(ui, pal, content, control_h, dictation, backend) {
+                actions.push(ComposerAction::Dictation(action));
+            }
+            footer(ui, pal, full.width(), comp_w, folded, compact, squeezed);
+            return actions;
+        }
         if !folded {
             content = self.attachments.show(ui, pal, content, row_gap);
         }
@@ -1109,7 +1142,33 @@ impl ComposerState {
         let field_enabled = !(props.disabled && !props.is_streaming);
         let mounted = props.show_native_fields && field_enabled && !folded;
         let mut submit_now = false;
-        let inner = input_surface(ui, pal, area, self.focused && mounted);
+        let mut inner = input_surface(ui, pal, area, self.focused && mounted);
+        // Voice sits in the field's empty end, so it takes no room from the text
+        let empty = self.draft.is_empty() && self.attachments.is_empty() && !folded;
+        let tool_w = if compact { 28.0 } else { 32.0 };
+        let tool = |inner: &mut Rect| {
+            inner.max.x -= tool_w;
+            Rect::from_min_size(pos2(inner.max.x + S2, area.top()), vec2(tool_w, area.height()))
+        };
+        let mic_in_field = empty && props.is_streaming && props.can_listen && field_enabled;
+        let mic_rect = mic_in_field.then(|| tool(&mut inner));
+        if (empty || props.speaking) && !folded {
+            let rect = tool(&mut inner);
+            if props.speaking && empty {
+                voice_panel::speaking_wave(ui, pal, area);
+            }
+            if voice_panel::speaker(ui, pal, rect, props.read_aloud, props.speaking) {
+                actions.push(ComposerAction::Speaker);
+            }
+        }
+        if let Some(rect) = mic_rect {
+            let resp = ui.interact(rect, Id::unique("composer-mic"), Sense::click());
+            resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Dictate a message"));
+            ghost_icon_button(ui, pal, rect, Icon::Mic, 18.0, &resp);
+            if resp.on_hover_text("Dictate a message").clicked() {
+                actions.push(ComposerAction::Dictate);
+            }
+        }
         let field_h_guess = (input_h - field_pad_v).max(0.0);
         let field_rect = Rect::from_min_size(pos2(inner.left(), area.center().y - field_h_guess / 2.0), vec2(inner.width(), field_h_guess));
         let opts = TextFieldOptions {
@@ -1172,6 +1231,11 @@ impl ComposerState {
             }
             if queueing && send_button(ui, pal, send, Id::unique("composer-send"), "Queue message", false, !props.disabled).on_hover_text("Send when the agent can take it").clicked() {
                 submit_now = true;
+            }
+        } else if !has_message && self.draft.is_empty() && self.attachments.is_empty() && props.can_listen && !props.disabled {
+            // Nothing to send yet: the same circle takes the message by voice
+            if round_button(ui, pal, send, Id::unique("composer-send"), "Dictate a message", Icon::Mic, true).on_hover_text("Dictate a message").clicked() {
+                actions.push(ComposerAction::Dictate);
             }
         } else {
             let can_send = !props.disabled && has_message;
@@ -1272,29 +1336,7 @@ impl ComposerState {
             }
         }
 
-        // Subtle notice below the composer bar: in landscape with a docked soft keyboard,
-        // inform the user that a floating keyboard is preferred so the chat stays readable.
-        ui.add_space(if compact { 2.0 } else { 3.0 });
-        let landscape_docked_kb = crate::layout::is_landscape(&ctx) && crate::platform::ime_bottom_px() > 0.0;
-        if folded || (squeezed && !landscape_docked_kb) {
-            return actions;
-        }
-        let footer_style = TextStyle::web(Family::Sans, Weight::W400, 10.5);
-        let (footer_text, footer_col) = if landscape_docked_kb {
-            ("Tip: a floating keyboard is preferred in landscape mode.", pal.info)
-        } else if compact && footer_style.galley(ui, crate::tos::AI_CHAT_DISCLAIMER, pal.text_muted).size().x > comp_w {
-            (crate::tos::AI_CHAT_DISCLAIMER_SHORT, pal.text_muted)
-        } else {
-            (crate::tos::AI_CHAT_DISCLAIMER, pal.text_muted)
-        };
-        let disc_g = footer_style.galley_wrapped(ui, footer_text, footer_col, comp_w);
-        let (disc_r, _) = ui.allocate_exact_size(vec2(full.width(), disc_g.size().y + 2.0), Sense::hover());
-        ui.painter().galley(
-            pos2(disc_r.center().x - disc_g.size().x / 2.0, disc_r.top()),
-            disc_g,
-            footer_col,
-        );
-
+        footer(ui, pal, full.width(), comp_w, folded, compact, squeezed);
         actions
     }
 
@@ -1739,6 +1781,27 @@ fn paint_pill(ui: &mut Ui, pal: &Palette, rect: Rect, id: Id, pill: &Pill, galle
     });
 }
 
+/// Subtle notice below the composer bar: in landscape with a docked soft keyboard, inform the
+/// user that a floating keyboard is preferred so the chat stays readable.
+fn footer(ui: &mut Ui, pal: &Palette, full_w: f32, comp_w: f32, folded: bool, compact: bool, squeezed: bool) {
+    ui.add_space(if compact { 2.0 } else { 3.0 });
+    let landscape_docked_kb = crate::layout::is_landscape(ui.ctx()) && crate::platform::ime_bottom_px() > 0.0;
+    if folded || (squeezed && !landscape_docked_kb) {
+        return;
+    }
+    let footer_style = TextStyle::web(Family::Sans, Weight::W400, 10.5);
+    let (footer_text, footer_col) = if landscape_docked_kb {
+        ("Tip: a floating keyboard is preferred in landscape mode.", pal.info)
+    } else if compact && footer_style.galley(ui, crate::tos::AI_CHAT_DISCLAIMER, pal.text_muted).size().x > comp_w {
+        (crate::tos::AI_CHAT_DISCLAIMER_SHORT, pal.text_muted)
+    } else {
+        (crate::tos::AI_CHAT_DISCLAIMER, pal.text_muted)
+    };
+    let disc_g = footer_style.galley_wrapped(ui, footer_text, footer_col, comp_w);
+    let (disc_r, _) = ui.allocate_exact_size(vec2(full_w, disc_g.size().y + 2.0), Sense::hover());
+    ui.painter().galley(pos2(disc_r.center().x - disc_g.size().x / 2.0, disc_r.top()), disc_g, footer_col);
+}
+
 fn input_surface(ui: &Ui, pal: &Palette, area: Rect, focused: bool) -> Rect {
     fx::fill_rrect(ui.painter(), area, TEXTAREA_R, fx::Fill::Solid(pal.surface));
     if focused {
@@ -1832,6 +1895,11 @@ pub(crate) struct TerminalInput {
 /// `.btn-primary.btn-icon.btn-send` (send, SendIcon 18) or `.btn-danger…` (stop, StopIcon 16):
 /// a 44 px circle; `:active` scale(.96) over 180 ms, hover brightness(1.12), disabled .42.
 pub(crate) fn send_button(ui: &mut Ui, pal: &Palette, rect: Rect, id: Id, label: &str, stop: bool, enabled: bool) -> egui::Response {
+    round_button(ui, pal, rect, id, label, if stop { Icon::Stop } else { Icon::Send }, enabled)
+}
+
+/// [`send_button`] with another icon; `Icon::Stop` has the danger look.
+fn round_button(ui: &mut Ui, pal: &Palette, rect: Rect, id: Id, label: &str, icon: Icon, enabled: bool) -> egui::Response {
     let resp = ui.interact(rect, id, if enabled { Sense::click() } else { Sense::hover() });
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, label));
     let pressed = enabled && resp.is_pointer_button_down_on();
@@ -1846,7 +1914,7 @@ pub(crate) fn send_button(ui: &mut Ui, pal: &Palette, rect: Rect, id: Id, label:
             painter.multiply_opacity(DISABLED_OPACITY);
         }
         let compact = rect.height() < 38.0;
-        if stop {
+        if icon == Icon::Stop {
             let (d, e2) = (pal.danger, pal.tone_2(Tone::Edit));
             let lerp = crate::theme::lerp;
             let stops = [(0.0, lerp(alpha(d, 0.16), alpha(d, 0.26), h)), (1.0, lerp(alpha(e2, 0.12), alpha(e2, 0.20), h))];
@@ -1863,14 +1931,14 @@ pub(crate) fn send_button(ui: &mut Ui, pal: &Palette, rect: Rect, id: Id, label:
             if enabled {
                 fx::inset_highlight(&painter, rect, r, 1.0, Color32::from_white_alpha(51));
             }
-            paint_icon(&painter, Icon::Send, rect.center(), if compact { 15.0 } else { 18.0 }, pal.on_fill);
+            paint_icon(&painter, icon, rect.center(), if compact { 15.0 } else { 18.0 }, pal.on_fill);
         }
     });
     resp
 }
 
 /// `.btn-ghost.btn-icon` (the notice's 26 px close): transparent, hover `--surface-raised`.
-fn ghost_icon_button(ui: &Ui, pal: &Palette, rect: Rect, icon: Icon, size: f32, resp: &egui::Response) {
+pub(crate) fn ghost_icon_button(ui: &Ui, pal: &Palette, rect: Rect, icon: Icon, size: f32, resp: &egui::Response) {
     let h = fx::tween(ui.ctx(), resp.id.with("hover"), if resp.hovered() { 1.0 } else { 0.0 }, 0.18, Ease::STANDARD);
     if h > 0.0 {
         fx::fill_rrect(ui.painter(), rect, pal.corners.control, fx::Fill::Solid(pal.surface_raised.gamma_multiply(h)));
@@ -2158,6 +2226,10 @@ mod tests {
                 show_native_fields: false,
                 collapsed: false,
                 approval_waiting: false,
+                dictation: None,
+                can_listen: false,
+                read_aloud: false,
+                speaking: false,
                 frost: None,
             };
             let mut height = 0.0;

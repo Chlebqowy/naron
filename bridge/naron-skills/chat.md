@@ -154,6 +154,14 @@ These cards appear above the composer, one request at a time (the oldest first).
 **Sending**
 - On Android, Enter adds a newline. On desktop, Enter sends.
 
+**Voice**
+- **Microphone**: while the box is empty, the send button is a microphone ("Dictate a message"). Tapping it turns the composer into the voice panel: the agent's planet with a wave that follows your voice, and the words as they are recognised.
+  - The cross drops what you said, the check puts it in the message to look over, and the arrow sends it at once. It also stops by itself after a pause and puts the text in the message.
+  - While a turn runs, the microphone is inside the empty box instead, next to "Stop".
+  - It uses the phone's own speech recogniser (on the device where Android offers that). Without one, the button stays an ordinary send button. Android asks for the microphone the first time.
+- **Loudspeaker** (right end of the empty box): switches reading replies aloud on or off. It is off at first and is remembered. Replies are read sentence by sentence as they arrive; code blocks are skipped. While a reply is being read a quiet wave runs through the box, and tapping the loudspeaker stops it.
+- Dictation and reading aloud are independent. Commands: `/dictate`, `/tts [on|off]`, `/speak`.
+
 **While a turn runs**
 - "Stop" (the Stop generation button) cancels the turn.
 - With text in the box, "Queue message" sends it when the agent can take it.

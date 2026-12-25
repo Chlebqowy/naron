@@ -92,6 +92,7 @@ class EguiActivity : GameActivity() {
         @JvmStatic external fun nativeOpenApps()
         @JvmStatic external fun nativeImagePicked(name: String, bytes: ByteArray)
         @JvmStatic external fun nativeQrScanned(text: String, error: String)
+        @JvmStatic external fun nativeMicrophoneRefused()
         @JvmStatic external fun nativeOnForeground(foreground: Boolean)
         @JvmStatic external fun nativeOnReducedMotion(reduced: Boolean)
 
@@ -235,6 +236,36 @@ class EguiActivity : GameActivity() {
         return true
     }
 
+    private val microphone = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) {
+            Voice.listen(this)
+        } else {
+            nativeMicrophoneRefused()
+        }
+    }
+
+    /** Rust: whether this phone has a speech recogniser. */
+    @Suppress("unused") // called through JNI
+    fun canListen(): Boolean = Voice.canListen(this)
+
+    /** Rust: dictate, after asking for the microphone the first time ([Voice]). */
+    @Suppress("unused") // called through JNI
+    fun startListening(): Boolean {
+        runOnUiThread {
+            if (Voice.mayListen(this)) Voice.listen(this) else microphone.launch(Manifest.permission.RECORD_AUDIO)
+        }
+        return true
+    }
+
+    @Suppress("unused") // called through JNI
+    fun stopListening(keep: Boolean) = Voice.stopListening(keep)
+
+    @Suppress("unused") // called through JNI
+    fun speak(text: String) = Voice.speak(this, text)
+
+    @Suppress("unused") // called through JNI
+    fun silence() = Voice.silence()
+
     /** Android recreated the activity: the user didn't just open the app. */
     private var recreated = false
 
@@ -266,6 +297,7 @@ class EguiActivity : GameActivity() {
 
     override fun onPause() {
         nativeOnForeground(false)
+        Voice.stopListening(true)
         super.onPause()
     }
 

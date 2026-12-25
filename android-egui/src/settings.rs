@@ -698,6 +698,8 @@ pub struct Settings {
     pub session_split: f32,
     /// The composer is folded to one row in compact windows (its chevron).
     pub composer_collapsed: bool,
+    /// Replies are read aloud (the loudspeaker in the composer).
+    pub read_aloud: bool,
     /// Agent config git sync (web `naron.sync.v1`); saving also sends `configure_request()`.
     pub sync: naron_proto::sync::SyncConfig,
     /// Preferred terminal editor (web `naron.editor.v1`): `auto` or a command name.
@@ -769,6 +771,7 @@ impl Default for Settings {
             cloud: Default::default(),
             session_split: 0.5,
             composer_collapsed: false,
+            read_aloud: false,
             sync: Default::default(),
             editor_pref: "auto".into(),
             shell_bash: false,
@@ -1544,6 +1547,7 @@ mod tests {
         s.fork_current_as_custom();
         s.session_split = 0.65;
         s.composer_collapsed = true;
+        s.read_aloud = true;
         s.save(&dir).unwrap();
         let back = Settings::load(&dir);
         assert_eq!(back, s);

@@ -68,11 +68,13 @@ pub mod theme;
 pub mod tos;
 pub mod usage;
 mod version;
+pub mod voice;
 mod widgets;
 mod workspace;
 
 use backdrop::{Agent, Backdrop};
 use composer::{ComposerAction, ComposerProps, ComposerState};
+use voice::panel::PanelAction;
 use connection::{AgentAvailability, Connection, Status};
 pub use demo::DemoOptions;
 use egui::{Color32, CornerRadius, Rect, RichText, Stroke, pos2, vec2};
@@ -211,6 +213,7 @@ pub struct NaronApp {
     toast: Option<Toast>,
     keyboard_hint_until: Option<Instant>,
     keys: keyboard::KeyState,
+    voice: voice::Voice,
     /// Termux RUN_COMMAND permission, re-checked every few seconds while it matters.
     termux_permission: Option<(bool, Instant)>,
     usage_auto_refresh: usage::UsageAutoRefresh,
@@ -334,6 +337,7 @@ impl NaronApp {
             toast: None,
             keyboard_hint_until: None,
             keys: Default::default(),
+            voice: Default::default(),
             termux_permission: None,
             usage_auto_refresh: usage::UsageAutoRefresh::default(),
             frame_dts: VecDeque::new(),
@@ -544,6 +548,7 @@ impl eframe::App for NaronApp {
         }
         // Install Fx early so gradient helpers know whether Effects::None is active.
         fx::Fx::install(&ctx, self.effects(), self.demo_clock.map(f64::from));
+        self.voice_tick(&ctx);
 
         // Colours follow the theme, agent and target (theme switches snap; Fast/None snap all).
         let snap = self.effects() != Effects::Full;
@@ -673,6 +678,8 @@ impl eframe::App for NaronApp {
             } else if self.topbar_renaming {
                 self.topbar_renaming = false;
                 self.topbar_rename_focus = false;
+            } else if self.voice.dictation.is_some() {
+                self.end_dictation(&ctx, None);
             } else if self.composer.has_popup() {
                 self.composer.close_popups();
             } else if self.analytics.open {
@@ -1298,6 +1305,7 @@ impl NaronApp {
                         let p = naron_proto::direct_api::ApiProvider::from_backend(agent);
                         self.settings.direct_api.entry(p).effective_model(p)
                     });
+                    let can_listen = self.voice.can_listen();
                     let props = ComposerProps {
                         disabled: (!connected && !direct_ready) || unavailable,
                         disabled_reason,
@@ -1315,6 +1323,10 @@ impl NaronApp {
                         show_native_fields,
                         collapsed: self.settings.composer_collapsed,
                         approval_waiting: pending_perm.is_some(),
+                        dictation: self.voice.dictation.as_ref(),
+                        can_listen,
+                        read_aloud: self.settings.read_aloud,
+                        speaking: self.voice.speaking,
                         frost: self.backdrop.frost(),
                     };
                     let composer_top = ui.cursor().top();
@@ -1606,6 +1618,11 @@ impl NaronApp {
             ComposerAction::RunCommand(cmd) if cmd.contains("naron1.") => self.toast("Use Redeem my gift key followed by the key"),
             ComposerAction::RunCommand(cmd) => self.execute_command(&cmd, ctx),
             ComposerAction::AttachImage => self.attach_image(""),
+            ComposerAction::Dictate => self.dictate(ctx),
+            ComposerAction::Dictation(PanelAction::Cancel) => self.end_dictation(ctx, None),
+            ComposerAction::Dictation(PanelAction::Keep(then)) => self.end_dictation(ctx, Some(then)),
+            ComposerAction::Speaker if self.voice.speaking && !self.settings.read_aloud => self.silence(),
+            ComposerAction::Speaker => self.set_read_aloud(!self.settings.read_aloud),
             ComposerAction::Stop => {
                 #[cfg(feature = "premium-preview")]
                 self.premium.cancel();
@@ -1648,6 +1665,7 @@ impl NaronApp {
             return;
         }
         self.chat.send_optimistic(self.conn.origin, session_id, backend, text);
+        self.voice_sent(session_id);
         self.pending_prompt_req = self.conn.send(req);
     }
 
@@ -1676,6 +1694,7 @@ impl NaronApp {
                 return;
             }
             self.chat.send_optimistic(self.conn.origin, &sid, backend, &text);
+            self.voice_sent(&sid);
             let title_prompt = self
                 .settings
                 .agents
@@ -1713,6 +1732,7 @@ impl NaronApp {
     }
 
     fn stop_turn(&mut self) {
+        self.silence();
         // Stop drops the queue: hand its messages back instead of losing them
         let queued = self.chat.queued_texts();
         if !queued.is_empty() && self.composer.draft.trim().is_empty() {
@@ -2105,6 +2125,14 @@ impl NaronApp {
                     self.toast("No approval is pending");
                 }
             }
+            "/dictate" | "/voice" => self.dictate(ctx),
+            "/tts" => match rest_text {
+                "" => self.set_read_aloud(!self.settings.read_aloud),
+                "on" => self.set_read_aloud(true),
+                "off" => self.set_read_aloud(false),
+                _ => self.toast("Usage: /tts [on|off]"),
+            },
+            "/speak" => self.speak_last_reply(),
             "/top" => self.run_key(ctx, keyboard::Cmd::Page(-1000)),
             "/bottom" => self.run_key(ctx, keyboard::Cmd::Page(1000)),
             "/image" => self.attach_image(rest_text),

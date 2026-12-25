@@ -308,6 +308,8 @@ impl NaronApp {
             Cmd::CloudSave => self.cloud_slash(Some("save")),
             Cmd::CloudSync => self.cloud_slash(Some("sync")),
             Cmd::CloudNext => self.cloud_command(&["next".to_owned()]),
+            Cmd::Dictate => self.dictate(ctx),
+            Cmd::ReadAloud => self.set_read_aloud(!self.settings.read_aloud),
             Cmd::Stop => self.stop_turn(),
             Cmd::Pause => self.flow_toggle_pause(),
             Cmd::Resend => self.flow_resend(),

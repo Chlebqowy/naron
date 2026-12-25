@@ -374,6 +374,15 @@ mod desktop {
     pub fn open_app_settings() -> bool {
         false
     }
+    pub fn can_listen() -> bool {
+        false
+    }
+    pub fn start_listening() -> bool {
+        false
+    }
+    pub fn stop_listening(_keep: bool) {}
+    pub fn speak(_text: &str) {}
+    pub fn silence() {}
     pub fn hide_keyboard() -> bool {
         false
     }
@@ -767,6 +776,39 @@ mod android {
         call_bool("openAppSettings", "()Z", &[])
     }
 
+    pub fn can_listen() -> bool {
+        call_bool("canListen", "()Z", &[])
+    }
+
+    /// Opens the microphone (Android asks the first time); `voice::Event`s follow.
+    pub fn start_listening() -> bool {
+        call_bool("startListening", "()Z", &[])
+    }
+
+    /// Closes it: with the text so far, or dropping it.
+    pub fn stop_listening(keep: bool) {
+        with_activity("stopListening", |env, activity| {
+            env.call_method(activity, "stopListening", "(Z)V", &[JValue::Bool(keep.into())])?;
+            Ok(())
+        });
+    }
+
+    /// Says `text` after what is already queued.
+    pub fn speak(text: &str) {
+        with_activity("speak", |env, activity| {
+            let text = env.new_string(text)?;
+            env.call_method(activity, "speak", "(Ljava/lang/String;)V", &[JValue::Object(&text)])?;
+            Ok(())
+        });
+    }
+
+    pub fn silence() {
+        with_activity("silence", |env, activity| {
+            env.call_method(activity, "silence", "()V", &[])?;
+            Ok(())
+        });
+    }
+
     pub fn hide_keyboard() -> bool {
         call_bool("hideSoftKeyboard", "()Z", &[])
     }
@@ -1012,6 +1054,21 @@ mod android {
             *scanned = Some(if text.is_empty() { super::Scan::Failed(if error.is_empty() { "failed".into() } else { error }) } else { super::Scan::Text(text) });
         }
         super::wake();
+    }
+
+    #[unsafe(no_mangle)]
+    extern "system" fn Java_io_github_chlebqowy_naron_EguiActivity_nativeMicrophoneRefused(_env: JNIEnv, _class: JClass) {
+        crate::voice::push_event(crate::voice::Event::ListenFailed("Allow the microphone for Naron in Android’s settings".into()));
+        super::wake();
+    }
+
+    #[unsafe(no_mangle)]
+    extern "system" fn Java_io_github_chlebqowy_naron_Voice_nativeVoice(mut env: JNIEnv, _class: JClass, kind: jint, text: JString, level: jni::sys::jfloat) {
+        let text = env.get_string(&text).map(String::from).unwrap_or_default();
+        if let Some(event) = crate::voice::Event::from_native(kind, text, level) {
+            crate::voice::push_event(event);
+            super::wake();
+        }
     }
 
     #[unsafe(no_mangle)]

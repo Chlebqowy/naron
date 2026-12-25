@@ -265,6 +265,8 @@ pub const BINDINGS: &[BindingDef] = &[
     BindingDef { group: Group::Chat, label: "Save to Cloud", slash: "/cloud", default_key: "Alt+S", scope: Scope::Chat, cmd: Cmd::CloudSave, editable: true },
     BindingDef { group: Group::Chat, label: "Cloud sync", slash: "/sync", default_key: "Ctrl+Shift+G", scope: Scope::Chat, cmd: Cmd::CloudSync, editable: true },
     BindingDef { group: Group::Chat, label: "Next cloud location", slash: "/cloud next", default_key: "Alt+L", scope: Scope::Chat, cmd: Cmd::CloudNext, editable: true },
+    BindingDef { group: Group::Chat, label: "Dictate", slash: "/dictate", default_key: "Alt+V", scope: Scope::Chat, cmd: Cmd::Dictate, editable: true },
+    BindingDef { group: Group::Chat, label: "Read replies aloud", slash: "/tts", default_key: "Alt+R", scope: Scope::Chat, cmd: Cmd::ReadAloud, editable: true },
     BindingDef { group: Group::Chat, label: "Stop generation", slash: "/halt", default_key: "Alt+X", scope: Scope::Chat, cmd: Cmd::Stop, editable: true },
     BindingDef { group: Group::Chat, label: "Pause or resume all work", slash: "/pause", default_key: "Alt+Z", scope: Scope::Chat, cmd: Cmd::Pause, editable: true },
     BindingDef { group: Group::Chat, label: "Resend unseen messages", slash: "/resend", default_key: "Alt+Enter", scope: Scope::Chat, cmd: Cmd::Resend, editable: true },

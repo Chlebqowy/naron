@@ -29,6 +29,9 @@ pub enum DemoOpen {
     Changes,
     Apps,
     Tasks,
+    Listening,
+    Dictated,
+    Speaking,
     Suggestions,
     Usage,
 }
@@ -109,6 +112,9 @@ impl DemoOptions {
                         "changes" => Some(DemoOpen::Changes),
                         "apps" => Some(DemoOpen::Apps),
                         "tasks" => Some(DemoOpen::Tasks),
+                        "listening" => Some(DemoOpen::Listening),
+                        "dictated" => Some(DemoOpen::Dictated),
+                        "speaking" => Some(DemoOpen::Speaking),
                         "suggestions" => Some(DemoOpen::Suggestions),
                         "usage" => Some(DemoOpen::Usage),
                         _ => None,
@@ -605,6 +611,12 @@ impl NaronApp {
             Some(DemoOpen::Apps) => app.apps = crate::apps::AppsPanel::demo(),
             Some(DemoOpen::Suggestions) => app.shells.active(false).0.demo_suggestions(),
             Some(DemoOpen::Tasks) => app.tasks = crate::tasks::TasksPanel::demo(),
+            Some(DemoOpen::Listening) => app.voice = crate::voice::Voice::demo(Some(""), app.demo_clock.unwrap_or_default().into()),
+            Some(DemoOpen::Dictated) => app.voice = crate::voice::Voice::demo(Some("Look at the parser again, the second test still fails when the file ends inside a quoted string, and then run the whole suite and tell me what is left to fix"), app.demo_clock.unwrap_or_default().into()),
+            Some(DemoOpen::Speaking) => {
+                app.voice = crate::voice::Voice::demo(None, app.demo_clock.unwrap_or_default().into());
+                app.settings.read_aloud = true;
+            }
             Some(DemoOpen::Usage) => {
                 app.analytics = crate::analytics::UsageAnalytics::demo();
                 app.settings.agents.usage_budgets = ["1.3M", "10M", "450k", "10M"].map(str::to_owned);
