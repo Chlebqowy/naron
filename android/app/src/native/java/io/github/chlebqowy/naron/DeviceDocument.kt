@@ -3,6 +3,7 @@ package io.github.chlebqowy.naron
 import android.content.ContentResolver
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.system.Os
 import java.io.ByteArrayOutputStream
 import java.io.File
 
@@ -12,6 +13,8 @@ import java.io.File
  */
 object DeviceDocument {
     private const val MAX_BYTES = 8 * 1024 * 1024
+    private val ELF = byteArrayOf(0x7f, 'E'.code.toByte(), 'L'.code.toByte(), 'F'.code.toByte())
+    private val TERMUX_READS = listOf("/storage/", "/data/data/com.termux/files/", "/data/user/0/com.termux/files/")
 
     data class Opened(
         val uri: String,
@@ -35,6 +38,18 @@ object DeviceDocument {
         val leaf = tail.substringAfterLast('/').substringAfterLast(':')
         return leaf.ifBlank { "file.txt" }
     }
+
+    /**
+     * Where a Linux program (ELF) is really stored, or null: Termux runs it by path, and the open
+     * file itself says which. Only places Termux can read count.
+     */
+    fun programPath(resolver: ContentResolver, uri: Uri): String? = runCatching {
+        resolver.openFileDescriptor(uri, "r")?.use { file ->
+            val magic = ByteArray(4)
+            if (Os.pread(file.fileDescriptor, magic, 0, 4, 0) != 4 || !magic.contentEquals(ELF)) return null
+            Os.readlink("/proc/self/fd/${file.fd}").takeIf { path -> TERMUX_READS.any(path::startsWith) }
+        }
+    }.getOrNull()
 
     fun readBytes(resolver: ContentResolver, uri: Uri): ByteArray {
         val stream = if (uri.scheme == "file") {

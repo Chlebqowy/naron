@@ -111,10 +111,18 @@ static INSETS: [AtomicI32; 4] = [
 /// To wake the UI when something arrives from Kotlin (nothing may be animating: Fast mode).
 static CTX: OnceLock<egui::Context> = OnceLock::new();
 
-static EXTERNAL_OPEN: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+/// A file on this phone that another app wants in Naron, by its real path.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ExternalOpen {
+    Edit(String),
+    /// A Linux program, for the Shell tab.
+    Program(String),
+}
 
-/// The file another app last asked to edit, once.
-pub fn take_external_open() -> Option<String> {
+static EXTERNAL_OPEN: std::sync::Mutex<Option<ExternalOpen>> = std::sync::Mutex::new(None);
+
+/// The file another app last sent, once.
+pub fn take_external_open() -> Option<ExternalOpen> {
     EXTERNAL_OPEN.lock().ok()?.take()
 }
 
@@ -1127,10 +1135,15 @@ mod android {
     }
 
     #[unsafe(no_mangle)]
-    extern "system" fn Java_io_github_chlebqowy_naron_EguiActivity_nativeOpenFile(mut env: JNIEnv, _class: JClass, path: jni::objects::JString) {
+    extern "system" fn Java_io_github_chlebqowy_naron_EguiActivity_nativeOpenFile(
+        mut env: JNIEnv,
+        _class: JClass,
+        path: jni::objects::JString,
+        program: jboolean,
+    ) {
         let Ok(path) = env.get_string(&path).map(String::from) else { return };
         if let Ok(mut pending) = super::EXTERNAL_OPEN.lock() {
-            *pending = Some(path);
+            *pending = Some(if program != 0 { super::ExternalOpen::Program(path) } else { super::ExternalOpen::Edit(path) });
         }
         super::wake();
     }

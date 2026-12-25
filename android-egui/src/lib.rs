@@ -49,6 +49,7 @@ mod notify;
 pub mod permissions;
 pub mod planet;
 pub mod platform;
+mod programs;
 mod popover;
 mod revive;
 pub mod settings;
@@ -175,7 +176,7 @@ pub struct NaronApp {
     permissions: permissions::PermissionState,
     shells: terminal::shell_tabs::ShellTabs,
     /// A file from another app, waiting for the phone bridge (`external_open.rs`).
-    external_open: Option<String>,
+    external_open: Option<platform::ExternalOpen>,
     agent_term: terminal::TerminalSession,
     show_agent_tui: bool,
     editor: editor::EditorState,

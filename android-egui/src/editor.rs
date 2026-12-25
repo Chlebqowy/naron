@@ -223,6 +223,8 @@ pub struct FsEntry {
     pub path: String,
     /// `LS_COLORS` attributes, when the host sends the string.
     style: Option<file_manager::ls_colors::EntryStyle>,
+    /// A binary or script the host can run (`programs.rs`).
+    pub program: bool,
 }
 
 /// An Android document opened from another app (Files, Share) directly through ContentResolver.
@@ -493,6 +495,7 @@ impl EditorState {
                 name: name.into(),
                 path: format!("~/projects/metrics-collector/{path}"),
                 style: ls_colors::entry(name, kind),
+                program: kind == EntryKind::Executable,
             };
             self.dirs = ["src", "tests", "docs"].into_iter().map(|d| entry(d, d, EntryKind::Dir)).collect();
             self.files = vec![
@@ -702,7 +705,7 @@ fn parse_entries(v: Option<&Value>, dirs: bool) -> Vec<FsEntry> {
                         () => EntryKind::File,
                     };
                     let style = ls_colors::entry(&name, kind);
-                    Some(FsEntry { name, path, style })
+                    Some(FsEntry { name, path, style, program: flag("program") })
                 })
                 .collect()
         })

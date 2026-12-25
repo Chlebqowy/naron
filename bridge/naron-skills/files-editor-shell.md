@@ -38,10 +38,12 @@ Files browses the folders of the **bridge** machine (Termux or the PC), not the 
 **Tapping a file name:**
 - Markdown (`.md`, `.markdown`, `.mdx`, `.mkd`) opens Editor in **View** (preview).
 - Files with syntax-highlight support open in **Vis**.
+- A Linux program or script without syntax highlighting is typed into the Shell tab as a command, for the user to send.
 - Anything else opens in the phone's default app.
 
 **Row buttons** (icon only; the tooltip says which is which):
 - **Open:** opens the file in the device's default app.
+- **Run** (in place of Open, on Linux programs and scripts): starts it in a shell tab of its own. Needs a current bridge; not on Windows PCs.
 - **Link:** adds `File: "<path>"` to the chat draft and switches to Chat. This is how users point the agent at a file.
 - **Edit:** opens the Vis editor, even for Markdown.
 - **Trash:**
@@ -52,7 +54,7 @@ Files browses the folders of the **bridge** machine (Termux or the PC), not the 
 **Hardware keys:**
 - arrows or `j`/`k` move
 - Enter or `l` opens; Backspace or `h` goes up
-- `e` edit, `o` open, `c` link to chat
+- `e` edit, `o` open, `x` run, `c` link to chat
 - Delete trashes (press twice)
 - `n` new file, `m` new folder, `r` refresh, `t` shell in this folder, `T` shell in the highlighted folder
 
@@ -186,3 +188,12 @@ Visualizes the repository's commit and branch graph (`/git`, `Alt+G`).
 - **In the Termux app:** it's a script that brings Naron to the front, switches to the Phone bridge and opens the file.
 
 Agents can suggest it as a quick way for the user to look at or edit a file.
+
+## naron-run
+
+`naron-run <program> [arguments]` runs a Linux program or script in a Naron Shell tab (a Bash function, not in the Termux app).
+- **Regular Linux (glibc) builds** for the phone's own processor run on Termux's glibc through proot. The first one asks to install those libraries.
+- **Static and Termux builds** run directly. Scripts run through the interpreter their `#!` line names.
+- From shared storage (Downloads) it runs a temporary copy, because Android doesn't start programs from there. Programs that need files next to them should be moved to Termux's home first.
+- It refuses other processors' builds, 32-bit builds and musl builds, and says why. Programs with a window (AppImage, desktop apps) don't work: there is no display.
+- "Open with Naron" on a program in another Android app types the command into the Shell tab without starting it.

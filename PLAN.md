@@ -54,9 +54,9 @@ Add [x] to each part of the plan when completed.
   Add arrows and modifier keys (ctrl, shift and alt) to the terminal composer
   [x] Add micro commands for editor, with buttons (replace stays a command: Ctrl+E, `replace`)
   Improve animations, particularly fading ones
-  Add a simple way to compile or run tests without invoking the agent (per project, modified automatically by the agent)
+  [x] Add a simple way to compile or run tests without invoking the agent (per project, modified automatically by the agent)
   [x] Add a way to link certain lines of code to the agent from the editor
-  [x] Bring it back as an usable app for launching code files ("Open with Naron"; the app launcher built from this line by mistake was removed in 3.3.2+2)
+  [x] Bring it back as an usable app for launching code files ("Open with Naron", and Linux programs run in the Shell tab; the app launcher built from this line by mistake was removed in 3.3.2+2)
   [x] Make short windows (split screen, small desktop windows) usable: one compact layout by height, a sidebar that scrolls as one list, a collapsible composer
   [x] Show images in chat (made by the agent or on the bridge's disk) and send images to agents that can see them
   Add image gen support (maybe premium in the future): Codex's own images already show in Naron and Acrux
@@ -65,7 +65,7 @@ Add [x] to each part of the plan when completed.
   Add agent pipelines, gate that behind premium if it's legal (might be a bit weird legally as it doesn't move user -> agent)
   [x] Add terminal composer syntax highlighting and completion
   Try to set up tts if fine enough TTS can run locally, make it opt-in, same with STT. Add cool tts animation. 
-  Carplay / whatever (purely audio and still visuals for road safety, also make it basic)
+  [x] Carplay / whatever (purely audio and still visuals for road safety, also make it basic): drive mode and Android Auto, not tried in a real car yet
   Maybe iOS port but only with APIs and PC
   Cloud hosting maybe      
   Add a way to spawn subagent types as main      

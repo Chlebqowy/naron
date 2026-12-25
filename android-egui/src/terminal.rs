@@ -652,6 +652,12 @@ impl Default for TerminalSession {
 }
 
 impl TerminalSession {
+    /// The composer's text, and the command waiting for the shell to start.
+    #[cfg(test)]
+    pub(crate) fn typed(&self) -> (&str, Option<&str>) {
+        (&self.input, self.queued.as_deref())
+    }
+
     pub fn new() -> Self {
         Self {
             parser: vt100::Parser::new_with_callbacks(

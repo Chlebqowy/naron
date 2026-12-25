@@ -81,7 +81,7 @@ class EguiActivity : GameActivity() {
         private const val ACTION_EDIT = "io.github.chlebqowy.naron.EDIT"
         private const val REQ_POST_NOTIFICATIONS = 1002
 
-        @JvmStatic external fun nativeOpenFile(path: String)
+        @JvmStatic external fun nativeOpenFile(path: String, program: Boolean)
         @JvmStatic external fun nativeOpenDeviceFile(uri: String, name: String, bytes: ByteArray, writable: Boolean, error: String)
         @JvmStatic external fun nativeImagePicked(name: String, bytes: ByteArray)
         @JvmStatic external fun nativeQrScanned(text: String, error: String)
@@ -379,14 +379,13 @@ class EguiActivity : GameActivity() {
      *  and Android Files / Share sends VIEW / EDIT / SEND URIs. */
     private fun handleRequest(intent: Intent) {
         when (intent.action) {
-            ACTION_EDIT -> intent.getStringExtra("path")?.takeIf { it.startsWith("/") }?.let { nativeOpenFile(it) }
+            ACTION_EDIT -> intent.getStringExtra("path")?.takeIf { it.startsWith("/") }?.let { nativeOpenFile(it, false) }
             Intent.ACTION_VIEW, Intent.ACTION_EDIT -> {
                 val uri = intent.data ?: return
                 val writable = intent.action == Intent.ACTION_EDIT ||
                     (intent.flags and Intent.FLAG_GRANT_WRITE_URI_PERMISSION) != 0
                 Thread {
-                    val opened = DeviceDocument.read(contentResolver, uri, writable)
-                    nativeOpenDeviceFile(opened.uri, opened.name, opened.bytes, opened.writable, opened.error)
+                    openDocument(uri, writable, intent.action == Intent.ACTION_VIEW)
                 }.start()
             }
             Intent.ACTION_SEND -> {
@@ -399,8 +398,7 @@ class EguiActivity : GameActivity() {
                 if (stream != null) {
                     val writable = (intent.flags and Intent.FLAG_GRANT_WRITE_URI_PERMISSION) != 0
                     Thread {
-                        val opened = DeviceDocument.read(contentResolver, stream, writable)
-                        nativeOpenDeviceFile(opened.uri, opened.name, opened.bytes, opened.writable, opened.error)
+                        openDocument(stream, writable, true)
                     }.start()
                 } else {
                     val text = intent.getStringExtra(Intent.EXTRA_TEXT) ?: return
@@ -410,6 +408,17 @@ class EguiActivity : GameActivity() {
                 }
             }
         }
+    }
+
+    /** A Linux program goes to the Shell tab by its real path, anything else to the Editor. */
+    private fun openDocument(uri: Uri, writable: Boolean, runnable: Boolean) {
+        val program = if (runnable) DeviceDocument.programPath(contentResolver, uri) else null
+        if (program != null) {
+            nativeOpenFile(program, true)
+            return
+        }
+        val opened = DeviceDocument.read(contentResolver, uri, writable)
+        nativeOpenDeviceFile(opened.uri, opened.name, opened.bytes, opened.writable, opened.error)
     }
 
     /** Rust: save an opened Android document back to its `content://` or `file://` URI. Empty = ok. */

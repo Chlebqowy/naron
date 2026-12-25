@@ -115,6 +115,16 @@ impl ShellTabs {
         }
     }
 
+    /// Types `command` for the user to send: into a new shell in `dir`, or the only one there is.
+    pub(crate) fn type_command(&mut self, dir: &str, command: &str, supports_extra: bool) {
+        if supports_extra || self.tabs[0].terminal.bound.is_none() {
+            self.open_in(dir, supports_extra);
+        }
+        let (terminal, ..) = self.active(supports_extra);
+        terminal.input = command.to_owned();
+        terminal.focus_input = true;
+    }
+
     /// Runs `command` in `dir`: in the task's own tab, which its next run uses again once its
     /// shell is back at the prompt. With a single shell it goes there, typed for the user to
     /// send unless the shell is known to wait for one.

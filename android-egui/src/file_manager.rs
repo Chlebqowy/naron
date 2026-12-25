@@ -59,6 +59,8 @@ impl NaronApp {
         let mut open_file: Option<String> = None;
         let mut preview_file: Option<String> = None;
         let mut external_file: Option<String> = None;
+        // A program, and whether to start it or only type its command.
+        let mut run_file: Option<(String, bool)> = None;
         let mut link_file: Option<String> = None;
         let mut trash_file: Option<String> = None;
         let mut create_req: Option<(CreateKind, String)> = None;
@@ -306,15 +308,25 @@ impl NaronApp {
                                                 preview_file = Some(f.path.clone());
                                             } else if has_syntax_highlighting(&f.path) {
                                                 open_file = Some(f.path.clone());
+                                            } else if f.program {
+                                                run_file = Some((f.path.clone(), false));
                                             } else {
                                                 external_file = Some(f.path.clone());
                                             }
                                         }
                                     });
                                     let plain = pal.text_secondary;
-                                    let tip = format!("Open {} in default app", f.name);
-                                    if action_button(ui, pal, Icon::External, &tip, plain, true) {
-                                        external_file = Some(f.path.clone());
+                                    // No app opens a program: it runs in the Shell tab instead.
+                                    if f.program {
+                                        let tip = format!("Run {} in the terminal", f.name);
+                                        if action_button(ui, pal, Icon::Play, &tip, plain, true) {
+                                            run_file = Some((f.path.clone(), true));
+                                        }
+                                    } else {
+                                        let tip = format!("Open {} in default app", f.name);
+                                        if action_button(ui, pal, Icon::External, &tip, plain, true) {
+                                            external_file = Some(f.path.clone());
+                                        }
                                     }
                                     let tip = format!("Link {} to chat", f.name);
                                     if action_button(ui, pal, Icon::Send, &tip, plain, true) {
@@ -350,6 +362,9 @@ impl NaronApp {
             self.open_shell_in(&dir);
         } else if let Some(path) = trash_file {
             self.trash_file(path);
+        } else if let Some((path, start)) = run_file {
+            self.editor.confirm_trash = None;
+            self.run_program(&path, start);
         } else if let Some(path) = external_file {
             self.editor.confirm_trash = None;
             self.open_external_file(&path);
@@ -450,6 +465,8 @@ impl NaronApp {
             self.open_editor_tab(path, EditorMode::Preview);
         } else if has_syntax_highlighting(path) {
             self.open_editor_tab(path, EditorMode::Visual);
+        } else if self.editor.files.iter().any(|f| f.program && f.path == path) {
+            self.run_program(path, false);
         } else {
             self.open_external_file(path);
         }

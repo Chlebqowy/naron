@@ -662,6 +662,7 @@ impl NaronApp {
         let at = self.keys.file.unwrap_or(0).min(len.saturating_sub(1));
         let dir = self.editor.dirs.get(at).map(|d| d.path.clone());
         let file = at.checked_sub(dirs).and_then(|i| self.editor.files.get(i)).map(|f| f.path.clone());
+        let program = at.checked_sub(dirs).and_then(|i| self.editor.files.get(i)).is_some_and(|f| f.program);
         let step = |to: usize| Some(to.min(len.saturating_sub(1)));
         match key {
             Key::ArrowUp | Key::K => self.keys.file = step(at.saturating_sub(1)),
@@ -685,6 +686,11 @@ impl NaronApp {
                 if let Some(file) = file {
                     self.open_editor_tab(&file, EditorMode::Visual);
                     self.editor.focus_text = true;
+                }
+            }
+            Key::X if program => {
+                if let Some(file) = file {
+                    self.run_program(&file, true);
                 }
             }
             Key::O => {

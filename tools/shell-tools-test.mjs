@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import net from 'node:net';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { shellToolsComplete, shellToolsFolder, shellToolsLastWord, shellToolsTasks } from '../bridge/shell-tools.mjs';
 
 let failures = 0;
@@ -19,6 +19,7 @@ const put = (name, text = '', mode) => {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, text);
   if (mode) fs.chmodSync(file, mode);
+  return file;
 };
 try {
   put('bin/frobnicate', '#!/bin/sh\n', 0o755);
@@ -28,6 +29,42 @@ try {
   put('work/go.sh', '', 0o755);
   put('work/src/main.rs');
   put("work/it's");
+
+  await step('naron-run starts Linux programs the way Termux needs', () => {
+    if (process.platform !== 'linux') return;
+    const source = fs.readFileSync(new URL('../bridge/server.mjs', import.meta.url), 'utf8');
+    const template = source.match(/^const NARON_SHELL_RC = (`[\s\S]*?^`);/m)[1];
+    const rc = new Function(`return ${template}`)();
+    const functions = rc.slice(rc.indexOf('_naron_elf() {'), rc.indexOf('_naron_shell_started()'));
+    const prefix = path.join(root, 'usr');
+    const loader = process.arch === 'arm64' ? 'ld-linux-aarch64.so.1' : 'ld-linux-x86-64.so.2';
+    put('installer/install-claude.sh', `mkdir -p '${prefix}/glibc/lib' '${prefix}/libexec/proot' && touch '${prefix}/glibc/lib/${loader}' '${prefix}/glibc/lib/libgcc_s.so.1' && cp /bin/true '${prefix}/libexec/proot/loader'\n`);
+    put('usr/bin/proot', '#!/bin/bash\necho "bind ${2##*:}"\nshift 2\nexec "$@"\n', 0o755);
+    const run = (args, input = '') => spawnSync('bash', ['-c', `${functions}\nOSTYPE=linux-android\nnaron-run "$@"`, 'bash', ...args],
+      { cwd: path.join(root, 'work'), input, encoding: 'utf8', env: { ...process.env, PREFIX: prefix, TMPDIR: root, _naron_bridge: path.join(root, 'installer') } });
+    const program = put('work/My echo');
+    fs.copyFileSync(fs.realpathSync('/bin/echo'), program);
+    fs.chmodSync(program, 0o644);
+    assert.equal(run(['My echo', 'hi'], 'n\n').status, 1, 'nothing is installed without a yes');
+    const first = run(['My echo', 'a b', '$c'], 'y\n');
+    assert.match(first.stdout, /^bind \/lib.*\na b \$c\n$/, first.stderr);
+    assert.deepEqual(fs.readdirSync(path.join(root, 'naron-run')), [], 'the copy is removed');
+    put('work/script', '#!/usr/bin/env -S bash -e\r\necho "script $1"; exit 7\n');
+    const script = run(['script', 'x y']);
+    assert.deepEqual([script.stdout, script.status], ['script x y\n', 7]);
+    put('work/odd', '#!/opt/no-such-shell\n');
+    assert.equal(run(['odd']).status, 127);
+    put('work/text', 'hello');
+    assert.equal(run(['text']).status, 126);
+    const bytes = fs.readFileSync(program);
+    bytes.writeUInt16LE(243, 18);
+    fs.writeFileSync(path.join(root, 'work/riscv'), bytes);
+    assert.match(run(['riscv']).stderr, /built for riscv64/);
+    fs.writeFileSync(path.join(root, 'work/cut'), bytes.subarray(0, 30));
+    assert.match(run(['cut']).stderr, /damaged/);
+    for (const name of ['My echo', 'script', 'odd', 'text', 'riscv', 'cut']) fs.rmSync(path.join(root, 'work', name));
+  });
+
   const cwd = path.join(root, 'work');
   const env = { PATH: path.join(root, 'bin'), FROB_HOME: '/x' };
   const complete = (line) => {

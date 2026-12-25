@@ -36,7 +36,7 @@ A mobile-first Android client (60 fps native Rust/egui) and lightweight zero-nat
   - **PC ↔ PC** (multiple peer targets with Bearer token auth)
 - **Native Chat · Files · Editor · Shell tabs**:
   - **Chat**: Markdown with syntax-highlighted fenced code blocks, collapsible thinking blocks, categorized tool-call cards with nested sub-agents, plan step timelines, tool approvals & `AskUserQuestion` cards, slash commands, model/mode/effort pills, and rolling 5h/7d usage meters.
-  - **Files**: Browse bridge files, open them in Editor, add file paths to the chat draft, and move files to the hidden `~/.naron-trash` directory on the bridge host.
+  - **Files**: Browse bridge files, open them in Editor, add file paths to the chat draft, run Linux programs and scripts in the Shell tab, and move files to the hidden `~/.naron-trash` directory on the bridge host.
   - **Shell**: Persistent VT100 PTYs (`/ws/tui`) with theme- and agent-synced ANSI palettes, touch keys, and scrollback.
   - **Editor**: Visual GUI editor (monospace native editing, Undo/Redo, Find, Wrap, syntax preview) with 1-tap switching to the Terminal Editor (`micro` / `$VISUAL` / `$EDITOR`).
 - **Voice**: Dictate a message and have replies read aloud as they stream, each switched from the message box, using the phone's own speech services (on the device where Android supports it).

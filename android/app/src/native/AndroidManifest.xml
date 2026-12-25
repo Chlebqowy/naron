@@ -107,6 +107,9 @@
                 <data android:mimeType="application/x-tex" />
                 <data android:mimeType="application/x-makefile" />
                 <data android:mimeType="application/octet-stream" />
+                <data android:mimeType="application/x-executable" />
+                <data android:mimeType="application/x-elf" />
+                <data android:mimeType="application/x-sharedlib" />
             </intent-filter>
             <intent-filter android:label="Edit in Naron">
                 <action android:name="android.intent.action.SEND" />
@@ -140,6 +143,9 @@
                 <data android:mimeType="application/x-tex" />
                 <data android:mimeType="application/x-makefile" />
                 <data android:mimeType="application/octet-stream" />
+                <data android:mimeType="application/x-executable" />
+                <data android:mimeType="application/x-elf" />
+                <data android:mimeType="application/x-sharedlib" />
             </intent-filter>
         </activity>
 

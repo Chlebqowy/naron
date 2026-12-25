@@ -11,7 +11,12 @@ export DEBIAN_FRONTEND=noninteractive
   for f in naron_begin naron_stage naron_step naron_need naron_done naron_pkg_repair; do eval "$f() { :; }"; done
   naron_fail() { echo "$2" >&2; exit 1; }; naron_run() { shift; "$@"; }
 }
-naron_begin agent:claude "Installing Claude Code" 1000
+# `--glibc`: only what regular Linux programs need (the Shell tab's `naron-run`).
+if [ "${1:-}" = "--glibc" ]; then
+  naron_begin glibc "Installing the Linux libraries" 300
+else
+  naron_begin agent:claude "Installing Claude Code" 1000
+fi
 
 # Claude Code on Termux.
 # Since 2.1.113 @anthropic-ai/claude-code ships only native binaries (no android build). The
@@ -133,6 +138,16 @@ ensure_glibc() {
   apt-get install $APT_OPTS glibc
   [ -e "$GLIBC_LOADER" ]
 }
+
+if [ "${1:-}" = "--glibc" ]; then
+  ensure_glibc || naron_fail glibc "Couldn't install Termux glibc"
+  ensure_proot || naron_fail glibc "Couldn't install a working proot"
+  # C++ and Rust programs also want libstdc++ and libgcc_s.
+  [ -e "$PREFIX/glibc/lib/libgcc_s.so.1" ] || apt-get install $APT_OPTS gcc-libs-glibc ||
+    echo "Warning: couldn't install gcc-libs-glibc; C++ and Rust programs may not start"
+  naron_done "The Linux libraries are installed"
+  exit 0
+fi
 
 remove_js_install() {
   if [ -d "$PREFIX/lib/node_modules/@anthropic-ai/claude-code" ]; then

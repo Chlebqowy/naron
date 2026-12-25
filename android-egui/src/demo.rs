@@ -522,7 +522,7 @@ impl NaronApp {
             host: String::new(),
             multiple_shells: true,
             prompt_queue: true,
-            features: vec!["images".into(), "news".into(), "tasks".into()],
+            features: vec!["images".into(), "news".into(), "tasks".into(), "programs".into()],
             sessions: sessions.clone(),
             pending_permissions: Vec::new(),
             limits,

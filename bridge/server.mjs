@@ -6038,10 +6038,25 @@ function fileEntry(dir, entry) {
   if (entry.isSymbolicLink()) file.link = true;
   else if (process.platform !== 'win32') {
     try {
-      if (fs.statSync(file.path).mode & 0o111) file.exec = true;
+      const stat = fs.statSync(file.path);
+      if (stat.mode & 0o111) file.exec = true;
+      if (stat.isFile() && stat.size > 3 && isProgramFile(file)) file.program = true;
     } catch {}
   }
   return file;
+}
+
+/** Whether the app offers to run a file: an ELF binary or a `#!` script. Termux also gets the
+ * ones without the executable bit (a download never has it), which `naron-run` can start. */
+function isProgramFile(file) {
+  const loose = process.platform === 'android' && /^[^.]*$|\.(bin|run|elf|out|sh|aarch64|arm64|x86_64)$|[-_](aarch64|arm64|x86_64|amd64)$/i.test(file.name);
+  if (!file.exec && !loose) return false;
+  const fd = fs.openSync(file.path, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK);
+  try {
+    const head = Buffer.alloc(4);
+    fs.readSync(fd, head, 0, 4, 0);
+    return head.toString('latin1') === '\x7fELF' || head.toString('latin1', 0, 2) === '#!';
+  } finally { fs.closeSync(fd); }
 }
 
 /** Same filename palette in the initial chat and refreshed file listings. */
@@ -8573,7 +8588,7 @@ wssAcp.on('connection', (ws, req) => {
     // Lets the app offer bash next to another default shell (PTY tabs need Linux/Termux).
     shell: process.platform === 'win32' ? '' : path.basename(userShell()),
     promptQueue: true,
-    features: [...FLOW_FEATURES, 'images', 'news', 'agyNux', 'tasks', ...(process.platform === 'win32' ? [] : ['shellComplete'])],
+    features: [...FLOW_FEATURES, 'images', 'news', 'agyNux', 'tasks', ...(process.platform === 'win32' ? [] : ['shellComplete', 'programs'])],
     flowPaused: Boolean(flowState.pause),
     flowAutoresume: flowState.autoresume,
     version: BRIDGE_VERSION,
@@ -10146,6 +10161,117 @@ naron-edit() {
     printf '\\e]7777;naron-edit;%s\\a' "$file"
 }
 
+# What naron-run needs to know about an ELF file: "<machine> <bits> <loader or ->".
+_naron_elf() {
+    python3 -I - "$1" <<'PY'
+import struct, sys
+with open(sys.argv[1], 'rb') as f:
+    head = f.read(64)
+    if len(head) < 52 or head[5] != 1:
+        sys.exit(1)
+    wide = head[4] == 2
+    machine = struct.unpack_from('<H', head, 18)[0]
+    offset = struct.unpack_from('<Q' if wide else '<I', head, 32 if wide else 28)[0]
+    size, count = struct.unpack_from('<HH', head, 54 if wide else 42)
+    loader = '-'
+    for index in range(count):
+        f.seek(offset + index * size)
+        part = f.read(size)
+        if struct.unpack_from('<I', part)[0] == 3:
+            at = struct.unpack_from('<Q' if wide else '<I', part, 8 if wide else 4)[0]
+            length = struct.unpack_from('<Q' if wide else '<I', part, 32 if wide else 16)[0]
+            f.seek(at)
+            loader = f.read(min(length, 4096)).split(b'\\0')[0].decode('utf-8', 'replace') or '-'
+            break
+names = {183: 'aarch64', 62: 'x86_64', 40: 'arm', 3: 'i686', 243: 'riscv64'}
+print(names.get(machine, 'machine-%d' % machine), 64 if wide else 32, loader)
+PY
+}
+
+# Run a program in this shell. Termux can't start the usual Linux builds by itself: they want
+# glibc's loader at a path Android doesn't have, so proot shows them Termux's own glibc there.
+naron-run() {
+    if (( $# < 1 )) || [[ -z $1 ]]; then
+        echo 'usage: naron-run <program> [arguments]' >&2
+        return 2
+    fi
+    local file=$1 magic= line machine bits loader glibc copy answer status
+    shift
+    [[ $file == /* ]] || file=\${PWD%/}/$file
+    if [[ $OSTYPE == linux-android && $file == @(/storage|/sdcard)/* && ! -r /storage/emulated/0/Download ]]; then
+        echo 'naron-run: Termux may not read shared storage yet. Run termux-setup-storage and allow it.' >&2
+        return 1
+    fi
+    if [[ ! -f $file ]]; then
+        printf 'naron-run: not a file: %q\\n' "$file" >&2
+        return 1
+    fi
+    if [[ $OSTYPE != linux-android ]]; then
+        "$file" "$@"
+        return
+    fi
+    magic=$(head -c 4 -- "$file" | tr -d '\\0')
+    if [[ $magic == '#!'* ]]; then
+        # Through its interpreter: /bin/bash and the executable bit may both be missing here.
+        IFS= read -r line < "$file"
+        line=\${line%$'\\r'}
+        local -a words
+        read -ra words <<< "\${line#??}"
+        [[ \${words[0]##*/} == env ]] && words=("\${words[@]:1}")
+        [[ \${words[0]-} == -S ]] && words=("\${words[@]:1}")
+        if [[ -z \${words[0]-} ]] || ! command -v -- "\${words[0]##*/}" >/dev/null; then
+            printf 'naron-run: this script needs %s, which is not installed\\n' "\${words[0]:-an interpreter}" >&2
+            return 127
+        fi
+        "\${words[0]##*/}" "\${words[@]:1}" "$file" "$@"
+        return
+    fi
+    if [[ $magic != $'\\x7fELF' ]]; then
+        echo 'naron-run: this is neither a Linux program nor a script' >&2
+        return 126
+    fi
+    if ! read -r machine bits loader < <(_naron_elf "$file") || [[ -z $loader ]]; then
+        echo 'naron-run: this program file is damaged or of an unknown kind' >&2
+        return 126
+    fi
+    if [[ $machine != "$(uname -m)" ]]; then
+        printf 'naron-run: built for %s, but this device is %s. Get the %s build.\\n' "$machine" "$(uname -m)" "$(uname -m)" >&2
+        return 126
+    fi
+    case $loader in
+        */ld-linux-aarch64.so.1|*/ld-linux-x86-64.so.2)
+            glibc=$PREFIX/glibc/lib/\${loader##*/}
+            if [[ ! -e $glibc || ! -e $PREFIX/glibc/lib/libgcc_s.so.1 || ! -x $PREFIX/libexec/proot/loader ]]; then
+                read -r -p 'This is a regular Linux program. Install the Linux libraries (Termux glibc and proot) it needs? [y/N] ' answer
+                [[ $answer == [yY]* ]] || return 1
+                bash "$_naron_bridge/install-claude.sh" --glibc || return 1
+            fi ;;
+        -|/system/bin/linker*|/apex/*) ;;
+        *)
+            printf 'naron-run: needs the loader %s, which Naron cannot provide. Get the glibc or static build.\\n' "$loader" >&2
+            return 126 ;;
+    esac
+    if [[ $(readlink -f -- "$file") == /data/* ]]; then
+        [[ -x $file ]] || chmod u+x -- "$file" || return 1
+    else
+        # Android doesn't let programs start from shared storage: run a copy.
+        copy=\${TMPDIR:-$PREFIX/tmp}/naron-run
+        mkdir -p "$copy" && copy=$(mktemp -d "$copy/XXXXXX") && cp -- "$file" "$copy/" && chmod 700 "$copy/\${file##*/}" || return 1
+        file=$copy/\${file##*/}
+    fi
+    if [[ -n \${glibc:-} ]]; then
+        env -u LD_PRELOAD "$PREFIX/bin/proot" -b "$glibc:$loader" "$file" "$@"
+    else
+        "$file" "$@"
+    fi
+    status=$?
+    [[ -z $copy ]] || rm -rf -- "$copy"
+    if (( status == 159 )); then
+        echo 'naron-run: Android blocked a system call this program makes' >&2
+    fi
+    return "$status"
+}
+
 _naron_shell_started() { printf '\\e]133;C\\a'; }
 _naron_shell_ready() { printf '\\e]133;A\\a'; }
 
@@ -10204,7 +10330,7 @@ function buildPtyLaunch({ kind, backend, file, editor, cwd, bash, news }) {
       const tmp = `${rcfile}.${process.pid}.tmp`;
       try {
         fs.mkdirSync(state, { recursive: true });
-        fs.writeFileSync(tmp, NARON_SHELL_RC, 'utf8');
+        fs.writeFileSync(tmp, `_naron_bridge='${__dirname.replaceAll("'", "'\\''")}'\n${NARON_SHELL_RC}`, 'utf8');
         fs.renameSync(tmp, rcfile);
         return { args: [helperPath, shellBin, '--rcfile', rcfile, '-i'], label: 'bash' };
       } catch (err) {
