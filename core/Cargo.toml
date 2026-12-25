@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["naron-core", "naron-core-wasm", "naron-proto"]
+members = ["naron-core", "naron-proto"]
 
 [workspace.package]
 version = "1.2.0"
