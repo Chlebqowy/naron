@@ -64,7 +64,7 @@ Add [x] to each part of the plan when completed.
   Premium maybe (plans in phone notes, make it a propietary extention for the open-source base)
   Add agent pipelines, gate that behind premium if it's legal (might be a bit weird legally as it doesn't move user -> agent)
   [x] Add terminal composer syntax highlighting and completion
-  Try to set up tts if fine enough TTS can run locally, make it opt-in, same with STT. Add cool tts animation. 
+  [x] Try to set up tts if fine enough TTS can run locally, make it opt-in, same with STT. Add cool tts animation. 
   [x] Carplay / whatever (purely audio and still visuals for road safety, also make it basic): drive mode and Android Auto, not tried in a real car yet
   Maybe iOS port but only with APIs and PC
   Cloud hosting maybe      

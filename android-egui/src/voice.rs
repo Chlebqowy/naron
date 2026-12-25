@@ -1,19 +1,24 @@
-//! Voice: dictating a message and having replies read aloud, both with what the phone has
-//! (Kotlin `Voice.kt`); nothing is bundled, and neither runs unless its button was tapped.
+//! Voice: dictating a message and having replies read aloud. The linked computer does the work when
+//! it can (`linked.rs`), otherwise the phone does with what it has (Kotlin `Voice.kt`); `speech.rs`
+//! is where that and the language are chosen. Nothing is bundled, and neither runs unless its
+//! button was tapped.
 //!
 //! The microphone takes the send button's place while the draft is empty; listening turns the
-//! composer into the voice panel (`panel.rs`: planet, wave, live transcript). The loudspeaker in
+//! composer into the voice panel (`panel.rs`: the voice as silk, live transcript). The loudspeaker in
 //! the empty field switches reading aloud on and off (`Settings::read_aloud`). Replies are read
 //! sentence by sentence while they stream (`speech_text.rs`). Hands-free use in the car is
 //! `car.rs`.
 
 pub mod car;
 pub mod commands;
+mod linked;
 pub mod panel;
+pub mod speech;
 pub mod speech_text;
 pub mod wave;
 
 pub(crate) use crate::theme::lerp as mix;
+pub use linked::push_sound;
 
 use crate::composer::ComposerAction;
 use crate::{NaronApp, fx, platform};
@@ -37,6 +42,16 @@ pub enum Event {
     /// Everything queued was spoken, or speaking was stopped.
     Spoken,
     SpeakFailed(String),
+    /// What the phone can recognise, installed or not.
+    Languages(Vec<speech::Language>),
+    /// Something to wait for, such as a language being installed; empty: it is over.
+    Notice(String),
+    /// The language the phone listens for.
+    Using(String),
+    /// One sentence is over.
+    Said,
+    /// The microphone, open for the linked computer, closed.
+    Recorded,
 }
 
 impl Event {
@@ -52,6 +67,11 @@ impl Event {
             6 => Self::Speaking,
             7 => Self::Spoken,
             8 => Self::SpeakFailed(text),
+            9 => Self::Languages(speech::parse(&text)),
+            10 => Self::Notice(text),
+            11 => Self::Using(text),
+            12 => Self::Said,
+            13 => Self::Recorded,
             _ => return None,
         })
     }
@@ -90,6 +110,10 @@ pub struct Dictation {
     /// The effects clock when it opened (its entrance).
     pub since: f64,
     pub then: Then,
+    /// What there is to wait for before the microphone opens.
+    pub notice: String,
+    /// The language listened for: its short code, and its name.
+    pub language: (String, String),
     finishing: Option<Instant>,
 }
 
@@ -99,7 +123,7 @@ impl Dictation {
     }
 
     fn new(since: f64) -> Self {
-        Self { heard: String::new(), wave: Wave::default(), ready: false, since, then: Then::Insert, finishing: None }
+        Self { heard: String::new(), wave: Wave::default(), ready: false, since, then: Then::Insert, notice: String::new(), language: speech::label(""), finishing: None }
     }
 }
 
@@ -158,6 +182,8 @@ pub struct Voice {
     pub speaking: bool,
     can_listen: Option<bool>,
     reader: Reader,
+    linked: linked::Linked,
+    pub(crate) speech: speech::SpeechPanel,
 }
 
 impl Voice {
@@ -185,7 +211,20 @@ impl NaronApp {
         let events = std::mem::take(&mut *EVENTS.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
         for event in events {
             match (event, &mut self.voice.dictation) {
-                (Event::Ready, Some(d)) => d.ready = true,
+                (Event::Ready, Some(d)) => {
+                    d.ready = true;
+                    d.notice.clear();
+                }
+                (Event::Using(tag), Some(d)) => d.language = speech::label(&tag),
+                (Event::Notice(text), dictation) => {
+                    if let Some(d) = dictation {
+                        d.notice.clone_from(&text);
+                    }
+                    self.voice.speech.notice = text;
+                }
+                (Event::Languages(all), _) => self.voice.speech.phone = all,
+                (Event::Said, _) => self.voice.linked.said(),
+                (Event::Recorded, Some(d)) if !d.finishing() && self.voice.linked.hearing() => self.end_dictation(ctx, Some(Then::Insert)),
                 (Event::Level(level), Some(d)) => d.wave.push(now, level),
                 (Event::Partial(text), Some(d)) => d.heard = text,
                 (Event::Final(text), Some(d)) => {
@@ -195,7 +234,7 @@ impl NaronApp {
                 (Event::HeardNothing, Some(_)) => self.finish_dictation(ctx, Some("Didn’t hear anything")),
                 (Event::ListenFailed(why), _) => self.finish_dictation(ctx, Some(&why)),
                 (Event::Speaking, _) => self.voice.speaking = true,
-                (Event::Spoken, _) => self.voice.speaking = false,
+                (Event::Spoken, _) => self.voice.speaking = self.voice.linked.speaking(),
                 (Event::SpeakFailed(why), _) => {
                     self.voice.speaking = false;
                     self.settings.read_aloud = false;
@@ -205,11 +244,12 @@ impl NaronApp {
                 _ => {}
             }
         }
+        self.linked_tick(ctx);
         if let Some(since) = self.voice.dictation.as_ref().and_then(|d| d.finishing) {
             match FINISH_WAIT.checked_sub(since.elapsed()) {
                 Some(left) => ctx.request_repaint_after(left),
                 None => {
-                    platform::stop_listening(false);
+                    self.close_microphone(false);
                     self.finish_dictation(ctx, Some("Didn’t hear anything"));
                 }
             }
@@ -231,7 +271,7 @@ impl NaronApp {
             self.silence();
         }
         for sentence in self.voice.reader.read(&session, self.chat.messages(), self.chat.is_streaming()) {
-            platform::speak(&sentence);
+            self.speak(sentence);
         }
     }
 
@@ -247,6 +287,7 @@ impl NaronApp {
         if (self.voice.speaking || self.settings.read_aloud) && !car::engaged() {
             platform::silence();
         }
+        self.voice.linked.hush();
         self.voice.speaking = false;
     }
 
@@ -256,15 +297,15 @@ impl NaronApp {
             self.end_dictation(ctx, Some(Then::Insert));
         } else if car::engaged() {
             self.toast("Drive mode has the microphone");
-        } else if !self.voice.can_listen() {
+        } else if !self.linked_hears() && !self.voice.can_listen() {
             self.toast("This device has no speech recogniser");
         } else {
             self.silence();
             platform::hide_keyboard();
             self.active_tab = crate::ViewTab::Chat;
             self.composer.close_popups();
-            self.voice.dictation = Some(Dictation::new(fx::Fx::of(ctx).time));
-            if !platform::start_listening() {
+            self.voice.dictation = Some(Dictation { language: speech::label(&self.settings.speech_language), ..Dictation::new(fx::Fx::of(ctx).time) });
+            if !self.open_microphone() {
                 self.voice.dictation = None;
                 self.toast("Couldn’t open the microphone");
             }
@@ -274,8 +315,11 @@ impl NaronApp {
 
     /// Stops listening: with the text, or (`None`) dropping it.
     pub(crate) fn end_dictation(&mut self, ctx: &egui::Context, then: Option<Then>) {
+        if self.voice.dictation.is_none() {
+            return;
+        }
+        self.close_microphone(then.is_some());
         let Some(d) = &mut self.voice.dictation else { return };
-        platform::stop_listening(then.is_some());
         match then {
             Some(then) => {
                 d.then = then;
@@ -319,7 +363,9 @@ impl NaronApp {
     }
 
     fn end_dictation_quietly(&mut self) {
+        self.close_microphone(false);
         self.voice.dictation = None;
+        self.voice.linked.hush();
         self.voice.speaking = false;
     }
 
@@ -347,7 +393,7 @@ impl NaronApp {
         let mut speech = SpeechText::default();
         let mut any = false;
         while let Some(sentence) = speech.next(&reply, true) {
-            platform::speak(&sentence);
+            self.speak(sentence);
             any = true;
         }
         if !any {

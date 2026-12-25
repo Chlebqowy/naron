@@ -52,6 +52,7 @@ Naron handles the commands below itself, so they never reach the agent. Any othe
 | `/tts [on\|off]` | Reads replies aloud, or stops doing so (`Alt+R`); the same as the loudspeaker in the message box. Android only. |
 | `/drive` | Starts or ends drive mode, a hands-free conversation (see the chat guide). Android only. |
 | `/speak` | Reads the last reply aloud once, even when replies are otherwise silent |
+| `/speech` | Chooses the speech language, and whether the linked computer or the phone recognises and speaks. Android only. |
 | `/copy` | Copies the last reply |
 | `/allow`, `/always`, `/deny` | Answer the pending tool approval like the card's buttons (`Alt+Y`, `Alt+A`, `Alt+N`). A toast says so when none is pending. |
 | `/top`, `/bottom` | Scroll the conversation to the start or the latest message (`Alt+PageUp`, `Alt+PageDown`) |

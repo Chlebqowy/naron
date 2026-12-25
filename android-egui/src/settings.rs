@@ -714,6 +714,10 @@ pub struct Settings {
     pub composer_collapsed: bool,
     /// Replies are read aloud (the loudspeaker in the composer).
     pub read_aloud: bool,
+    /// Where speech is recognised and made (`/speech`).
+    pub speech_engine: crate::voice::speech::Engine,
+    /// The spoken language as a tag; empty = the phone's, or whatever the computer hears.
+    pub speech_language: String,
     /// Agent config git sync (web `naron.sync.v1`); saving also sends `configure_request()`.
     pub sync: naron_proto::sync::SyncConfig,
     /// Preferred terminal editor (web `naron.editor.v1`): `auto` or a command name.
@@ -785,6 +789,8 @@ impl Default for Settings {
             session_split: 0.5,
             composer_collapsed: false,
             read_aloud: false,
+            speech_engine: Default::default(),
+            speech_language: String::new(),
             sync: Default::default(),
             editor_pref: "auto".into(),
             shell_bash: false,

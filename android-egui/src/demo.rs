@@ -28,6 +28,7 @@ pub enum DemoOpen {
     Skills,
     Changes,
     Tasks,
+    Speech,
     Listening,
     Dictated,
     Speaking,
@@ -110,6 +111,7 @@ impl DemoOptions {
                         "skills" => Some(DemoOpen::Skills),
                         "changes" => Some(DemoOpen::Changes),
                         "tasks" => Some(DemoOpen::Tasks),
+                        "speech" => Some(DemoOpen::Speech),
                         "listening" => Some(DemoOpen::Listening),
                         "dictated" => Some(DemoOpen::Dictated),
                         "speaking" => Some(DemoOpen::Speaking),
@@ -607,6 +609,7 @@ impl NaronApp {
             }
             Some(DemoOpen::Changes) => app.open_changes(),
             Some(DemoOpen::Suggestions) => app.shells.active(false).0.demo_suggestions(),
+            Some(DemoOpen::Speech) => app.voice.speech = crate::voice::speech::SpeechPanel::demo(),
             Some(DemoOpen::Tasks) => app.tasks = crate::tasks::TasksPanel::demo(),
             Some(DemoOpen::Listening) => app.voice = crate::voice::Voice::demo(Some(""), app.demo_clock.unwrap_or_default().into()),
             Some(DemoOpen::Dictated) => app.voice = crate::voice::Voice::demo(Some("Look at the parser again, the second test still fails when the file ends inside a quoted string, and then run the whole suite and tell me what is left to fix"), app.demo_clock.unwrap_or_default().into()),

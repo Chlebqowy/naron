@@ -1,26 +1,27 @@
 //! The composer while the microphone is open. It keeps the composer's own place and height, so
-//! nothing on screen moves: the agent's planet with the voice travelling away from it, the words
-//! as they are recognised, and Cancel, Insert and Send.
+//! nothing on screen moves: the voice as glowing silk (`wave.rs`), the words as they are recognised,
+//! the language, and Cancel, Insert and Send.
 
 use super::wave::{self, Look, Wave};
 use super::{Dictation, Then};
 use crate::composer::{ghost_icon_button, send_button};
 use crate::fonts::{Family, TextStyle, Weight};
 use crate::fx::{self, Fx};
-use crate::planet;
 use crate::style::{Icon, Palette, alpha};
-use crate::theme::TEXT_SM;
+use crate::theme::{TEXT_SM, TEXT_XS};
 use egui::{Id, Rect, Sense, Ui, Vec2, pos2, vec2};
-use naron_proto::Backend;
 
 const GAP: f32 = 8.0;
-/// Seconds of the entrance: the wave opens from the planet to the edges.
+const LANGUAGE: Vec2 = vec2(38.0, 28.0);
+/// Seconds of the entrance: the voice opens from the middle to the edges.
 const OPEN: f32 = 0.35;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PanelAction {
     Cancel,
     Keep(Then),
+    /// Choose what is spoken.
+    Language,
 }
 
 /// The last words of `text` that fit `width` in `rows` lines.
@@ -39,7 +40,7 @@ fn tail(ui: &Ui, style: &TextStyle, text: &str, colour: egui::Color32, size: Vec
 }
 
 /// Paints the panel into the composer's `content`; `control` is the height of its buttons.
-pub fn show(ui: &mut Ui, pal: &Palette, content: Rect, control: f32, d: &Dictation, backend: Backend) -> Option<PanelAction> {
+pub fn show(ui: &mut Ui, pal: &Palette, content: Rect, control: f32, d: &Dictation) -> Option<PanelAction> {
     let fxc = Fx::of(ui.ctx());
     let parked = fxc.none() || fxc.still;
     let open = if parked { 1.0 } else { fx::Ease::STANDARD.y((((fxc.time - d.since) as f32) / OPEN).clamp(0.0, 1.0)) };
@@ -49,43 +50,37 @@ pub fn show(ui: &mut Ui, pal: &Palette, content: Rect, control: f32, d: &Dictati
     let square = |x: f32| Rect::from_min_size(pos2(x, row.top()), Vec2::splat(control));
     let (cancel, send) = (square(row.left()), square(row.right() - control));
     let keep = square(send.left() - GAP - control);
-    let middle = Rect::from_min_max(pos2(cancel.right() + GAP, content.top()), pos2(keep.left() - GAP, content.bottom()));
-    // Tall: the planet in the middle of the composer, words above it. One row: words beside it.
-    let planet_size = (control * 1.25).min(56.0);
-    let centre = if tall { pos2(middle.center().x, row.center().y) } else { pos2(middle.left() + planet_size / 2.0, row.center().y) };
-    let level = d.wave.at(fxc.time);
-
+    let language = Rect::from_min_size(pos2(cancel.right() + GAP, row.center().y - LANGUAGE.y / 2.0), LANGUAGE);
+    let middle = Rect::from_min_max(pos2(language.right() + GAP, content.top()), pos2(keep.left() - GAP, content.bottom()));
+    // Tall: the words above, the voice below them. One row: the words over a dimmer voice.
+    let centre = pos2(middle.center().x, if tall { row.center().y } else { middle.center().y });
+    let spoken = !d.heard.trim().is_empty();
+    // Tall: between the buttons, which cover it in some themes.
+    let ends = if tall { middle } else { content };
     let opened = Rect::from_min_max(
-        pos2(centre.x + (middle.left() - centre.x) * open, middle.top()),
-        pos2(centre.x + (middle.right() - centre.x) * open, middle.bottom()),
+        pos2(centre.x + (ends.left() - centre.x) * open, content.top()),
+        pos2(centre.x + (ends.right() - centre.x) * open, content.bottom()),
     );
     let look = Look {
         colours: pal.agent,
         light: pal.light,
-        strength: open * if d.finishing() { 0.35 } else if tall { 1.0 } else { 0.5 },
+        strength: open * if d.finishing() { 0.35 } else if tall { 1.0 } else if spoken { 0.4 } else { 0.5 },
         drift: if fxc.full() && !parked { fxc.time } else { 0.0 },
     };
-    // The wave stays below the words, so they keep their contrast.
-    let wave_rect = if tall { Rect::from_center_size(pos2(opened.center().x, centre.y), vec2(opened.width(), control + 2.0 * GAP)) } else { opened };
-    wave::paint(ui.painter(), wave_rect, centre, &d.wave, fxc.time, &look);
-    fx::glow_circle(ui.painter(), centre, planet_size * 0.22, 8.0 + 18.0 * level, alpha(pal.agent[1], (0.25 + 0.6 * level) * open));
-    planet::paint(ui.painter(), centre, planet_size, true, backend, pal, fxc);
+    let voice = if tall { Rect::from_min_max(pos2(opened.left(), row.top() - GAP), opened.max) } else { opened };
+    wave::paint(ui.painter(), voice, pos2(centre.x, voice.center().y), &d.wave, fxc.time, &look);
 
-    let words = if tall {
-        Rect::from_min_max(content.min, pos2(content.right(), row.top() - 2.0))
-    } else {
-        Rect::from_min_max(pos2(centre.x + planet_size / 2.0 + GAP, content.top()), middle.max)
-    };
+    let words = if tall { Rect::from_min_max(content.min, pos2(content.right(), row.top() - 2.0)) } else { middle };
     let (text, colour) = match (d.finishing(), d.heard.trim()) {
         (_, heard) if !heard.is_empty() => (heard, pal.text),
         (true, _) => ("One moment…", pal.text_secondary),
+        _ if !d.notice.is_empty() => (d.notice.as_str(), pal.text_secondary),
         _ if d.ready => ("Listening…", pal.text_secondary),
         _ => ("Opening the microphone…", pal.text_secondary),
     };
     let style = TextStyle::web(Family::Sans, Weight::W400, TEXT_SM);
     let galley = tail(ui, &style, text, colour, words.size());
-    let x = if tall { words.center().x - galley.size().x / 2.0 } else { words.left() };
-    let at = pos2(x, words.center().y - galley.size().y / 2.0);
+    let at = pos2(words.center().x - galley.size().x / 2.0, words.center().y - galley.size().y / 2.0);
     ui.painter().with_clip_rect(words.intersect(ui.clip_rect())).galley(at, galley, colour);
     let live = ui.interact(words, Id::unique("voice-words"), Sense::hover());
     live.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, text));
@@ -100,6 +95,15 @@ pub fn show(ui: &mut Ui, pal: &Palette, content: Rect, control: f32, d: &Dictati
     };
     if quiet(ui, cancel, Icon::Close, "Cancel dictation", "cancel") {
         action = Some(PanelAction::Cancel);
+    }
+    let resp = ui.interact(language, Id::unique(("voice", "language")), Sense::click());
+    let name = format!("Language: {}", d.language.1);
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
+    fx::fill_rrect(ui.painter(), language, pal.corners.pill(LANGUAGE.y), fx::Fill::Solid(if resp.hovered() { pal.surface_hover } else { pal.surface }));
+    let code = TextStyle::web(Family::Sans, Weight::W600, TEXT_XS).galley(ui, &d.language.0, pal.text_secondary);
+    ui.painter().galley(language.center() - code.size() / 2.0, code, pal.text_secondary);
+    if resp.on_hover_text(name).clicked() {
+        action = Some(PanelAction::Language);
     }
     if quiet(ui, keep, Icon::Check, "Put the text in the message", "keep") && !d.finishing() {
         action = Some(PanelAction::Keep(Then::Insert));

@@ -1,31 +1,45 @@
 package io.github.chlebqowy.naron
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.icu.util.ULocale
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
+import android.media.AudioFormat
 import android.media.AudioManager
+import android.media.AudioRecord
+import android.media.AudioTrack
+import android.media.MediaRecorder
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
+import android.speech.ModelDownloadListener
 import android.speech.RecognitionListener
+import android.speech.RecognitionSupport
+import android.speech.RecognitionSupportCallback
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.view.textclassifier.TextClassificationManager
 import android.view.textclassifier.TextLanguage
+import androidx.annotation.RequiresApi
 import java.util.Locale
 import java.util.concurrent.Executors
+import kotlin.concurrent.thread
 
 /**
  * Speech in and out with what the phone already has: its [SpeechRecognizer] (the on-device one
- * where Android offers it) and its [TextToSpeech] engine. Nothing is bundled or downloaded, and
- * nothing runs until the microphone or the loudspeaker is tapped. What happens goes to Rust
- * (`android-egui/src/voice.rs`) through [nativeVoice]; [CarService] uses the same object.
+ * where Android offers it) and its [TextToSpeech] engine. Nothing is bundled, and nothing runs until
+ * the microphone or the loudspeaker is tapped; a missing language is then installed by the phone's
+ * own speech service. When the linked computer does the work, this only records ([record]) and
+ * plays ([play]). What happens goes to Rust (`android-egui/src/voice.rs`) through [nativeVoice];
+ * [CarService] uses the same object.
  */
 object Voice {
     init {
@@ -42,8 +56,20 @@ object Voice {
     private const val SPEAKING = 6
     private const val SPOKEN = 7
     private const val SPEAK_FAILED = 8
+    /** One `tag\t1 (installed) or 0\tname` per line. */
+    private const val LANGUAGES = 9
+    private const val NOTICE = 10
+    /** The language being listened for. */
+    private const val USING = 11
+    /** One sentence or sound is over. */
+    private const val SAID = 12
+    /** [record] ended. */
+    private const val RECORDED = 13
 
     @JvmStatic private external fun nativeVoice(kind: Int, text: String, level: Float)
+
+    /** 16 kHz mono 16-bit sound of the microphone, for the linked computer. */
+    @JvmStatic private external fun nativeSound(pcm: ByteArray)
 
     private val main = Handler(Looper.getMainLooper())
 
@@ -72,18 +98,171 @@ object Voice {
     /** Reports that listening can't start, for [why]. */
     fun refuse(why: String) = nativeVoice(LISTEN_FAILED, why, 0f)
 
+    // ---- which language ----
+
+    private fun prefs(context: Context) = context.getSharedPreferences("voice", Context.MODE_PRIVATE)
+
+    /** The chosen language, or the phone's. */
+    private fun wanted(context: Context): Locale =
+        prefs(context).getString("language", "").orEmpty().let { if (it.isEmpty()) Locale.getDefault() else Locale.forLanguageTag(it) }
+
+    /** The model that answers to [wanted], once it is known to be installed. */
+    private var resolved: Pair<String, String>? = null
+
+    /** Remembers [tag] (empty: the phone's language); [install] fetches it now if it is missing. */
+    fun setLanguage(context: Context, tag: String, install: Boolean) {
+        val app = context.applicationContext
+        prefs(app).edit().putString("language", tag).apply()
+        main.post {
+            release()
+            resolved = null
+            way = Way.LOCAL
+            if (install) prepare(app) { nativeVoice(NOTICE, "", 0f); languages(app) }
+        }
+    }
+
+    /** Reports the languages there are ([LANGUAGES]). */
+    fun languages(context: Context) {
+        val app = context.applicationContext
+        main.post {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || !onDevice(app) || recognizer != null) return@post
+            val made = SpeechRecognizer.createOnDeviceSpeechRecognizer(app)
+            support(app, made) { made.destroy() }
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+    private fun support(context: Context, from: SpeechRecognizer, done: (RecognitionSupport?) -> Unit) {
+        var open = true
+        fun finish(found: RecognitionSupport?) {
+            if (!open) return
+            open = false
+            if (found != null) nativeVoice(LANGUAGES, listed(found), 0f)
+            done(found)
+        }
+        main.postDelayed({ finish(null) }, 3000)
+        val callback = object : RecognitionSupportCallback {
+            override fun onSupportResult(support: RecognitionSupport) = finish(support)
+            override fun onError(error: Int) = finish(null)
+        }
+        runCatching { from.checkRecognitionSupport(request(context, null), context.mainExecutor, callback) }.onFailure { finish(null) }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+    private fun listed(found: RecognitionSupport): String {
+        val installed = found.installedOnDeviceLanguages.toSet()
+        return (installed + found.pendingOnDeviceLanguages + found.supportedOnDeviceLanguages)
+            .map { Triple(it, it in installed, Locale.forLanguageTag(it).let { l -> l.getDisplayName(l).replaceFirstChar(Char::titlecase) }) }
+            .sortedBy { it.third }
+            .joinToString("\n") { (tag, here, name) -> "$tag\t${if (here) 1 else 0}\t$name" }
+    }
+
+    /** "cmn-Hans-CN" and "zh-CN" are the same language. */
+    private fun language(tag: String): String = Locale.forLanguageTag(tag).language.let { if (it == "cmn") "zh" else it }
+
+    /**
+     * The one of [tags] that fits [locale] best: itself, the region the language is most spoken in
+     * (a phone may be set to one no speech model knows, like English in Myanmar), or any region.
+     */
+    private fun match(locale: Locale, tags: Collection<String>): String? {
+        val same = tags.filter { language(it) == language(locale.toLanguageTag()) }
+        val likely = ULocale.addLikelySubtags(ULocale(locale.language)).country
+        return same.find { it.equals(locale.toLanguageTag(), true) }
+            ?: same.find { Locale.forLanguageTag(it).country == locale.country }
+            ?: same.find { Locale.forLanguageTag(it).country == likely }
+            ?: same.firstOrNull()
+    }
+
+    /**
+     * Calls [then] once the wanted language can be recognised on the phone, installing its model
+     * first if need be, or once it is clear that it can't be ([way] then says what to use).
+     */
+    private fun prepare(context: Context, then: () -> Unit) {
+        val locale = wanted(context)
+        val key = locale.toLanguageTag()
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || !way.local || !onDevice(context) || resolved?.first == key) return then()
+        val id = ++listenId
+        val made = SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
+        recognizer = made
+        fun go(tag: String?, next: Way) {
+            if (id != listenId) return
+            release()
+            if (tag != null) resolved = key to tag
+            way = next
+            then()
+        }
+        support(context, made) { found ->
+            if (id != listenId) return@support
+            if (found == null) return@support go(null, way)
+            val installed = found.installedOnDeviceLanguages
+            // An installed region is as good as another, unless exactly this one was chosen.
+            val exact = prefs(context).getString("language", "") == key
+            val here = match(locale, installed)
+            if (here != null && (!exact || here.equals(key, true))) return@support go(here, Way.LOCAL)
+            val online = if (SpeechRecognizer.isRecognitionAvailable(context)) match(locale, found.onlineLanguages) else null
+            val missing = match(locale, found.supportedOnDeviceLanguages + found.pendingOnDeviceLanguages)
+                ?: return@support go(here ?: online, if (here != null) Way.LOCAL else Way.SERVICE)
+            install(context, made, missing, id) { ok ->
+                if (ok) go(missing, Way.LOCAL) else go(here ?: online, if (here != null) Way.LOCAL else Way.SERVICE)
+            }
+        }
+    }
+
+    /** The phone's speech service downloads the model of [tag]. */
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+    private fun install(context: Context, with: SpeechRecognizer, tag: String, id: Int, done: (Boolean) -> Unit) {
+        val name = Locale.forLanguageTag(tag).displayLanguage
+        fun notice(text: String) { if (id == listenId) nativeVoice(NOTICE, text, 0f) }
+        notice("Installing $name speech…")
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            // Android 13 doesn't tell when it is done: ask now and then, for two minutes.
+            runCatching { with.triggerModelDownload(request(context, tag)) }.onFailure { return done(false) }
+            fun poll(left: Int) {
+                if (id != listenId) return
+                if (left == 0) return done(false)
+                main.postDelayed({
+                    if (id == listenId) support(context, with) { if (it != null && tag in it.installedOnDeviceLanguages) done(true) else poll(left - 1) }
+                }, 4000)
+            }
+            return poll(30)
+        }
+        val listener = object : ModelDownloadListener {
+            override fun onProgress(completedPercent: Int) = notice("Installing $name speech… $completedPercent%")
+            override fun onSuccess() = done(true)
+            // Android waits for a better moment (Wi-Fi, say); the service does without until then.
+            override fun onScheduled() = done(false)
+            override fun onError(error: Int) = done(false)
+        }
+        runCatching { with.triggerModelDownload(request(context, tag), context.mainExecutor, listener) }.onFailure { done(false) }
+    }
+
+    private fun request(context: Context, language: String?) = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+        putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+        if (language != null) putExtra(RecognizerIntent.EXTRA_LANGUAGE, language)
+        putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
+        putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+        putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+        // Room to think in the middle of a sentence; not every recogniser honours it.
+        putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2200L)
+        putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1600L)
+    }
+
+    // ---- recognising ----
+
     /** Listens for one stretch of speech. */
     fun listen(context: Context) {
+        val app = context.applicationContext
         main.post {
             release()
             hush()
-            start(context.applicationContext)
+            prepare(app) { start(app) }
         }
     }
 
     private fun start(context: Context) {
         if (way.local && !onDevice(context)) way = Way.SERVICE
         val asked = way
+        val tag = resolved?.takeIf { it.first == wanted(context).toLanguageTag() }?.second ?: wanted(context).toLanguageTag()
         val id = ++listenId
         try {
             val made = if (asked.local && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -93,18 +272,8 @@ object Voice {
             }
             recognizer = made
             made.setRecognitionListener(Listener(context, id))
-            made.startListening(
-                Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                    if (asked.language) putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault().toLanguageTag())
-                    putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
-                    putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-                    putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
-                    // Room to think in the middle of a sentence; not every recogniser honours it.
-                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2200L)
-                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1600L)
-                },
-            )
+            made.startListening(request(context, if (asked.language) tag else null))
+            nativeVoice(USING, if (asked.language) tag else "", 0f)
         } catch (e: Exception) {
             release()
             nativeVoice(LISTEN_FAILED, e.message ?: "The speech recogniser didn't start", 0f)
@@ -113,7 +282,52 @@ object Voice {
 
     /** Ends listening: with the text so far, or dropping it. */
     fun stopListening(keep: Boolean) {
+        recording = false
         main.post { if (keep) recognizer?.stopListening() else release() }
+    }
+
+    @Volatile private var recording = false
+
+    /** Records for the linked computer until [stopListening]; the sound goes to [nativeSound]. */
+    @SuppressLint("MissingPermission") // EguiActivity asks for it first
+    fun record() {
+        main.post {
+            release()
+            hush()
+            recording = true
+            thread(name = "naron-microphone") {
+                val chunk = ByteArray(RATE / 10) // 50 ms
+                val space = maxOf(AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT), chunk.size * 8)
+                val made = runCatching {
+                    AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, space)
+                }.getOrNull()
+                if (made?.state != AudioRecord.STATE_INITIALIZED) {
+                    made?.release()
+                    recording = false
+                    refuse("The microphone is in use or unavailable")
+                    return@thread
+                }
+                try {
+                    made.startRecording()
+                    nativeVoice(READY, "", 0f)
+                    while (recording) {
+                        val read = made.read(chunk, 0, chunk.size)
+                        if (read < 0) {
+                            refuse("The microphone stopped working")
+                            break
+                        }
+                        if (read > 0) nativeSound(chunk.copyOf(read))
+                    }
+                    made.stop()
+                } catch (e: IllegalStateException) {
+                    refuse("The microphone is in use or unavailable")
+                } finally {
+                    recording = false
+                    made.release()
+                    nativeVoice(RECORDED, "", 0f)
+                }
+            }
+        }
     }
 
     private fun release() {
@@ -121,6 +335,8 @@ object Voice {
         recognizer?.runCatching { destroy() }
         recognizer = null
     }
+
+    private const val RATE = 16000
 
     private class Listener(val context: Context, val id: Int) : RecognitionListener {
         private fun current() = id == listenId
@@ -158,6 +374,7 @@ object Voice {
             if (!current()) return
             release()
             // 12 and 13: the language isn't supported, or its model isn't downloaded (Android 12+).
+            if (error == 12 || error == 13) resolved = null
             val next = Way.entries.getOrNull(way.ordinal + 1)
             if ((error == 12 || error == 13) && next != null && (next.local || SpeechRecognizer.isRecognitionAvailable(context))) {
                 way = next
@@ -179,7 +396,7 @@ object Voice {
         SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT, SpeechRecognizer.ERROR_SERVER ->
             "The phone's speech service needs a connection, or an offline language pack"
         SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "The speech service is busy. Try again"
-        12, 13 -> "The speech service has no ${Locale.getDefault().displayLanguage} model"
+        12, 13 -> "The speech service doesn't know the chosen language"
         else -> "The speech service failed (error $error)"
     }
 
@@ -190,9 +407,11 @@ object Voice {
     private val waiting = ArrayDeque<String>()
     private var pending = 0
     private var utterance = 0
+    /** Plays what the linked computer said, one sound after the other. */
+    private val player = Executors.newSingleThreadExecutor()
     /** Language detection may not run on the main thread, and must keep the sentences in order. */
     private val worker = Executors.newSingleThreadExecutor()
-    private var spokenEpoch = 0
+    @Volatile private var spokenEpoch = 0
 
     private val speech = AudioAttributes.Builder()
         .setUsage(AudioAttributes.USAGE_ASSISTANT)
@@ -232,6 +451,44 @@ object Voice {
         }
     }
 
+    /** Plays 16-bit mono [pcm] after what is already queued. */
+    fun play(context: Context, pcm: ByteArray, rate: Int) {
+        val app = context.applicationContext
+        main.post {
+            audio = app.getSystemService(AudioManager::class.java)
+            pending++
+            val epoch = spokenEpoch
+            player.execute {
+                runCatching { sound(pcm, rate, epoch) }
+                main.post { finished(epoch) }
+            }
+        }
+    }
+
+    private fun sound(pcm: ByteArray, rate: Int, epoch: Int) {
+        if (epoch != spokenEpoch || pcm.size < 2) return
+        val format = AudioFormat.Builder().setSampleRate(rate).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).setEncoding(AudioFormat.ENCODING_PCM_16BIT).build()
+        val space = maxOf(AudioTrack.getMinBufferSize(rate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT), rate / 5 * 2)
+        val track = AudioTrack.Builder().setAudioAttributes(speech).setAudioFormat(format).setBufferSizeInBytes(space).build()
+        try {
+            audio?.requestAudioFocus(focus)
+            track.play()
+            main.post { if (epoch == spokenEpoch) nativeVoice(SPEAKING, "", 0f) }
+            var at = 0
+            while (at < pcm.size && epoch == spokenEpoch) {
+                val wrote = track.write(pcm, at, minOf(pcm.size - at, rate / 10 * 2))
+                if (wrote <= 0) return
+                at += wrote
+            }
+            // `stop` plays out what is buffered; it has to be waited for.
+            track.stop()
+            val until = SystemClock.uptimeMillis() + 1000
+            while (epoch == spokenEpoch && track.playbackHeadPosition < pcm.size / 2 && SystemClock.uptimeMillis() < until) Thread.sleep(20)
+        } finally {
+            track.release()
+        }
+    }
+
     /** Stops speaking and forgets what was queued. */
     fun silence() {
         main.post { hush() }
@@ -255,8 +512,9 @@ object Voice {
                 val engine = tts
                 if (engine == null || epoch != spokenEpoch) return@post
                 if (language != null && language.language != engine.voice?.locale?.language &&
-                    engine.isLanguageAvailable(language) >= TextToSpeech.LANG_AVAILABLE
+                    engine.isLanguageAvailable(language) != TextToSpeech.LANG_NOT_SUPPORTED
                 ) {
+                    // Asking for a voice that isn't there makes the engine fetch it for next time.
                     engine.language = language
                 }
                 audio?.requestAudioFocus(focus)
@@ -279,6 +537,7 @@ object Voice {
 
     private fun finished(epoch: Int) {
         if (epoch != spokenEpoch || pending == 0) return
+        nativeVoice(SAID, "", 0f)
         if (--pending == 0) {
             audio?.abandonAudioFocusRequest(focus)
             nativeVoice(SPOKEN, "", 0f)

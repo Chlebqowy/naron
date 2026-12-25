@@ -376,9 +376,12 @@ mod desktop {
     pub fn can_listen() -> bool {
         false
     }
-    pub fn start_listening() -> bool {
+    pub fn start_listening(_record: bool) -> bool {
         false
     }
+    pub fn speech_languages() {}
+    pub fn set_speech_language(_tag: &str, _install: bool) {}
+    pub fn play_sound(_pcm: &[u8], _rate: u32) {}
     pub fn stop_listening(_keep: bool) {}
     pub fn speak(_text: &str) {}
     pub fn silence() {}
@@ -843,9 +846,37 @@ mod android {
         call_bool("canListen", "()Z", &[])
     }
 
-    /// Opens the microphone (Android asks the first time); `voice::Event`s follow.
-    pub fn start_listening() -> bool {
-        call_bool("startListening", "()Z", &[])
+    /// Opens the microphone (Android asks the first time); `voice::Event`s follow. `record`: only
+    /// for its sound, which goes to `voice::push_sound`.
+    pub fn start_listening(record: bool) -> bool {
+        call_bool("startListening", "(Z)Z", &[JValue::Bool(record.into())])
+    }
+
+    /// Asks for `voice::Event::Languages`.
+    pub fn speech_languages() {
+        with_activity("speechLanguages", |env, activity| {
+            env.call_method(activity, "speechLanguages", "()V", &[])?;
+            Ok(())
+        });
+    }
+
+    /// The language the phone listens for, empty: the phone's own. `install`: fetch it now if it is
+    /// missing, not only when it is first needed.
+    pub fn set_speech_language(tag: &str, install: bool) {
+        with_activity("setSpeechLanguage", |env, activity| {
+            let tag = env.new_string(tag)?;
+            env.call_method(activity, "setSpeechLanguage", "(Ljava/lang/String;Z)V", &[JValue::Object(&tag), JValue::Bool(install.into())])?;
+            Ok(())
+        });
+    }
+
+    /// Plays 16-bit mono sound after what is already queued.
+    pub fn play_sound(pcm: &[u8], rate: u32) {
+        with_activity("playSound", |env, activity| {
+            let pcm = env.byte_array_from_slice(pcm)?;
+            env.call_method(activity, "playSound", "([BI)V", &[JValue::Object(&pcm), JValue::Int(rate as i32)])?;
+            Ok(())
+        });
     }
 
     /// Closes it: with the text so far, or dropping it.
@@ -1130,6 +1161,14 @@ mod android {
         let text = env.get_string(&text).map(String::from).unwrap_or_default();
         if let Some(event) = crate::voice::Event::from_native(kind, text, level) {
             crate::voice::push_event(event);
+            super::wake();
+        }
+    }
+
+    #[unsafe(no_mangle)]
+    extern "system" fn Java_io_github_chlebqowy_naron_Voice_nativeSound(env: JNIEnv, _class: JClass, pcm: jni::objects::JByteArray) {
+        if let Ok(pcm) = env.convert_byte_array(pcm) {
+            crate::voice::push_sound(&pcm);
             super::wake();
         }
     }

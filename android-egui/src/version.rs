@@ -3,14 +3,16 @@
 //! Cargo and npm need all of `A.B.C`, so their manifests keep it (`2.3.0`, `2.4.0+1`). Everywhere
 //! people see the version, a zero `C` is dropped (`2.3`, `2.4+1`), as is `+0`.
 
-/// Compatibility of the app with its bridge (shown as `B1`). Raise it when a change breaks that, together with
+/// Compatibility of the app with its bridge (shown as `B1`). Raise it when a change
+/// breaks that or adds a feature to it, together with
 /// `BRIDGE_COMPAT` in `bridge/server.mjs`.
-pub const BRIDGE_COMPAT: u32 = 2;
-/// Compatibility between the PC and the phone bridge side (shown as `P1`). Raise it when a change breaks that.
+pub const BRIDGE_COMPAT: u32 = 3;
+/// Compatibility between the PC and the phone bridge side (shown as `P1`). Raise it when a
+/// change breaks that or adds a feature to it.
 ///
 /// **Changing it?** Acrux (the PC app, `acrux` repo) has the same number: `PEER_COMPAT` in its
 /// `src/lib.rs`. Raise both in the same piece of work. Never change one side only.
-pub const PEER_COMPAT: u32 = 4;
+pub const PEER_COMPAT: u32 = 5;
 
 /// The shown form of a manifest version.
 pub fn display(version: &str) -> String {

@@ -155,12 +155,13 @@ These cards appear above the composer, one request at a time (the oldest first).
 - On Android, Enter adds a newline. On desktop, Enter sends.
 
 **Voice**
-- **Microphone**: while the box is empty, the send button is a microphone ("Dictate a message"). Tapping it turns the composer into the voice panel: the agent's planet with a wave that follows your voice, and the words as they are recognised.
-  - The cross drops what you said, the check puts it in the message to look over, and the arrow sends it at once. It also stops by itself after a pause and puts the text in the message.
+- **Microphone**: while the box is empty, the send button is a microphone ("Dictate a message"). Tapping it turns the composer into the voice panel: glowing threads that follow your voice, and the words as they are recognised.
+  - The cross drops what you said, the button beside it ("Auto", "EN"…) chooses the language, the check puts the text in the message to look over, and the arrow sends it at once. The phone's own recogniser also stops by itself after a pause and puts the text in the message; a linked computer listens until you tap.
   - While a turn runs, the microphone is inside the empty box instead, next to "Stop".
-  - It uses the phone's own speech recogniser (on the device where Android offers that). Without one, the button stays an ordinary send button. Android asks for the microphone the first time.
+  - A linked computer running Acrux recognises the speech, and speaks; otherwise the phone's own speech services do (on the device where Android offers that). Without either, the button stays an ordinary send button. Android asks for the microphone the first time.
 - **Loudspeaker** (button beside the image button, lit while on): switches reading replies aloud on or off. It is off at first and is remembered. Replies are read sentence by sentence as they arrive; code blocks are skipped. While a reply is being read a quiet wave runs through the box, and tapping the loudspeaker stops it.
-- Dictation and reading aloud are independent. Commands: `/dictate`, `/tts [on|off]`, `/speak`.
+- **"Speech"** (`/speech`, or the language button while dictating): **"Recognise and speak on"** ("Linked computer", which falls back to the phone, or "This phone") and the **"Language"**. A language the phone doesn't have yet is installed by its speech service (Android 13 and later), with the progress shown. The computer's speech model is chosen in Acrux with `/speech`.
+- Dictation and reading aloud are independent. Commands: `/dictate`, `/tts [on|off]`, `/speak`, `/speech`.
 
 **Drive mode and Android Auto** (Android)
 - `/drive` starts a hands-free conversation that goes on with the screen off: Naron reads the reply, then listens. `/drive` again, or saying "goodbye", ends it. Start it on the phone before driving, since Android allows the microphone only to an app that was open.

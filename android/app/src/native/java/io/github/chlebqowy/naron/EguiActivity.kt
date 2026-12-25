@@ -231,7 +231,7 @@ class EguiActivity : GameActivity() {
 
     private val microphone = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) {
-            Voice.listen(this)
+            openMicrophone()
         } else {
             nativeMicrophoneRefused()
         }
@@ -241,14 +241,30 @@ class EguiActivity : GameActivity() {
     @Suppress("unused") // called through JNI
     fun canListen(): Boolean = Voice.canListen(this)
 
+    /** The linked computer recognises; the phone only records. */
+    private var recordOnly = false
+
+    private fun openMicrophone() = if (recordOnly) Voice.record() else Voice.listen(this)
+
     /** Rust: dictate, after asking for the microphone the first time ([Voice]). */
     @Suppress("unused") // called through JNI
-    fun startListening(): Boolean {
+    fun startListening(record: Boolean): Boolean {
         runOnUiThread {
-            if (Voice.mayListen(this)) Voice.listen(this) else microphone.launch(Manifest.permission.RECORD_AUDIO)
+            recordOnly = record
+            if (Voice.mayListen(this)) openMicrophone() else microphone.launch(Manifest.permission.RECORD_AUDIO)
         }
         return true
     }
+
+    /** Rust: the languages this phone recognises; they come back through [Voice]. */
+    @Suppress("unused") // called through JNI
+    fun speechLanguages() = Voice.languages(this)
+
+    @Suppress("unused") // called through JNI
+    fun setSpeechLanguage(tag: String, install: Boolean) = Voice.setLanguage(this, tag, install)
+
+    @Suppress("unused") // called through JNI
+    fun playSound(pcm: ByteArray, rate: Int) = Voice.play(this, pcm, rate)
 
     @Suppress("unused") // called through JNI
     fun stopListening(keep: Boolean) = Voice.stopListening(keep)

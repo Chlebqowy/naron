@@ -407,6 +407,7 @@ pub const SLASH_COMMANDS: &[SlashCommand] = &[
     SlashCommand { name: "/cloud", description: "Cloud conversations (sync|save|list|next|repo|open)", hint: Some("/cloud open <id>") },
     SlashCommand { name: "/dictate", description: "Speak your message", hint: None },
     SlashCommand { name: "/tts", description: "Read replies aloud, or stop (on, off)", hint: None },
+    SlashCommand { name: "/speech", description: "Choose the speech language, and what recognises and speaks", hint: None },
     SlashCommand { name: "/speak", description: "Read the last reply aloud", hint: None },
     SlashCommand { name: "/drive", description: "Hands-free: talk and listen, screen off", hint: None },
     SlashCommand { name: "/copy", description: "Copy the last reply", hint: None },
@@ -1045,7 +1046,7 @@ impl ComposerState {
         if let Some(dictation) = props.dictation {
             self.focused = false;
             self.press = None;
-            if let Some(action) = voice_panel::show(ui, pal, content, control_h, dictation, backend) {
+            if let Some(action) = voice_panel::show(ui, pal, content, control_h, dictation) {
                 actions.push(ComposerAction::Dictation(action));
             }
             footer(ui, pal, full.width(), comp_w, folded, compact, squeezed);

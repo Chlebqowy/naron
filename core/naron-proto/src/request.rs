@@ -236,6 +236,27 @@ pub fn tasks_list(cwd: &str) -> Value {
     obj("tasks:list", json!({"cwd": cwd}))
 }
 
+/// Speech on the computer (features `hear` and `speak`; `id` is the phone's own). After `start`
+/// come `speech:heard {id, state: notice|ready|partial|final|failed, text}`; `audio` is 16 kHz mono
+/// 16-bit sound and belongs after `ready`.
+pub fn speech_start(id: u64, language: &str) -> Value {
+    obj("speech:start", json!({"id": id, "language": language}))
+}
+
+pub fn speech_audio(id: u64, pcm: &[u8]) -> Value {
+    obj("speech:audio", json!({"id": id, "data": crate::pty::encode_base64(pcm)}))
+}
+
+/// `keep`: the text so far still comes, as `final`.
+pub fn speech_stop(id: u64, keep: bool) -> Value {
+    obj("speech:stop", json!({"id": id, "keep": keep}))
+}
+
+/// Reply: `speech:said {id, rate, data}` (mono 16-bit sound) or `speech:said {id, error}`.
+pub fn speech_say(id: u64, text: &str, language: &str) -> Value {
+    obj("speech:say", json!({"id": id, "text": text, "language": language}))
+}
+
 pub fn cmd_exec(kind: &str, command: Option<&str>, args: Option<&[String]>, cwd: Option<&str>) -> Value {
     obj("cmd:exec", json!({"kind": kind, "command": command, "args": args, "cwd": cwd}))
 }

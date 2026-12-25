@@ -510,6 +510,7 @@ impl eframe::App for NaronApp {
         self.ingest_skills(&events, &ctx);
         self.ingest_completions(&events);
         self.ingest_tasks(&events, &ctx);
+        self.ingest_speech(&events);
         self.ingest_usage_analytics(&events, &ctx);
         self.handle_composer_events(&events);
         self.flow_ingest(&events);
@@ -689,6 +690,8 @@ impl eframe::App for NaronApp {
                 self.changes.open = false;
             } else if self.tasks.open {
                 self.tasks.open = false;
+            } else if self.voice.speech.open {
+                self.voice.speech.open = false;
             } else if self.workspace.open {
                 self.workspace.close();
             } else if self.auto_mode_prompt.take().is_some() {
@@ -768,6 +771,7 @@ impl eframe::App for NaronApp {
             && !self.analytics_modal(&ctx, main_screen, main_safe, &pal)
             && !self.changes_modal(&ctx, main_screen, main_safe, &pal)
             && !self.tasks_modal(&ctx, main_screen, main_safe, &pal)
+            && !self.speech_modal(&ctx, main_screen, main_safe, &pal)
             && !docked
         {
             self.sessions_drawer(&ctx, screen, safe, &pal);
@@ -954,7 +958,7 @@ impl NaronApp {
                 self.topbar_rename_focus = false;
             }
             let show_native_rename =
-                (docked || !self.drawer_open) && self.sheet.is_none() && !self.workspace.open && !self.changes.open && !self.tasks.open && !self.analytics.open && self.letter.is_none() && self.recap.is_none() && !self.composer.has_popup();
+                (docked || !self.drawer_open) && self.sheet.is_none() && !self.workspace.open && !self.changes.open && !self.tasks.open && !self.voice.speech.open && !self.analytics.open && self.letter.is_none() && self.recap.is_none() && !self.composer.has_popup();
             let col_layout = if compact {
                 egui::Layout::left_to_right(egui::Align::Center)
             } else {
@@ -1204,7 +1208,7 @@ impl NaronApp {
         ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
         let connected = self.conn.status() == Status::Connected;
         let drawer_mounted = !docked && self.drawer_mounted(ui.ctx());
-        let show_native_fields = self.sheet.is_none() && !drawer_mounted && !self.workspace.open && !self.changes.open && !self.tasks.open && !self.analytics.open && self.letter.is_none() && self.recap.is_none() && self.auto_mode_prompt.is_none() && self.snow_prompt_kind().is_none();
+        let show_native_fields = self.sheet.is_none() && !drawer_mounted && !self.workspace.open && !self.changes.open && !self.tasks.open && !self.voice.speech.open && !self.analytics.open && self.letter.is_none() && self.recap.is_none() && self.auto_mode_prompt.is_none() && self.snow_prompt_kind().is_none();
         let mut composer_actions = Vec::new();
         let mut perm_action = None;
         let mut open_file = None;
@@ -1303,7 +1307,7 @@ impl NaronApp {
                         let p = naron_proto::direct_api::ApiProvider::from_backend(agent);
                         self.settings.direct_api.entry(p).effective_model(p)
                     });
-                    let can_listen = self.voice.can_listen();
+                    let can_listen = self.voice.can_listen() || self.linked_hears();
                     let props = ComposerProps {
                         disabled: (!connected && !direct_ready) || unavailable,
                         disabled_reason,
@@ -1619,6 +1623,7 @@ impl NaronApp {
             ComposerAction::Dictate => self.dictate(ctx),
             ComposerAction::Dictation(PanelAction::Cancel) => self.end_dictation(ctx, None),
             ComposerAction::Dictation(PanelAction::Keep(then)) => self.end_dictation(ctx, Some(then)),
+            ComposerAction::Dictation(PanelAction::Language) => self.choose_language_and_resume(ctx),
             ComposerAction::Speaker if self.voice.speaking && !self.settings.read_aloud => self.silence(),
             ComposerAction::Speaker => self.set_read_aloud(!self.settings.read_aloud),
             ComposerAction::Stop => {
@@ -2121,6 +2126,7 @@ impl NaronApp {
                 "off" => self.set_read_aloud(false),
                 _ => self.toast("Usage: /tts [on|off]"),
             },
+            "/speech" => self.open_speech(),
             "/speak" => self.speak_last_reply(),
             "/drive" => self.drive(),
             "/top" => self.run_key(ctx, keyboard::Cmd::Page(-1000)),

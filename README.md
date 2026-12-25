@@ -39,7 +39,7 @@ A mobile-first Android client (60 fps native Rust/egui) and lightweight zero-nat
   - **Files**: Browse bridge files, open them in Editor, add file paths to the chat draft, run Linux programs and scripts in the Shell tab, and move files to the hidden `~/.naron-trash` directory on the bridge host.
   - **Shell**: Persistent VT100 PTYs (`/ws/tui`) with theme- and agent-synced ANSI palettes, touch keys, and scrollback.
   - **Editor**: Visual GUI editor (monospace native editing, Undo/Redo, Find, Wrap, syntax preview) with 1-tap switching to the Terminal Editor (`micro` / `$VISUAL` / `$EDITOR`).
-- **Voice**: Dictate a message and have replies read aloud as they stream, each switched from the message box, using the phone's own speech services (on the device where Android supports it).
+- **Voice**: Dictate a message and have replies read aloud as they stream, each switched from the message box, in many languages; a missing one installs itself. A linked PC running Acrux recognises and speaks for the phone, otherwise the phone's own speech services do.
 - **Drive mode and Android Auto**: Talk with the agent hands-free and without text (`/drive`), with spoken commands such as "status", "stop" or "approve". Messages can be answered from the notification or by voice in the car.
 - **Claude Remote Control (`claude rc`)**: Start/stop `claude remote-control` on a supported PC bridge or join an existing session via `/rc <link>`.
 - **Cloud Conversations & Config Sync**: Multi-location Git conversation sync (`~/.naron-cloud`) and cross-agent instruction/config sync (`CLAUDE.md` / `GEMINI.md` / `AGENTS.md`).
@@ -115,12 +115,12 @@ Development previews use a `-pre` suffix, for example `3.3.0-pre` in Cargo and n
 
 The biggest change in a release decides which part goes up, and the parts after it reset to zero. `A.B` is always written; a zero `C` or `D` is left out: `3.0`, `2.4`, `2.4+1`, `2.4.1`, `2.4.1+3`. Releases up to 2.2.1 were numbered before this scheme.
 
-Compatibility has its own two numbers, separate from the version. Each goes up only when that compatibility breaks. They are shown in Settings → About.
+Compatibility has its own two numbers, separate from the version. Each goes up by one when that connection breaks or gains features; a difference never blocks connecting, it tells you which side to update. They are shown in Settings → About.
 
 | Number | Raise it when | Defined in |
 |---|---|---|
-| `B` | The app and bridge compatibility breaks | `BRIDGE_COMPAT` in `android-egui/src/version.rs` and `bridge/server.mjs` |
-| `P` | The PC/phone bridge compatibility breaks | `PEER_COMPAT` in `android-egui/src/version.rs` **and** in `src/lib.rs` of the Acrux repo (always the same number) |
+| `B` | The connection between app and bridge breaks or gains a feature | `BRIDGE_COMPAT` in `android-egui/src/version.rs` and `bridge/server.mjs` |
+| `P` | The PC/phone link breaks or gains a feature | `PEER_COMPAT` in `android-egui/src/version.rs` **and** in `src/lib.rs` of the Acrux repo (always the same number) |
 
 ## Bridge
 The app can connect to a PC. You can either connect with the unreleased Sol app, with claude rc or like this

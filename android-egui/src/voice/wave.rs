@@ -1,12 +1,20 @@
-//! The voice wave: three ribbons in the agent's colours that carry the loudness of the voice
-//! outwards from the planet in the middle, so you see what you just said travel away.
-//! App-independent; Acrux keeps the same file (`src/ui/voice/wave.rs`): change both.
+//! The voice on screen: sheets of glowing silk threads in the agent's colours, woven through a
+//! bright core. What you say runs outwards from the core, swells the sheets as it passes and, on
+//! louder syllables, throws sparks. App-independent; Acrux keeps the same file
+//! (`src/ui/voice/wave.rs`): change both.
 
+use super::mix;
 use egui::{Color32, Mesh, Painter, Pos2, Rect, Shape, pos2};
 use std::collections::VecDeque;
 
 /// Seconds the voice takes from the middle to an edge.
 const TRAVEL: f32 = 0.9;
+/// Seconds a spark lives.
+const SPARK: f32 = 1.3;
+/// Seconds between the moments that may throw sparks.
+const SPARK_STEP: f64 = 0.04;
+/// Threads in each colour's sheet of silk.
+const THREADS: usize = 7;
 
 /// The loudness of the last moments.
 #[derive(Debug, Clone, Default)]
@@ -21,7 +29,7 @@ impl Wave {
         // Recognisers report in jumps: rise at once, fall softly.
         let last = self.levels.back().map_or(0.0, |&(_, l)| l);
         self.levels.push_back((time, if level > last { level } else { last + (level - last) * 0.35 }));
-        while self.levels.front().is_some_and(|&(t, _)| time - t > f64::from(TRAVEL) * 1.5) {
+        while self.levels.front().is_some_and(|&(t, _)| time - t > f64::from(SPARK) + 0.2) {
             self.levels.pop_front();
         }
     }
@@ -55,53 +63,129 @@ pub struct Look {
     pub drift: f64,
 }
 
-/// Paints the ribbons over `rect`, spreading from `centre`.
+/// A steady number from 0 to 1 for `seed`.
+fn random(seed: u64) -> f32 {
+    let mut z = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    ((z ^ (z >> 31)) >> 40) as f32 / (1u64 << 24) as f32
+}
+
+/// `colour` at `amount`: on dark themes mostly added to what is behind it.
+fn light(colour: Color32, amount: f32, look: &Look) -> Color32 {
+    let c = colour.gamma_multiply((amount * look.strength).clamp(0.0, 1.0));
+    if look.light { c } else { Color32::from_rgba_premultiplied(c.r(), c.g(), c.b(), c.a() / 4) }
+}
+
+/// A soft ellipse, brightest in the middle.
+fn glow(mesh: &mut Mesh, centre: Pos2, radius: egui::Vec2, colour: Color32) {
+    const SIDES: u32 = 28;
+    let base = mesh.vertices.len() as u32;
+    mesh.colored_vertex(centre, colour);
+    for (ring, shade) in [(0.45, colour.gamma_multiply(0.38)), (1.0, Color32::TRANSPARENT)] {
+        for i in 0..SIDES {
+            let (sin, cos) = (i as f32 / SIDES as f32 * std::f32::consts::TAU).sin_cos();
+            mesh.colored_vertex(centre + egui::vec2(cos * radius.x, sin * radius.y) * ring, shade);
+        }
+    }
+    for i in 0..SIDES {
+        let (a, b) = (base + 1 + i, base + 1 + (i + 1) % SIDES);
+        mesh.add_triangle(base, a, b);
+        mesh.add_triangle(a, a + SIDES, b);
+        mesh.add_triangle(b, a + SIDES, b + SIDES);
+    }
+}
+
+/// Paints the voice over `rect`, spreading from `centre`.
 pub fn paint(painter: &Painter, rect: Rect, centre: Pos2, wave: &Wave, time: f64, look: &Look) {
     if !rect.is_positive() || look.strength <= 0.0 {
         return;
     }
-    let steps = (rect.width() / 5.0).ceil().clamp(16.0, 160.0) as usize;
-    let room = (centre.y - rect.top()).min(rect.bottom() - centre.y).max(1.0);
     let mut mesh = Mesh::default();
-    for (i, colour) in look.colours.into_iter().enumerate() {
-        let k = i as f32;
-        let other = look.colours[(i + 1) % 3];
-        let phase = |x: f32, speed: f32| x - (look.drift * f64::from(speed)).rem_euclid(std::f64::consts::TAU) as f32;
-        let mut previous: Option<u32> = None;
-        for step in 0..=steps {
+    let now = wave.at(time);
+    let room = (centre.y - rect.top()).min(rect.bottom() - centre.y).max(1.0);
+    let reach = |side: f32| if side < 0.0 { centre.x - rect.left() } else { rect.right() - centre.x }.max(1.0);
+    let phase = |speed: f32| (look.drift * f64::from(speed)).rem_euclid(std::f64::consts::TAU) as f32;
+
+    // The air around the core lights up with the voice.
+    let wide = rect.width() * (0.16 + 0.24 * now);
+    glow(&mut mesh, centre, egui::vec2(wide, room * (0.7 + 0.3 * now)), light(look.colours[1], 0.10 + 0.34 * now, look));
+
+    // The sheets: every thread of one is the same curve at another height, so they meet in knots
+    // that wander and open into folds between them.
+    let steps = (rect.width() / 6.0).ceil().clamp(16.0, 140.0) as usize;
+    let columns: Vec<(f32, f32, f32, f32)> = (0..=steps)
+        .map(|step| {
             let x = rect.left() + rect.width() * step as f32 / steps as f32;
-            let side = x - centre.x;
-            let reach = if side < 0.0 { centre.x - rect.left() } else { rect.right() - centre.x }.max(1.0);
-            let far = (side / reach).abs().min(1.0);
+            let side = (x - centre.x) / reach(x - centre.x);
+            let far = side.abs().min(1.0);
             let level = wave.at(time - f64::from(far * TRAVEL));
-            let envelope = (1.0 - far * far).max(0.0).powf(1.2);
-            let amp = room * envelope * (0.10 + 0.62 * level);
-            // Outward on both sides: the phase falls with the distance.
-            let bend = phase(side.hypot(20.0) / (26.0 + 9.0 * k) + k * 2.1, 3.2 + 0.7 * k).sin();
-            let y = centre.y + bend * amp * (1.0 - 0.18 * k);
-            let swell = 0.65 + 0.35 * phase(side / 41.0 + k * 1.3, 1.1).cos();
-            let half = 1.6 + room * envelope * (0.05 + 0.26 * level) * swell;
-            let blend = 0.5 + 0.5 * (side / reach);
-            let mut c = crate::voice::mix(colour, other, blend);
-            c = c.gamma_multiply(look.strength * envelope * if look.light { 0.62 } else { 0.55 + 0.25 * level });
-            if !look.light {
-                c = Color32::from_rgba_premultiplied(c.r(), c.g(), c.b(), c.a() / 3);
-            }
-            let base = mesh.vertices.len() as u32;
-            // A soft body around a bright spine.
-            let faint = c.gamma_multiply(0.35);
-            for (dy, col) in [(-half * 1.9, Color32::TRANSPARENT), (-half * 0.5, faint), (0.0, c), (half * 0.5, faint), (half * 1.9, Color32::TRANSPARENT)] {
-                mesh.colored_vertex(pos2(x, y + dy), col);
-            }
-            if let Some(p) = previous {
-                for row in 0..4 {
-                    mesh.add_triangle(p + row, p + row + 1, base + row);
-                    mesh.add_triangle(p + row + 1, base + row + 1, base + row);
+            (x, side, level, (1.0 - far * far).max(0.0).powf(1.1))
+        })
+        .collect();
+    for (sheet, colour) in look.colours.into_iter().enumerate() {
+        let k = sheet as f32;
+        let other = look.colours[(sheet + 1) % 3];
+        let (run, turn) = (phase(3.4 - 0.7 * k), phase(0.7 + 0.23 * k));
+        for thread in 0..THREADS {
+            let height = 1.0 - 2.0 * thread as f32 / (THREADS - 1) as f32;
+            let edge = height.abs();
+            let mut previous: Option<u32> = None;
+            for &(x, side, level, envelope) in &columns {
+                let away = (x - centre.x).hypot(18.0);
+                let fold = (away / (30.0 + 11.0 * k) - run + k * 2.1).sin();
+                let twist = ((x - centre.x) / (64.0 + 17.0 * k) + turn + k * 1.9 + height * 0.55).cos();
+                let amp = room * envelope * (0.13 + 0.80 * level);
+                let y = centre.y + amp * (0.52 * fold + 0.48 * height * twist);
+                // Threads catch the light where the sheet turns towards you.
+                let shine = 0.35 + 0.65 * (1.0 - twist.abs());
+                let amount = envelope * (0.26 + 0.60 * level) * shine * (1.0 - 0.45 * edge);
+                let c = light(mix(colour, other, 0.5 + 0.5 * side), amount, look);
+                let half = 0.9 + 0.7 * level;
+                let base = mesh.vertices.len() as u32;
+                mesh.colored_vertex(pos2(x, y - half), Color32::TRANSPARENT);
+                mesh.colored_vertex(pos2(x, y), c);
+                mesh.colored_vertex(pos2(x, y + half), Color32::TRANSPARENT);
+                if let Some(p) = previous {
+                    for row in 0..2 {
+                        mesh.add_triangle(p + row, p + row + 1, base + row);
+                        mesh.add_triangle(p + row + 1, base + row + 1, base + row);
+                    }
                 }
+                previous = Some(base);
             }
-            previous = Some(base);
         }
     }
+
+    // Sparks, each from the moment it was said.
+    let last = (time / SPARK_STEP) as i64;
+    for moment in last - (f64::from(SPARK) / SPARK_STEP) as i64..=last {
+        let born = moment as f64 * SPARK_STEP;
+        let level = wave.at(born);
+        let age = (time - born) as f32 / SPARK;
+        if level < 0.28 || !(0.0..1.0).contains(&age) {
+            continue;
+        }
+        for one in 0..2u64 {
+            let r = |n: u64| random((moment as u64).wrapping_mul(16).wrapping_add(one * 8 + n));
+            if r(0) > level {
+                continue;
+            }
+            let side = if one == 0 { -1.0 } else { 1.0 };
+            let far = (1.0 - (1.0 - age).powf(1.8)) * (0.25 + 0.70 * r(1));
+            let up = (2.0 * r(2) - 1.0) * (0.15 + 0.80 * age) * (0.4 + 0.6 * level);
+            let at = pos2(centre.x + side * far * reach(side), centre.y + up * room * 0.95);
+            let bright = level * (1.0 - age).powf(1.4) * (age * 9.0).min(1.0);
+            let tint = mix(look.colours[(r(3) * 2.99) as usize], Color32::WHITE, if look.light { 0.0 } else { 0.45 });
+            let size = 1.6 + 2.6 * r(4) * level;
+            glow(&mut mesh, at, egui::Vec2::splat(size), light(tint, bright, look));
+        }
+    }
+
+    // The core: a small hot point that flares sideways.
+    let hot = if look.light { look.colours[0] } else { mix(look.colours[1], Color32::WHITE, 0.72) };
+    glow(&mut mesh, centre, egui::vec2(14.0 + 70.0 * now, 2.0 + 2.5 * now), light(hot, 0.35 + 0.5 * now, look));
+    glow(&mut mesh, centre, egui::Vec2::splat(5.0 + 11.0 * now), light(hot, 0.55 + 0.45 * now, look));
     painter.with_clip_rect(rect.intersect(painter.clip_rect())).add(Shape::mesh(mesh));
 }
 
@@ -122,5 +206,6 @@ mod tests {
         w.push(9.0, 0.5);
         assert_eq!(w.levels.len(), 1, "old levels go");
         assert!(Wave::speaking(5.0).at(4.7) > 0.0);
+        assert!((0..100).map(random).all(|r| (0.0..1.0).contains(&r)));
     }
 }
