@@ -88,6 +88,7 @@ object HandsFree {
             val screens = car
             when {
                 !Voice.mayListen(context) -> Voice.refuse("Naron may not use the microphone yet")
+                screens?.simulator?.idle == true -> Voice.stopListening(false)
                 screens != null && CarMicrophone.usable -> Voice.listen(context, carMode = true) { screens.simulator.take() ?: CarMicrophone.open(screens.carContext) }
                 else -> Voice.listen(context, carMode = true)
             }

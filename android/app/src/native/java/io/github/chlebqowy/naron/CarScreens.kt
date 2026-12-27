@@ -58,7 +58,11 @@ class CarScreens(val carContext: CarContext) : SurfaceCallback, CarTaps {
     }
 
     // A redraw, reconnect or replacement surface must never undo a manual pause.
-    internal val simulator = CarSimulator(carContext) { if (visible && HandsFree.blocked.isEmpty()) talk() }
+    internal val simulator = CarSimulator(carContext) { words ->
+        if (visible && HandsFree.blocked.isEmpty()) {
+            if (words == null) talk() else press(HandsFree.SAID, words)
+        }
+    }
     private var visible = false
     private var startPending = false
     private var ownsDrive = false
