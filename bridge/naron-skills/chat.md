@@ -164,9 +164,9 @@ These cards appear above the composer, one request at a time (the oldest first).
 - Dictation and reading aloud are independent. Commands: `/dictate`, `/tts [on|off]`, `/speak`, `/speech`.
 
 **Drive mode and Android Auto** (Android)
-- `/drive` starts a hands-free conversation that goes on with the screen off: Naron reads the reply, then listens. `/drive` again, or saying "goodbye", ends it. Start it on the phone before driving, since Android allows the microphone only to an app that was open.
-- Say what you want done, or a command (in English, as the whole phrase): "status", "repeat", "stop", "approve", "deny", "new chat", "next chat", "previous chat", "switch to Claude", "help", "goodbye".
-- In Android Auto, Naron is among the media apps with a "Talk" item and buttons; it never shows the conversation. A Naron that wasn't installed from Google Play appears only after "Unknown sources" is turned on in Android Auto's developer settings.
+- Finish setup on the phone and do `/drive` to allow microphone access. Say "goodbye" to end the conversation.
+- Android Auto shows the chat and a microphone dock. Sessions becomes Stop while working. Choose a provider, model or effort by voice or on screen. Say "repeat" to hear the reply again.
+- Car prompts require a read-only bridge and can use web tools. Say "deny" to reject a request. Approve only on the phone.
 - Chats through a Direct API key aren't covered.
 
 **While a turn runs**

@@ -393,14 +393,46 @@ impl NaronApp {
 
     /// `/drive`: a hands-free conversation that goes on with the screen off, also through the car.
     pub(crate) fn drive(&mut self) {
-        if car::engaged() {
+        if car::driving() {
             car::press(car::Button::Quit, || None);
             self.toast("Drive mode is off");
         } else if platform::start_drive_mode() {
             self.end_dictation_quietly();
-            self.toast("Drive mode is on: just talk. Say help for commands");
         } else {
             self.toast("Drive mode needs a phone");
+        }
+    }
+
+    /// While `/drive` is on: what it does, over the view.
+    pub(crate) fn drive_notice(&mut self, ui: &mut egui::Ui, pal: &crate::style::Palette) {
+        if !car::driving() {
+            return;
+        }
+        // It runs on its own thread, which doesn't wake the window.
+        ui.ctx().request_repaint_after(std::time::Duration::from_millis(250));
+        let view = car::view().unwrap_or_default();
+        let status = if view.status.is_empty() { "Starting…" } else { &view.status };
+        let body = if !view.saying.is_empty() {
+            format!("{status}\nYou: {}", crate::notify::clip(&view.saying))
+        } else if !view.reply.is_empty() && !view.status.starts_with("Listening") {
+            format!("{status}\n{}", crate::notify::clip(&view.reply))
+        } else if view.heard.is_empty() {
+            format!("{status}\nSay help for the spoken commands.")
+        } else {
+            format!("{status}\nYou: {}", crate::notify::clip(&view.heard))
+        };
+        let title = if view.title.is_empty() { "Drive mode".to_owned() } else { format!("Drive mode · {}", crate::notify::clip(&view.title)) };
+        let (mut talk, mut end) = (false, false);
+        crate::keep_running::notice_card(ui, pal, pal.agent[0], crate::style::Icon::Mic, &title, &body, |ui| {
+            use crate::style::{ButtonKind, button};
+            talk = button(ui, ButtonKind::Primary, None, if view.talking { "Be quiet" } else { "Talk" }, pal, true).clicked();
+            end = button(ui, ButtonKind::Ghost, None, "End", pal, true).clicked();
+        });
+        if talk {
+            car::press(if view.talking { car::Button::Pause } else { car::Button::Talk }, || None);
+        }
+        if end {
+            self.drive();
         }
     }
 

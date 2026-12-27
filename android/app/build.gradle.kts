@@ -90,12 +90,12 @@ val copyNaronFonts by tasks.registering(Copy::class) {
 // bash on the phone) and a build tag `<bridge version>-<content hash>`: deterministic, and it
 // changes whenever a file does, which is what makes the app push an update to Termux.
 val bridgeFiles = listOf(
-    "package.json", "server.mjs", "skills.mjs", "title.mjs", "config-host.mjs", "telemetry.mjs", "session-flow.mjs", "images.mjs", "news.mjs", "recap.mjs", "shell-tools.mjs", "forge.mjs", "bwrap.mjs", "pty-helper.py", "termux-setup.sh", "naron-setup-lib.sh",
+    "package.json", "server.mjs", "skills.mjs", "title.mjs", "config-host.mjs", "telemetry.mjs", "session-flow.mjs", "images.mjs", "news.mjs", "recap.mjs", "read-only.mjs", "shell-tools.mjs", "forge.mjs", "bwrap.mjs", "pty-helper.py", "termux-setup.sh", "naron-setup-lib.sh",
     "install-agy.sh", "install-claude.sh", "install-codex.sh", "install-kimi.sh",
 )
 val bundleBridge by tasks.registering {
     val src = rootProject.file("../bridge")
-    inputs.files(bridgeFiles.map { src.resolve(it) } + listOf("tls-identity.mjs", "storage.mjs", "skills.mjs", "title.mjs", "config-host.mjs", "session-flow.mjs", "images.mjs", "news.mjs", "recap.mjs", "shell-tools.mjs", "forge.mjs", "bwrap.mjs", "telemetry.mjs").map { src.resolve(it) })
+    inputs.files(bridgeFiles.map { src.resolve(it) } + listOf("tls-identity.mjs", "storage.mjs", "skills.mjs", "title.mjs", "config-host.mjs", "session-flow.mjs", "images.mjs", "news.mjs", "recap.mjs", "read-only.mjs", "shell-tools.mjs", "forge.mjs", "bwrap.mjs", "telemetry.mjs").map { src.resolve(it) })
     inputs.dir(src.resolve("naron-skills"))
     inputs.dir(src.resolve("bwrap"))
     outputs.dir(naronBridgeAssets)
@@ -161,6 +161,10 @@ val bundleBridge by tasks.registering {
                     .filterNot { it.startsWith("import ") }
                     .joinToString("\n")
                     .replace("export async function ", "async function ")
+                val readOnlyImport = Regex("import \\{[^}]*\\} from './read-only.mjs';").find(source)!!.value
+                val readOnly = src.resolve("read-only.mjs").readText()
+                    .replace("export function ", "function ")
+                    .replace("export const ", "const ")
                 val shellToolsImport = Regex("import \\{[^}]*\\} from './shell-tools.mjs';").find(source)!!.value
                 val shellTools = src.resolve("shell-tools.mjs").readText().lineSequence()
                     .filterNot { it.startsWith("import ") }
@@ -207,6 +211,7 @@ val bundleBridge by tasks.registering {
                     .replace(imagesImport, images)
                     .replace(newsImport, news)
                     .replace(recapImport, "import readline from 'node:readline';\nimport zlib from 'node:zlib';\n$recap")
+                    .replace(readOnlyImport, readOnly)
                     .replace(shellToolsImport, shellTools)
                     .replace(forgeImport, forge)
                     .replace(bwrapImport, bwrap)
@@ -231,7 +236,12 @@ dependencies {
     // EguiActivity (native flavor). Must match android-activity 0.6.1 (via eframe 0.37 /
     // winit 0.30): 4.4.0, and never enable its prefab C++ glue (android-activity brings its own).
     "nativeImplementation"("androidx.games:games-activity:4.4.0")
-    // Android Auto and media buttons (CarService): the supported browser service (Apache-2.0).
+    // Android Auto's screens and microphone (NaronCarAppService), Apache-2.0.
+    "nativeImplementation"("androidx.car.app:app:1.7.0")
+    "nativeImplementation"("androidx.car.app:app-projected:1.7.0")
+    // The car library brings all of Guava, which replaces the one class CameraX is compiled against.
+    "nativeCompileOnly"("com.google.guava:guava:31.1-android")
+    // A headset's buttons in drive mode (DriveService), Apache-2.0.
     "nativeImplementation"("androidx.media:media:1.7.0")
     // The QR scanner for pairing (ScannerActivity): CameraX (Apache-2.0, no Google Play services)
     // and ZXing's decoder (Apache-2.0), both fine for F-Droid. The camera is asked for only there.

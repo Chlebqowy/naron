@@ -556,6 +556,60 @@ pub fn pick_variant<'a>(group: &'a EffortGroup, effort: &str) -> &'a str {
     &group.variants[mid].1
 }
 
+/// The models to choose from, and what is chosen: the composer's and the car's pills and menus.
+pub struct ModelChoice {
+    /// Live from the bridge, else the registry fallback.
+    pub raw: Vec<ModelOption>,
+    pub grouped: GroupedModels,
+    /// The chosen model's effort group, by its base.
+    pub group: Option<String>,
+    pub efforts: Vec<String>,
+    pub effort: String,
+    pub label: String,
+    /// The chosen option's id.
+    pub selected: String,
+}
+
+impl ModelChoice {
+    pub fn new(backend: Backend, unavailable: bool, available: &[ModelInfo], model: &str, effort: &str) -> Self {
+        let raw = build_raw_models(backend, unavailable, available, model);
+        let grouped = group_by_effort(&raw);
+        let variant = grouped.variant_of.get(model);
+        let group = grouped.groups.get(variant.map_or(model, |v| v.base.as_str()));
+        let selected_raw = raw.iter().find(|m| m.id == model);
+        let efforts: Vec<String> = if let Some(g) = group {
+            g.variants.iter().map(|(e, _)| e.clone()).collect()
+        } else if let Some(raw) = selected_raw
+            && !raw.efforts.is_empty()
+        {
+            raw.efforts.clone()
+        } else if !grouped.groups.is_empty() {
+            Vec::new()
+        } else {
+            default_efforts_for(backend).map(|list| list.iter().map(|s| (*s).to_owned()).collect()).unwrap_or_default()
+        };
+        let effort = variant.map_or(effort, |v| v.effort.as_str()).to_owned();
+        let label = group
+            .map(|g| g.label.as_str())
+            .or_else(|| selected_raw.map(|m| m.label.as_str()))
+            .filter(|s| !s.is_empty())
+            .unwrap_or(model)
+            .to_owned();
+        let selected = group.map_or_else(|| model.to_owned(), |g| g.base.clone());
+        let group = group.map(|g| g.base.clone());
+        Self { group, efforts, effort, label, selected, raw, grouped }
+    }
+
+    pub fn options(&self) -> &[ModelOption] {
+        if self.grouped.groups.is_empty() { &self.raw } else { &self.grouped.options }
+    }
+
+    /// The model behind an option, at the chosen effort where it comes in several.
+    pub fn model_of(&self, option: &str) -> String {
+        self.grouped.groups.get(option).map_or(option, |g| pick_variant(g, &self.effort)).to_owned()
+    }
+}
+
 // --- Composer state & UI ---
 
 /// `--space-1` / `--space-2` / `--space-3`.
@@ -824,32 +878,10 @@ impl ComposerState {
         let current_model_id = self.selected_model(backend, props.session_model).to_owned();
         let current_effort_pref = props.session_effort.unwrap_or(&self.effort_pref).to_owned();
 
-        // Raw model list (live from the bridge, else the registry fallback)
-        let raw_models = build_raw_models(backend, props.agent_unavailable, props.available_models, &current_model_id);
-        let grouped = group_by_effort(&raw_models);
+        let ModelChoice { raw: raw_models, grouped, group, efforts, effort: current_effort, label: model_label, selected: selected_option_id } =
+            ModelChoice::new(backend, props.agent_unavailable, props.available_models, &current_model_id, &current_effort_pref);
+        let group = group.and_then(|base| grouped.groups.get(&base));
         let model_options: &[ModelOption] = if grouped.groups.is_empty() { &raw_models } else { &grouped.options };
-        let variant = grouped.variant_of.get(&current_model_id);
-        let group = grouped.groups.get(variant.map_or(current_model_id.as_str(), |v| v.base.as_str()));
-        let selected_raw = raw_models.iter().find(|m| m.id == current_model_id);
-        let efforts: Vec<String> = if let Some(g) = group {
-            g.variants.iter().map(|(e, _)| e.clone()).collect()
-        } else if let Some(raw) = selected_raw
-            && !raw.efforts.is_empty()
-        {
-            raw.efforts.clone()
-        } else if !grouped.groups.is_empty() {
-            Vec::new()
-        } else {
-            default_efforts_for(backend).map(|list| list.iter().map(|s| (*s).to_owned()).collect()).unwrap_or_default()
-        };
-        let current_effort = variant.map_or(current_effort_pref.as_str(), |v| v.effort.as_str()).to_owned();
-        let model_label = group
-            .map(|g| g.label.as_str())
-            .or_else(|| selected_raw.map(|m| m.label.as_str()))
-            .filter(|s| !s.is_empty())
-            .unwrap_or(&current_model_id)
-            .to_owned();
-        let selected_option_id = group.map_or(current_model_id.clone(), |g| g.base.clone());
 
         let now_ms = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs_f64() * 1000.0;
         let usage_view = describe_usage(backend, agent_full_name(backend), props.limits, props.usage, now_ms);

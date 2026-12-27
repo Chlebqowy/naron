@@ -349,15 +349,15 @@ class EguiActivity : GameActivity() {
     @Suppress("unused") // called through JNI
     fun showNotification(id: Int, title: String, body: String, session: String) = AgentMessages.show(this, id, title, body, session)
 
-    /** Rust: hands-free conversation that goes on in the background ([CarService]). */
+    /** Rust: hands-free conversation that goes on in the background ([DriveService]). */
     @Suppress("unused") // called through JNI
     fun startDriveMode(): Boolean {
-        runOnUiThread { if (Voice.mayListen(this)) CarService.drive(this) else driveMicrophone.launch(Manifest.permission.RECORD_AUDIO) }
+        runOnUiThread { if (Voice.mayListen(this)) DriveService.drive(this) else driveMicrophone.launch(Manifest.permission.RECORD_AUDIO) }
         return true
     }
 
     private val driveMicrophone = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) CarService.drive(this) else nativeMicrophoneRefused()
+        if (granted) DriveService.drive(this) else nativeMicrophoneRefused()
     }
 
     /** Keys the app took on press, so their release is swallowed too. */

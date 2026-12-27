@@ -2645,6 +2645,7 @@ fn custom_surface(c: &CustomPalette) -> Option<(Color32, Color32)> {
 }
 
 /// `THEME_NAME` (Drawer.tsx).
+#[cfg(test)]
 fn theme_name(t: ThemeMode) -> &'static str {
     match t {
         ThemeMode::Dark => "Naron",
@@ -2722,7 +2723,7 @@ fn mask_url(url: &str) -> String {
 }
 
 /// `relativeTime(ts)` (ms since the epoch).
-fn relative_time(ts: f64) -> String {
+pub(crate) fn relative_time(ts: f64) -> String {
     if ts <= 0.0 {
         return String::new();
     }

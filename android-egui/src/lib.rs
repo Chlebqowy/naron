@@ -1358,6 +1358,7 @@ impl NaronApp {
             }
             ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
             self.keep_running_notice(ui, pal);
+            self.drive_notice(ui, pal);
             if self.active_tab == ViewTab::Chat && !self.chat.has_messages() && !self.chat.needs_feedback() {
                 self.news_notice(ui, pal);
             }

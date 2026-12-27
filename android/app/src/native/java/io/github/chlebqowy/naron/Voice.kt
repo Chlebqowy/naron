@@ -26,6 +26,7 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import android.util.Log
 import android.view.textclassifier.TextClassificationManager
 import android.view.textclassifier.TextLanguage
 import androidx.annotation.RequiresApi
@@ -39,7 +40,7 @@ import kotlin.concurrent.thread
  * the microphone or the loudspeaker is tapped; a missing language is then installed by the phone's
  * own speech service. When the linked computer does the work, this only records ([record]) and
  * plays ([play]). What happens goes to Rust (`android-egui/src/voice.rs`) through [nativeVoice];
- * [CarService] uses the same object.
+ * [HandsFree] uses the same object.
  */
 object Voice {
     init {
@@ -249,12 +250,19 @@ object Voice {
 
     // ---- recognising ----
 
-    /** Listens for one stretch of speech. */
-    fun listen(context: Context) {
+    /** Another microphone than the phone's, while one is listened to. */
+    private var source: (() -> CarMicrophone.Sound)? = null
+    private var sound: CarMicrophone.Sound? = null
+    private var retries = 0
+
+    /** Listens for one stretch of speech, with the phone's microphone or [from] another. */
+    fun listen(context: Context, from: (() -> CarMicrophone.Sound)? = null) {
         val app = context.applicationContext
         main.post {
             release()
             hush()
+            source = from
+            retries = 0
             prepare(app) { start(app) }
         }
     }
@@ -272,12 +280,23 @@ object Voice {
             }
             recognizer = made
             made.setRecognitionListener(Listener(context, id))
-            made.startListening(request(context, if (asked.language) tag else null))
+            made.startListening(request(context, if (asked.language) tag else null).also(::hearSource))
             nativeVoice(USING, if (asked.language) tag else "", 0f)
         } catch (e: Exception) {
             release()
             nativeVoice(LISTEN_FAILED, e.message ?: "The speech recogniser didn't start", 0f)
         }
+    }
+
+    /** Lets the recogniser hear [source] instead of the phone's microphone. */
+    private fun hearSource(request: Intent) {
+        val from = source ?: return
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        val opened = from().also { sound = it }
+        request.putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, opened.fd)
+        request.putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1)
+        request.putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, AudioFormat.ENCODING_PCM_16BIT)
+        request.putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE, RATE)
     }
 
     /** Ends listening: with the text so far, or dropping it. */
@@ -334,6 +353,8 @@ object Voice {
         listenId++
         recognizer?.runCatching { destroy() }
         recognizer = null
+        sound?.close()
+        sound = null
     }
 
     private const val RATE = 16000
@@ -381,6 +402,14 @@ object Voice {
                 start(context)
                 return
             }
+            // The service was busy closing the last recogniser (11: it hung up): a moment later it works.
+            if (error in listOf(SpeechRecognizer.ERROR_CLIENT, SpeechRecognizer.ERROR_RECOGNIZER_BUSY, 11) && retries < 3) {
+                retries++
+                val again = listenId
+                main.postDelayed({ if (again == listenId) start(context) }, 400L * retries)
+                return
+            }
+            Log.w("Naron", "speech recognition failed: $error ($way)")
             when (error) {
                 SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> nativeVoice(HEARD_NOTHING, "", 0f)
                 else -> nativeVoice(LISTEN_FAILED, reason(error), 0f)

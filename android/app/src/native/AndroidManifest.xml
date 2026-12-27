@@ -13,7 +13,11 @@
         </intent>
     </queries>
 
-    <!-- Drive mode (CarService): listens and speaks with the screen off, only while it is on. -->
+    <!-- The app's own background in the car (CarScreens). -->
+    <uses-permission android:name="androidx.car.app.NAVIGATION_TEMPLATES" />
+    <uses-permission android:name="androidx.car.app.ACCESS_SURFACE" />
+
+    <!-- Drive mode (DriveService): listens and speaks with the screen off, only while it is on. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
@@ -33,17 +37,30 @@
         <meta-data
             android:name="com.google.android.gms.car.application"
             android:resource="@xml/automotive_app_desc" />
-        <!-- Android Auto and drive mode. Exported for the car; CarService.onGetRoot decides who gets in. -->
+        <meta-data
+            android:name="androidx.car.app.minCarApiLevel"
+            android:value="5" />
+        <meta-data
+            android:name="androidx.car.app.theme"
+            android:resource="@style/CarTheme" />
+        <!-- Android Auto. Exported for the car; its HostValidator decides who gets in. Google has no
+             category for agents, and only this one and weather may draw a background without taking
+             the map's place. -->
         <service
-            android:name=".CarService"
+            android:name=".NaronCarAppService"
             android:exported="true"
-            android:foregroundServiceType="microphone|mediaPlayback"
             android:icon="${naronIcon}"
             android:label="${naronLabel}">
             <intent-filter>
-                <action android:name="android.media.browse.MediaBrowserService" />
+                <action android:name="androidx.car.app.CarAppService" />
+                <category android:name="androidx.car.app.category.POI" />
             </intent-filter>
         </service>
+        <!-- Drive mode on the phone. -->
+        <service
+            android:name=".DriveService"
+            android:exported="false"
+            android:foregroundServiceType="microphone|mediaPlayback" />
         <!-- Replies to a message notification. -->
         <receiver
             android:name=".MessageReceiver"

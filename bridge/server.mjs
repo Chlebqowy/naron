@@ -36,6 +36,7 @@ import {
 } from './images.mjs';
 import { newsArgs, newsLetter, newsRecap, newsUpdate, newsLatest, newsAgyNuxes } from './news.mjs';
 import { recapStats } from './recap.mjs';
+import { readOnlyAllows, readOnlyClaudeArgs, readOnlyCodexArgs, readOnlyRefusal } from './read-only.mjs';
 import { shellToolsComplete, shellToolsFolder, shellToolsTasks } from './shell-tools.mjs';
 import { forgeCall, forgeRepo } from './forge.mjs';
 import {
@@ -47,7 +48,7 @@ const storage = migrateStorage();
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 // App <-> bridge compatibility, shown as `B1`. Raise it together with BRIDGE_COMPAT in
 // android-egui/src/version.rs when a change breaks it or adds a feature to it.
-const BRIDGE_COMPAT = 4;
+const BRIDGE_COMPAT = 5;
 // From package.json next to this file, so the version reported in `hello` can't drift from the release.
 const BRIDGE_VERSION = (() => {
   try {
@@ -1157,6 +1158,7 @@ let cachedClaudePermFlag = null;
 let cachedClaudeSupportsAppendPrompt = null;
 let cachedClaudeSupportsReplay = false; // only once --help has confirmed it
 let cachedClaudeSupportsPluginDir = false;
+let cachedClaudeSupportsReadOnly = true; // until --help says otherwise
 function detectClaudeHelpFlags() {
   if (cachedClaudePermFlag !== null && cachedClaudeSupportsAppendPrompt !== null) return;
   // Defaults that every supported Claude Code (incl. the Termux 2.1.112 pin) understands. The
@@ -1173,6 +1175,7 @@ ${res.stderr || ''}`;
     cachedClaudeSupportsAppendPrompt = out.includes('--append-system-prompt');
     cachedClaudeSupportsReplay = out.includes('--replay-user-messages');
     cachedClaudeSupportsPluginDir = out.includes('--plugin-dir');
+    cachedClaudeSupportsReadOnly = /--tools\b/.test(out) && out.includes('--strict-mcp-config');
   });
 }
 
@@ -1549,6 +1552,7 @@ function mapAgyAcpMode(mode) {
 
 /** Naron mode in which tool requests are approved without asking. */
 const isAutoApproveMode = (session) => {
+  if (session?.readOnly) return false;
   const m = String(session?.mode || '').trim().toLowerCase();
   if (session?.backend === 'kimi') return m === 'auto';
   return !m || m === 'auto' || m === 'full-auto' || m === 'yolo' || m === 'bypass' || m === 'bypasspermissions' || m === 'danger-full-access';
@@ -3344,18 +3348,19 @@ class AcpManager {
           events: Array.isArray(s.events) ? s.events.slice(-200) : [],
           flow: s.flow && typeof s.flow === 'object' ? s.flow : undefined,
           unread: s.unread === true ? true : undefined,
+          readOnly: s.readOnly === true ? true : undefined,
           _needsAgyLoad: backend === 'agy' || backend === 'kimi',
         };
         this.sessions.set(session.id, session);
-        const queued = Array.isArray(s.queued)
-          ? s.queued.filter((t) => typeof t === 'string' && t.trim())
-          : [];
+        const queued = (Array.isArray(s.queued) ? s.queued : [])
+          .map((text, i) => ({ text, readOnly: s.queuedReadOnly?.[i] === true }))
+          .filter((q) => typeof q.text === 'string' && q.text.trim());
         if (queued.length) {
           this.queues.set(
             session,
-            queued.map((text) => ({
+            queued.map((q) => ({
               id: crypto.randomUUID(),
-              text,
+              ...q,
               resolve: () => {},
               reject: () => {},
               steered: false,
@@ -3383,14 +3388,16 @@ class AcpManager {
         .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
         .slice(0, 100)
         .map((session) => {
-          const { _needsAgyLoad, _naronContextSent, _titleFilter, _modelTitleRequested, _flowCancelled, ...s } = session;
+          const { _needsAgyLoad, _naronContextSent, _titleFilter, _modelTitleRequested, _flowCancelled, _acpReadOnly, ...s } = session;
           const queued = this.queuedTexts(session);
           const out = {
             ...s,
             events: Array.isArray(s.events) ? s.events.slice(-200) : [],
           };
-          if (queued.length) out.queued = queued;
-          else delete out.queued;
+          if (queued.length) {
+            out.queued = queued;
+            out.queuedReadOnly = this.queuedReadOnly(session);
+          }
           return out;
         });
       const tmp = `${this.sessionsFile}.tmp`;
@@ -3661,6 +3668,15 @@ class AcpManager {
             }
           }
           session = active || latest;
+          // A subagent's request can't be told apart: it gets the least of what the running turns may do.
+          for (const s of this.activeTurns.keys()) if (s.readOnly && (s.backend || 'agy') === backend) session = s;
+        }
+        if (session?.readOnly && !isAcpQuestionPermission(perm)) {
+          const tool = perm.toolCall;
+          const allow = readOnlyAllows({ kind: tool.kind, name: tool.name || tool.title }) && pickAutoAllowOption(perm.options);
+          const outcome = allow ? { outcome: 'selected', optionId: allow.optionId } : readOnlyRefusal(perm.options);
+          this._sendRaw({ jsonrpc: '2.0', id: msg.id, result: { outcome } }, backend);
+          return;
         }
         const allowOpt = !isAcpQuestionPermission(perm) ? pickAutoAllowOption(perm.options) : null;
         if (isAutoApproveMode(session) && allowOpt) {
@@ -3985,7 +4001,12 @@ class AcpManager {
   _ensureClaudeClient(session) {
     const existing = this.claudeClients.get(session.id);
     if (existing && existing.alive && existing.proc && !existing.proc.killed && existing.proc.stdin?.writable) {
-      return existing;
+      if (existing.readOnly === Boolean(session.readOnly)) return existing;
+      // The tools are fixed at launch; the new worker resumes the conversation.
+      try { existing.proc.kill('SIGTERM'); } catch {}
+    }
+    if (session.readOnly && !cachedClaudeSupportsReadOnly) {
+      throw new Error("This Claude Code can't be kept from editing files. Update it to talk to it from the car.");
     }
 
     const replayArgs = detectClaudeReplayArgs();
@@ -4009,8 +4030,10 @@ class AcpManager {
     if (session.effort && session.effort !== 'medium') {
       args.push('--effort', session.effort);
     }
-    const permMode = mapClaudePermissionMode(session.mode);
-    if (permMode && permMode !== 'default') {
+    const permMode = session.readOnly ? 'default' : mapClaudePermissionMode(session.mode);
+    if (session.readOnly) args.push(...readOnlyClaudeArgs);
+    // Named even for `default`, which the user's own settings may have changed.
+    if (session.readOnly || permMode !== 'default') {
       args.push('--permission-mode', permMode);
     }
 
@@ -4025,6 +4048,7 @@ class AcpManager {
     const client = {
       sessionId: session.id,
       permMode,
+      readOnly: Boolean(session.readOnly),
       proc,
       replays: replayArgs.length > 0,
       buf: '',
@@ -4200,6 +4224,15 @@ class AcpManager {
                 ],
             createdAt: Date.now(),
           };
+          if (!questions && client.readOnly) {
+            const response = readOnlyAllows({ name: toolName })
+              ? { behavior: 'allow', updatedInput: inputVal }
+              : { behavior: 'deny', message: 'This message may only read the project and use the web' };
+            try {
+              this._sendClaudeJson(client, { type: 'control_response', response: { subtype: 'success', request_id: String(reqId), response } });
+            } catch {}
+            continue;
+          }
           if (!questions && isAutoApproveMode(session)) {
             try {
               this._sendClaudeJson(client, {
@@ -4359,15 +4392,15 @@ class AcpManager {
     });
   }
 
-  async sendPrompt({ sessionId, text, backend = 'agy', autoTitle, titlePrompt, runtimeNote, customInstructions, flow }) {
+  async sendPrompt({ sessionId, text, backend = 'agy', autoTitle, titlePrompt, runtimeNote, customInstructions, flow, readOnly = false }) {
     let session = this.sessions.get(sessionId);
     if (!session) {
       session = await this.createSession({ cwd: config.workspaceRoot, backend });
     }
-    const titleOpts = { autoTitle, titlePrompt, runtimeNote, customInstructions, flow };
-    if (this.activeTurns.has(session)) return this._enqueue(session, text);
+    const titleOpts = { autoTitle, titlePrompt, runtimeNote, customInstructions, flow, readOnly };
+    if (this.activeTurns.has(session)) return this._enqueue(session, text, readOnly);
     if (this.queuedTexts(session).length) {
-      const pending = this._enqueue(session, text);
+      const pending = this._enqueue(session, text, readOnly);
       this._drainQueue(session);
       return pending;
     }
@@ -4376,16 +4409,17 @@ class AcpManager {
 
   /**
    * A prompt sent while a turn runs. Claude takes it in after its current step without stopping;
-   * the other agents can't, so theirs starts when the turn ends.
+   * the other agents can't, so theirs starts when the turn ends. So does one that may do more or less
+   * than the running turn (`readOnly`).
    */
-  _enqueue(session, text) {
+  _enqueue(session, text, readOnly = false) {
     const queue = this.queues.get(session) || [];
     this.queues.set(session, queue);
     const client = this.claudeClients.get(session.id);
     return new Promise((resolve, reject) => {
-      const item = { id: crypto.randomUUID(), text, resolve, reject, steered: false, restored: false };
+      const item = { id: crypto.randomUUID(), text, readOnly, resolve, reject, steered: false, restored: false };
       const canSteer = session.backend === 'claude' && client?.alive && client.pendingTurn
-        && !client.restartAfterTurn && client.replays && queue.every((q) => q.steered);
+        && !client.restartAfterTurn && client.replays && client.readOnly === readOnly && queue.every((q) => q.steered);
       if (canSteer) {
         const prompt = imagePrompt(text);
         this._sendClaudeJson(client, { type: 'user', uuid: item.id, message: { role: 'user', content: imageClaudeContent(prompt.text, prompt.images) } });
@@ -4399,6 +4433,10 @@ class AcpManager {
 
   queuedTexts(session) {
     return (this.queues.get(session) || []).map((q) => q.text);
+  }
+
+  queuedReadOnly(session) {
+    return (this.queues.get(session) || []).map((q) => q.readOnly);
   }
 
   queueEvent(session) {
@@ -4456,7 +4494,7 @@ class AcpManager {
       bridgeLog('flow', `continuing ${session.id}: ${why}`);
       this.broadcast({ type: 'flow:resumed', sessionId: session.id, reason: decision.reason });
       // Straight into a turn, ahead of its queued prompts, which follow when it ends (as on Acrux).
-      this._runPrompt(session, flowContinuePrompt(), { flow: { auto: true, resumes } })
+      this._runPrompt(session, flowContinuePrompt(), { flow: { auto: true, resumes }, readOnly: Boolean(session.readOnly) })
         .catch((err) => this.broadcast({ type: 'bridge:error', message: err?.message || String(err) }));
     }, delayMs);
     timer.unref?.();
@@ -4506,7 +4544,7 @@ class AcpManager {
     if (!queue.length) this.queues.delete(session);
     this._saveSessionsNow();
     this._broadcastQueue(session);
-    this._runPrompt(session, item.text).then(item.resolve, (err) => {
+    this._runPrompt(session, item.text, { readOnly: item.readOnly }).then(item.resolve, (err) => {
       if (item.restored) {
         this.broadcast({ type: 'bridge:error', message: err?.message || String(err) });
       }
@@ -4545,6 +4583,8 @@ class AcpManager {
       session._modelTitleRequested = true;
       session._titleFilter = createTitleFilter();
     }
+    // Kept until the next prompt, so that an interrupted turn continues with no more freedom.
+    session.readOnly = titleOpts.readOnly ? true : undefined;
     flowBeginTurn(session, text, titleOpts.flow);
     this._recordUserMessage(session, text);
     this.broadcast({ type: 'sessions:list', sessions: this.listSessions() });
@@ -4638,6 +4678,12 @@ ${msg}`);
       }
       if (backend === 'kimi') await this._applyKimiChoice(session, opened, session.model);
     }
+    if (session.readOnly || session._acpReadOnly) {
+      // Plan mode, as agy edits files in the others without asking. It must be on before the prompt.
+      const modeId = session.readOnly ? 'plan' : mapAcpMode(backend, session.mode);
+      await this.request('session/set_mode', { sessionId: acpSessionId, modeId }, 15000, backend);
+      session._acpReadOnly = Boolean(session.readOnly);
+    }
     this.broadcast({ type: 'acp:prompt_started', sessionId, text });
     if (backend === 'agy') ensureAgySubagentState(session, { seekEnd: true });
     const acpPrefixes = [];
@@ -4677,7 +4723,7 @@ ${msg}`);
       this.auxProcs.delete(session.id);
     }
 
-    const sandboxMode = codexMode(session.mode).sandbox;
+    const sandboxMode = session.readOnly ? 'read-only' : codexMode(session.mode).sandbox;
     // Signed out, `codex exec` retries for a long time without saying why: fail at once instead.
     if (!checkAuthStatus().codex && !(await refreshAuthStatus()).codex) throw new Error(CODEX_SIGNED_OUT);
     const env = codexEnv();
@@ -4699,7 +4745,7 @@ ${msg}`);
     // Full auto = yes to everything, web search included
     if (sandboxMode === 'danger-full-access') {
       args.push('-c', 'tools.web_search=true');
-    }
+    } else if (session.readOnly) args.push(...readOnlyCodexArgs);
     const codexPrefixes = [];
     if (session.runtimeNote !== false && !session._naronContextSent && !session.codexThreadId) codexPrefixes.push(NARON_RUNTIME_NOTE);
     if (titleNote) codexPrefixes.push(titleNote);
@@ -4873,6 +4919,10 @@ ${msg}`);
       session.model === 'coder' ||
       session.model === 'qwen2.5-coder-14b'
     ) {
+      if (session.readOnly) {
+        this.broadcast({ type: 'acp:prompt_finished', sessionId: session.id, stopReason: 'error' });
+        throw new Error('The local coder edits files, so it takes no messages from the car.');
+      }
       return this._runCoderAgent(session, imagePrompt(text).text, pushUpdate, titleNote);
     }
 
@@ -5178,7 +5228,9 @@ ${msg}`);
       if (effectiveBackend === 'claude') {
         const client = this.claudeClients.get(sessionId);
         const nextPerm = mapClaudePermissionMode(nextMode);
-        if (client && client.alive && !client.pendingTurn && (client.permMode === 'bypassPermissions') !== (nextPerm === 'bypassPermissions')) {
+        if (client?.readOnly) {
+          // The next prompt that may do more starts a worker with the new mode.
+        } else if (client && client.alive && !client.pendingTurn && (client.permMode === 'bypassPermissions') !== (nextPerm === 'bypassPermissions')) {
           // Claude only allows bypass mode from launch: restart the worker (it resumes the
           // same conversation on the next prompt) instead of switching it live.
           try { client.proc?.kill('SIGTERM'); } catch {}
@@ -5204,7 +5256,8 @@ ${msg}`);
     }
     const nextMode = normalizeModeFor(effectiveBackend, modeId);
     let res = { ok: true };
-    if (!s?._needsAgyLoad) {
+    // A read-only turn stays one; the next prompt sets the new mode.
+    if (!s?._needsAgyLoad && !s?._acpReadOnly) {
       await this.ensureStarted(effectiveBackend);
       const acpSessionId = effectiveBackend === 'kimi' ? s?.kimiAcpSessionId : sessionId;
       res = await this.request('session/set_mode', { sessionId: acpSessionId, modeId: mapAcpMode(effectiveBackend, nextMode) }, 15000, effectiveBackend);
@@ -5354,7 +5407,7 @@ ${msg}`);
   }
 
   _sessionMeta(session) {
-    const { events, flow, _flowCancelled, _needsAgyLoad, _naronContextSent, _titleFilter, _modelTitleRequested, ...meta } = session;
+    const { events, flow, _flowCancelled, _acpReadOnly, _needsAgyLoad, _naronContextSent, _titleFilter, _modelTitleRequested, ...meta } = session;
     return { ...meta, eventCount: Array.isArray(events) ? events.length : 0 };
   }
 
@@ -5444,7 +5497,7 @@ function flowResend(sessionId) {
   const texts = flowUndelivered(session);
   if (!texts.length) return { ok: false, message: 'No unseen messages to send' };
   if (acp.activeTurns.has(session)) return { ok: false, message: 'A turn is running; wait for it or stop it' };
-  acp.sendPrompt({ sessionId, text: texts.join('\n\n'), backend: session.backend || 'agy', flow: { resend: true } })
+  acp.sendPrompt({ sessionId, text: texts.join('\n\n'), backend: session.backend || 'agy', flow: { resend: true }, readOnly: Boolean(session.readOnly) })
     .catch((err) => acp.broadcast({ type: 'bridge:error', message: err?.message || String(err) }));
   return { ok: true, count: texts.length, message: `Sent ${texts.length} unseen message${texts.length === 1 ? '' : 's'}` };
 }
@@ -5514,6 +5567,8 @@ async function flowPauseAll(activeId) {
       mode: session.mode,
       effort: session.effort,
       queued,
+      queuedReadOnly: acp.queuedReadOnly(session),
+      readOnly: Boolean(session.readOnly),
       ...flowSummarize(session.events),
     });
   }
@@ -5545,8 +5600,8 @@ function flowUnpause() {
     if (!session) continue;
     count += 1;
     const backend = session.backend || 'agy';
-    acp.sendPrompt({ sessionId: session.id, text: flowResumePrompt(entry.handoff), backend }).catch(fail);
-    for (const text of entry.queued || []) acp.sendPrompt({ sessionId: session.id, text, backend }).catch(fail);
+    acp.sendPrompt({ sessionId: session.id, text: flowResumePrompt(entry.handoff), backend, readOnly: entry.readOnly }).catch(fail);
+    (entry.queued || []).forEach((text, i) => acp.sendPrompt({ sessionId: session.id, text, backend, readOnly: entry.queuedReadOnly?.[i] }).catch(fail));
   }
   flowBroadcastState();
   return { ok: true, count, message: count ? `Resumed ${count} session${count === 1 ? '' : 's'}` : 'The paused sessions are gone' };
@@ -8589,7 +8644,7 @@ wssAcp.on('connection', (ws, req) => {
     // Lets the app offer bash next to another default shell (PTY tabs need Linux/Termux).
     shell: process.platform === 'win32' ? '' : path.basename(userShell()),
     promptQueue: true,
-    features: [...FLOW_FEATURES, 'images', 'news', 'agyNux', 'tasks', 'forge', ...(process.platform === 'win32' ? [] : ['shellComplete', 'programs'])],
+    features: [...FLOW_FEATURES, 'readOnly', 'images', 'news', 'agyNux', 'tasks', 'forge', ...(process.platform === 'win32' ? [] : ['shellComplete', 'programs'])],
     flowPaused: Boolean(flowState.pause),
     flowAutoresume: flowState.autoresume,
     version: BRIDGE_VERSION,
@@ -8709,6 +8764,7 @@ wssAcp.on('connection', (ws, req) => {
             titlePrompt: msg.titlePrompt,
             runtimeNote: msg.runtimeNote,
             customInstructions: msg.customInstructions,
+            readOnly: msg.readOnly === true,
           });
           reply({ type: 'session:prompt_result', result: res });
           break;
@@ -9362,6 +9418,7 @@ wssAcp.on('connection', (ws, req) => {
             'images.mjs',
             'news.mjs',
             'recap.mjs',
+            'read-only.mjs',
             'shell-tools.mjs',
             'forge.mjs',
             'bwrap.mjs',

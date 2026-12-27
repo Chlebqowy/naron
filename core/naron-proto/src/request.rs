@@ -60,6 +60,13 @@ pub fn prompt_with_title(
     )
 }
 
+/// Keeps a prompt from changing files or running commands, whatever the chat's mode is; it may read and
+/// use the web. Only hosts with the feature `readOnly` do so: others ignore it.
+pub fn read_only(mut prompt: Value) -> Value {
+    prompt["readOnly"] = true.into();
+    prompt
+}
+
 pub fn edit_queued(session_id: &str, id: &str, text: &str) -> Value {
     json!({ "type": "session:edit_queued", "sessionId": session_id, "queueId": id, "text": text })
 }

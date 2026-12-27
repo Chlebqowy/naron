@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Naron's colours for what the car draws itself (NaronCarAppService). -->
+    <style name="CarTheme">
+        <item name="carColorPrimary">#2887ED</item>
+        <item name="carColorPrimaryDark">#1F5FCC</item>
+        <item name="carColorSecondary">#6B5CFF</item>
+        <item name="carColorSecondaryDark">#5240D6</item>
+    </style>
+</resources>
