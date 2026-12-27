@@ -59,24 +59,20 @@ class CarPage(private val pen: CarPen, private val kit: CarKit, private val widt
         val bottom = if (ask != null) approval(look, ask, dock.top - 8) else dock.top - 8
         if (ask == null && list == null) {
             val state = if (Voice.waitingForWake) "Say “Hey Naron”" else status(view)
-            if (state == "Thinking…") {
-                val size = minOf(46f, width * 0.145f, bottom * 0.16f)
-                val word = "THINKING"
-                val span = pen.width(word, kit.display, size)
-                wave = { CarWave.thinking(it, width, bottom * 0.68f) }
-                pen.line(word, (width - span) / 2, bottom * 0.81f, kit.display, size, Ink.WHITE)
-                return
+            val tone = when (state) {
+                "Thinking…" -> Ink.WHITE
+                "Listening…" -> Ink.SUCCESS
+                else -> look.ink
             }
-            val tone = if (state == "Listening…") Ink.SUCCESS else look.ink
             val label = pen.text(state, kit.semi, 16f, tone, width - 48, 2)
             val mid = bottom / 2
             val radius = minOf(88f, (mid - 38).coerceAtLeast(1f))
             val name = pen.width(look.name, kit.display, 25f)
             pen.line(look.name, (width - name) / 2, mid - radius - 18, kit.display, 25f, Ink.WHITE)
-            if (state == "Speaking…" || state == "Listening…") {
-                wave = { CarWave.paint(it, look, width, mid, radius, state) }
+            if (state == "Speaking…" || state == "Listening…" || state == "Thinking…") {
+                wave = { CarWave.paint(it, tone, width, mid, radius, state) }
             } else {
-                CarWave.paint(pen, look, width, mid, radius, state)
+                CarWave.paint(pen, tone, width, mid, radius, state)
             }
             pen.draw(label, (width - label.wide) / 2, mid + radius + 4)
         }

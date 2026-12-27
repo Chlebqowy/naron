@@ -2,7 +2,7 @@ package io.github.chlebqowy.naron
 
 import kotlin.math.*
 
-/** A single periodic signal. Time is monotonic milliseconds, coordinates are fractions. */
+/** Microphone envelope with fast attack and slower decay. Time is monotonic milliseconds. */
 internal class CarSignal {
     private var last = -1L
     private var volume = 0f
@@ -17,14 +17,4 @@ internal class CarSignal {
     }
 
     fun level(now: Long): Float = volume * exp(-(now - last - 110L).coerceAtLeast(0L) / 240f)
-
-    fun offset(x: Double, phase: Double, drift: Double, power: Double): Double {
-        val delta = x - phase
-        val distance = delta - round(delta)
-        val base = sin(2 * PI * (5 * x - drift)) * (0.105 + 0.025 * cos(2 * PI * (2 * x + drift)))
-        // The small oscillations taper under the travelling crest, keeping its tip smooth.
-        val u = distance / 0.046
-        val peak = exp(-0.5 * u * u)
-        return base * (1 - peak) * (1 + 1.15 * power) - peak * (0.56 + 0.35 * power)
-    }
 }
