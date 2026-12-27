@@ -19,10 +19,41 @@ object CarWave {
         levels.addLast(now to level)
     }
 
+    /** A fixed silhouette, independent of the microphone and the animation clock. */
+    fun thinking(pen: CarPen, width: Float, height: Float) {
+        val mid = height * 0.53f
+        val reach = min(width * 0.43f, height * 1.65f)
+        val cx = width / 2
+        pen.halo(cx, mid, height * 0.53f, Ink.fade(Ink.WHITE, 0.16f))
+        val peaks = Path()
+        peaks.moveTo(cx - reach, mid)
+        for (i in -1..1) {
+            val x = cx + i * reach * 0.48f
+            val h = height * (if (i == 0) 0.43f else 0.26f)
+            val dx = reach * 0.095f
+            peaks.lineTo(x - dx * 2, mid)
+            peaks.cubicTo(x - dx, mid, x - dx, mid - h, x, mid - h)
+            peaks.cubicTo(x + dx, mid - h, x + dx, mid + h * 0.75f, x + dx * 1.5f, mid + h * 0.75f)
+            peaks.cubicTo(x + dx * 2, mid + h * 0.75f, x + dx * 2, mid, x + dx * 2.5f, mid)
+        }
+        peaks.lineTo(cx + reach, mid)
+        val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeWidth = (height * 0.034f).coerceIn(4f, 9f)
+            color = Ink.WHITE
+            setShadowLayer(14f, 0f, 0f, Ink.fade(Ink.WHITE, 0.65f))
+        }
+        pen.canvas.drawPath(peaks, line)
+    }
+
     fun paint(pen: CarPen, look: Look, width: Float, y: Float, room: Float, status: String) {
         val now = SystemClock.uptimeMillis()
         val speaking = status.startsWith("Speaking")
-        val moving = motion() && (speaking || status.startsWith("Listening"))
+        val listening = status.startsWith("Listening")
+        val moving = motion() && (speaking || listening)
+        val accent = if (listening) Ink.SUCCESS else look.second
+        val light = if (listening) Ink.SUCCESS else look.ink
         val t = if (moving) now / 1000.0 else 0.0
         fun level(delay: Long): Float {
             if (!moving) return 0.28f
@@ -39,8 +70,8 @@ object CarWave {
             val energy = max(0.55f * power, level(40 + (420 * far).toLong()))
             room * (1 - far*far).pow(1.1f) * (0.07f + 0.90f * energy)
         }
-        pen.halo(centre, y, room, Ink.fade(look.second, 0.16f + power*0.34f))
-        intArrayOf(look.first, look.second, look.ink).forEachIndexed { k, colour ->
+        pen.halo(centre, y, room, Ink.fade(accent, 0.16f + power*0.34f))
+        intArrayOf(if (listening) Ink.SUCCESS else look.first, accent, light).forEachIndexed { k, colour ->
             for (thread in 0..6) {
                 val h = 1f - thread / 3f
                 path.reset()
@@ -57,7 +88,7 @@ object CarWave {
                 pen.canvas.drawPath(path, stroke)
             }
         }
-        pen.halo(centre, y, 14f + power*12, look.ink)
+        pen.halo(centre, y, 14f + power*12, light)
         pen.dot(centre, y, 3f + power*3, Ink.WHITE)
     }
 }
