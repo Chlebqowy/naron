@@ -27,21 +27,34 @@ enum class CarList { SESSIONS, PROVIDERS, MODELS, EFFORTS }
  * The app's chat on the car's screen: messages, a dock of large buttons in place of the
  * composer (nobody types here), and the sidebar and menus, with the glass and
  * colours of `android-egui` (`chat.rs`, `composer.rs`, `drawer.rs`), in its units. What can be
- * tapped is larger than on a phone, and nothing moves. Every drawing collects its [targets].
+ * tapped is larger than on a phone, with separate targets for the moving panel. Every drawing collects its [targets].
  */
 class CarPage(private val pen: CarPen, private val kit: CarKit, private val width: Float, private val height: Float, private val taps: CarTaps) {
     private val targets = ArrayList<Pair<RectF, () -> Unit>>()
 
     /** Runs what is at a point; the last drawn is on top. */
-    fun tap(x: Float, y: Float) {
-        targets.lastOrNull { it.first.contains(x, y) }?.second?.invoke()
+    private var overlayStart = Int.MAX_VALUE
+    var wave: ((CarPen) -> Unit)? = null
+        private set
+
+    fun tap(x: Float, y: Float, motion: CarMotion) {
+        for (i in targets.indices.reversed()) {
+            if (motion.closing && i >= overlayStart - 1) continue
+            val (box, action) = targets[i]
+            val dx = if (i >= overlayStart) motion.x else 0f
+            val dy = if (i >= overlayStart) motion.y else 0f
+            if (!box.contains(x - dx, y - dy)) continue
+            if (box.height() < 130 && box.width() < width) motion.flash(RectF(box).apply { offset(dx, dy) })
+            action()
+            return
+        }
     }
 
     private fun target(box: RectF, run: () -> Unit) {
         targets.add(RectF(box) to run)
     }
 
-    fun draw(view: JSONObject?, blocked: String, list: CarList?, page: Int) {
+    fun draw(view: JSONObject?, blocked: String, list: CarList?) {
         val look = Look.of(view?.optString("agent").orEmpty())
         val all = RectF(0f, 0f, width, height)
         pen.cover(look.sky, all)
@@ -57,23 +70,30 @@ class CarPage(private val pen: CarPen, private val kit: CarKit, private val widt
             val radius = minOf(88f, (mid - 38).coerceAtLeast(1f))
             val name = pen.width(look.name, kit.display, 25f)
             pen.line(look.name, (width - name) / 2, mid - radius - 18, kit.display, 25f, Ink.WHITE)
-            CarWave.paint(pen, look, width, mid, radius, state)
+            wave = { CarWave.paint(it, look, width, mid, radius, state) }
             pen.draw(label, (width - label.wide) / 2, mid + radius + 4)
         }
-        if (list == null) return
+    }
+
+    fun overlay(view: JSONObject?, list: CarList, page: Int) {
+        val look = Look.of(view?.optString("agent").orEmpty())
+        val all = RectF(0f, 0f, width, height)
+        val top = height - FOOT - DOCK
         if (list == CarList.SESSIONS) {
-            pen.fill(all, 0f, 0x9e03040c.toInt())
+
             target(all) { taps.show(null) }
+            overlayStart = targets.size
             return sidebar(look, view, page)
         }
         // The dock stays in sight and in use under a menu.
-        val above = RectF(0f, 0f, width, dock.top - 4)
-        pen.fill(above, 0f, 0x8c03040c.toInt())
+        val above = RectF(0f, 0f, width, top - 4)
+
         target(above) { taps.show(null) }
+        overlayStart = targets.size
         when (list) {
-            CarList.PROVIDERS -> providers(look, view, dock.top - 8)
-            CarList.MODELS -> models(look, view ?: return, page, dock.top - 8)
-            else -> efforts(look, view ?: return, dock.top - 8)
+            CarList.PROVIDERS -> providers(look, view, top - 8)
+            CarList.MODELS -> models(look, view ?: return, page, top - 8)
+            else -> efforts(look, view ?: return, top - 8)
         }
     }
 
@@ -435,7 +455,7 @@ class CarPage(private val pen: CarPen, private val kit: CarKit, private val widt
 
     private fun hsl(hue: Float, saturation: Float, light: Float) = androidx.core.graphics.ColorUtils.HSLToColor(floatArrayOf(hue % 360, saturation, light))
 
-    private companion object {
+    internal companion object {
         /** The top of the sidebar, and the line under the dock. */
         const val HEADER = 72f
         const val FOOT = 22f

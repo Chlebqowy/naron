@@ -2,6 +2,8 @@ package io.github.chlebqowy.naron
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Paint
+import android.view.Choreographer
 import android.graphics.Rect
 import android.os.Handler
 import android.os.Looper
@@ -44,7 +46,12 @@ class CarScreens(val carContext: CarContext) : SurfaceCallback, CarTaps {
     private var free = Rect()
     private var drawn: CarPage? = null
     private var unit = 1f
-    private var due = false
+    private val clock = Choreographer.getInstance()
+    private val motion = CarMotion()
+    private val blend = Paint()
+    private var overlay: Bitmap? = null
+    private var dirty = true
+    private var cachedPanel: CarList? = null
     /** What is open over the voice screen, and its page. */
     private var list: CarList? = null
     private var page = 0
@@ -75,7 +82,7 @@ class CarScreens(val carContext: CarContext) : SurfaceCallback, CarTaps {
     private fun hide() {
         visible = false
         startPending = false
-        main.removeCallbacks(frame)
+        clock.removeFrameCallback(frame)
         if (ownsDrive && HandsFree.car === this && HandsFree.drive == null) press(HandsFree.PAUSE)
         ownsDrive = false
     }
@@ -117,14 +124,15 @@ class CarScreens(val carContext: CarContext) : SurfaceCallback, CarTaps {
         }
     }
 
-    /** Shows what changed. Words arrive faster than anyone could read them. */
+    // Coalesce bursts from the bridge into the next display frame.
     fun update() {
-        if (due) return
-        due = true
-        main.postDelayed({
-            due = false
-            draw()
-        }, 150)
+        dirty = true
+        schedule()
+    }
+
+    private fun schedule() {
+        clock.removeFrameCallback(frame)
+        if (visible) clock.postFrameCallback(frame)
     }
 
     // ---- taps ----
@@ -135,15 +143,16 @@ class CarScreens(val carContext: CarContext) : SurfaceCallback, CarTaps {
     }
 
     override fun show(list: CarList?) {
+        motion.show(list)
         this.list = list
         page = 0
         back.isEnabled = list != null
-        draw()
+        update()
     }
 
     override fun older(page: Int) {
         this.page = page
-        draw()
+        update()
     }
 
     override fun talk() = press(HandsFree.TALK)
@@ -152,26 +161,29 @@ class CarScreens(val carContext: CarContext) : SurfaceCallback, CarTaps {
 
     override fun onSurfaceAvailable(surfaceContainer: SurfaceContainer) {
         container = surfaceContainer
-        main.post(::draw)
+        main.post(::update)
     }
 
     override fun onVisibleAreaChanged(visibleArea: Rect) {
         free = Rect(visibleArea)
-        main.post(::draw)
+        main.post(::update)
     }
 
     override fun onSurfaceDestroyed(surfaceContainer: SurfaceContainer) {
         container = null
+        drawn = null
+        overlay = null
+        picture = null
     }
 
     override fun onClick(x: Float, y: Float) {
-        main.post { drawn?.tap(x / unit, y / unit) }
+        main.post { if (visible && HandsFree.blocked.isEmpty()) { drawn?.tap(x / unit, y / unit, motion); schedule() } }
     }
 
-    private val frame = Runnable { draw() }
+    private val frame = Choreographer.FrameCallback { draw() }
 
     private fun draw() {
-        main.removeCallbacks(frame)
+        clock.removeFrameCallback(frame)
         if (!visible) return
         startIfReady()
         val to = container ?: return
@@ -179,22 +191,57 @@ class CarScreens(val carContext: CarContext) : SurfaceCallback, CarTaps {
         // The app at arm's length: its phone layout, larger. Small screens still fit it.
         val dp = to.dpi / 160f
         unit = dp * (minOf(to.width, to.height) / dp / 437).coerceIn(1.1f, 1.8f)
-        val page = picture?.takeIf { it.width == to.width && it.height == to.height }
-            ?: Bitmap.createBitmap(to.width, to.height, Bitmap.Config.ARGB_8888).also { picture = it }
-        paint(Canvas(page), to.width / unit, to.height / unit)
-        if (HandsFree.car === this && list == null && HandsFree.blocked.isEmpty() && !Voice.waitingForWake && HandsFree.view?.optBoolean("talking") == true && CarWave.motion()) main.postDelayed(frame, 40)
+        val width = to.width / unit
+        val height = to.height / unit
+        val moving = motion.advance(width)
+        val panel = motion.panel
+        val blocked = HandsFree.blocked
+        val base = picture?.takeIf { it.width == to.width && it.height == to.height }
+            ?: Bitmap.createBitmap(to.width, to.height, Bitmap.Config.ARGB_8888).also { picture = it; dirty = true }
+        if (dirty || cachedPanel != panel) {
+            val canvas = Canvas(base)
+            canvas.scale(unit, unit)
+            val layout = CarPage(CarPen(canvas, kit), kit, width, height, this)
+            layout.draw(HandsFree.view, blocked, list)
+            if (panel != null && blocked.isEmpty()) {
+                val layer = overlay?.takeIf { it.width == to.width && it.height == to.height }
+                    ?: Bitmap.createBitmap(to.width, to.height, Bitmap.Config.ARGB_8888).also { overlay = it }
+                layer.eraseColor(0)
+                canvas.setBitmap(layer)
+                canvas.setMatrix(null)
+                canvas.scale(unit, unit)
+                layout.overlay(HandsFree.view, panel, page)
+            }
+            drawn = layout
+            cachedPanel = panel
+            dirty = false
+        }
+        var animate = moving
         runCatching {
             val canvas = surface.lockCanvas(null)
             try {
-                canvas.drawBitmap(page, 0f, 0f, null)
+                canvas.drawBitmap(base, 0f, 0f, null)
+                canvas.save()
+                canvas.scale(unit, unit)
+                drawn?.wave?.invoke(CarPen(canvas, kit))
+                canvas.restore()
+                if (panel != null && blocked.isEmpty()) {
+                    val side = panel == CarList.SESSIONS
+                    blend.color = android.graphics.Color.BLACK
+                    blend.alpha = motion.alpha * (if (side) 158 else 140) / 255
+                    canvas.drawRect(0f, 0f, to.width.toFloat(), if (side) to.height.toFloat() else (height - CarPage.FOOT - CarPage.DOCK - 4)*unit, blend)
+                    blend.alpha = motion.alpha
+                    overlay?.let { canvas.drawBitmap(it, motion.x*unit, motion.y*unit, blend) }
+                }
+                canvas.save()
+                canvas.scale(unit, unit)
+                if (motion.feedback(canvas)) animate = true
+                canvas.restore()
             } finally {
                 surface.unlockCanvasAndPost(canvas)
             }
         }
-    }
-
-    private fun paint(canvas: Canvas, width: Float, height: Float) {
-        canvas.scale(unit, unit)
-        drawn = CarPage(CarPen(canvas, kit), kit, width, height, this).also { it.draw(HandsFree.view, HandsFree.blocked, list, page) }
+        if (HandsFree.car === this && (animate || (drawn?.wave != null && !Voice.waitingForWake &&
+                HandsFree.view?.optBoolean("talking") == true && CarWave.motion()))) schedule()
     }
 }
