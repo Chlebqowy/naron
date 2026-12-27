@@ -4,7 +4,9 @@
 //! Settings → Accounts, where each agent has Update) and a new Gemini model. The bridge reports the
 //! first three (`bridge:news`, `bridge/news.mjs`); the model shows in agy's own list. Closing a card or using
 //! it keeps it away (an update's id has its version, so it returns for the next one); `/letter` and
-//! `/recap` work regardless.
+//! `/recap` work regardless. What is new in Naron itself comes after those (`own.rs`).
+
+mod own;
 
 use crate::composer::{self, ModelOption};
 use crate::keep_running::notice_card;
@@ -84,12 +86,24 @@ impl NaronApp {
             .collect()
     }
 
-    /// The announcement to show for the selected agent.
+    /// The announcement to show: the selected agent's, else Naron's own.
     fn news_card(&self) -> Option<News> {
-        let agent = self.settings.agent;
-        if self.conn.status() != Status::Connected || self.settings.direct_api.is_ready(agent) {
+        let connected = self.conn.status() == Status::Connected;
+        let direct = self.settings.direct_api.is_ready(self.settings.agent);
+        if !connected && !direct {
             return None;
         }
+        let agents = if direct { None } else { self.agent_news() };
+        // The bridge's news follows its greeting: wait for it, or the card would change at once.
+        if agents.is_some() || !(direct || self.conn.news_known || !self.conn.has_feature("news")) {
+            return agents;
+        }
+        own::cards(env!("CARGO_PKG_VERSION"), connected).find(|n| !self.settings.dismissed_news.contains(&n.id))
+    }
+
+    /// The selected agent's announcement.
+    fn agent_news(&self) -> Option<News> {
+        let agent = self.settings.agent;
         let from_host = self.conn.news.iter().filter(|n| !n.seen && Backend::parse(&n.agent) == Some(agent)).cloned();
         // Bridges with `agyNux` send agy's own NUX cards (including Helium); only older bridges
         // fall back to the card guessed from the model list.
@@ -113,7 +127,10 @@ impl NaronApp {
     /// The card, above the empty chat.
     pub(crate) fn news_notice(&mut self, ui: &mut egui::Ui, pal: &Palette) {
         let Some(news) = self.news_card() else { return };
-        let icon = if news.letter.is_some() {
+        let own = own::find(&news.id);
+        let icon = if let Some((icon, _)) = own {
+            icon
+        } else if news.letter.is_some() {
             Icon::Mail
         } else if news.id.starts_with("update:") {
             Icon::Refresh
@@ -128,7 +145,9 @@ impl NaronApp {
         });
         if open {
             let ctx = ui.ctx().clone();
-            if news.letter.is_some() {
+            if let Some((_, command)) = own {
+                self.execute_command(command, &ctx);
+            } else if news.letter.is_some() {
                 self.open_letter(&ctx);
             } else if news.id.starts_with("recap:") {
                 self.open_recap(&ctx);

@@ -71,6 +71,8 @@ pub struct Connection {
     pub(crate) drop_notice: DropNotice,
     /// What the host's CLIs announce (`bridge:news`).
     pub(crate) news: Vec<crate::news::News>,
+    /// `news` came since the host's greeting.
+    pub(crate) news_known: bool,
     /// The answer to `bridge:recap`, until the open recap takes it.
     pub(crate) recap: Option<Result<crate::recap::Stats, String>>,
     /// Why the last attempt failed; cleared on connect. Kept while the client retries.
@@ -264,6 +266,7 @@ impl Connection {
                             }
                             self.hello = Some(hello);
                             self.news.clear();
+                            self.news_known = false;
                         }
                         ServerEvent::Other { kind, value } if kind == "flow:state" => {
                             if let Some(hello) = self.hello.as_mut() {
@@ -271,7 +274,10 @@ impl Connection {
                                 hello.flow_autoresume = value.get("autoresume").and_then(serde_json::Value::as_bool).unwrap_or(hello.flow_autoresume);
                             }
                         }
-                        ServerEvent::Other { kind, value } if kind == "bridge:news" => self.news = crate::news::parse(value),
+                        ServerEvent::Other { kind, value } if kind == "bridge:news" => {
+                            self.news = crate::news::parse(value);
+                            self.news_known = true;
+                        }
                         ServerEvent::Other { kind, value } if kind == "bridge:recap" => self.recap = Some(crate::news::parse_recap(value)),
                         ServerEvent::Other { kind, value } if kind == "local:status" => {
                             if let (Some(hello), Some(available)) = (self.hello.as_mut(), value.get("available").and_then(serde_json::Value::as_bool)) {

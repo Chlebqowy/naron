@@ -539,6 +539,7 @@ impl NaronApp {
         let target = app.settings.active().clone();
         app.conn.demo_set(snap.status, hello.clone(), snap.error.clone(), &target);
         app.conn.news = sample_news();
+        app.conn.news_known = true;
         if let Some(seconds) = opts.letter {
             app.open_letter(&cc.egui_ctx);
             if let Some(view) = &mut app.letter {
