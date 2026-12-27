@@ -168,6 +168,8 @@ pub struct SettingsSheet {
     pub query: String,
     /// Drafts for Settings > Agents.
     pub default_agent: Backend,
+    pub car_defaults: crate::car_profile::Defaults,
+    original_car_defaults: crate::car_profile::Defaults,
     pub agents: settings::AgentDefaults,
     /// Drafts for Settings > Keys.
     pub shortcuts: crate::keyboard::ShortcutOverrides,
@@ -658,6 +660,7 @@ impl NaronApp {
             self.settings_live.rc_status_req = self.conn.send(request::claude_rc_status());
         }
         let s = &self.settings;
+        let car_defaults = crate::car_profile::load(self.store.as_deref()).defaults.unwrap_or_else(|| crate::car_profile::Defaults { agent: s.agent, ..Default::default() });
         self.sheet = Some(SettingsSheet {
             tab,
             closing: false,
@@ -695,6 +698,8 @@ impl NaronApp {
                 .unwrap_or(0),
             query: String::new(),
             default_agent: s.agent,
+            original_car_defaults: car_defaults.clone(),
+            car_defaults,
             agents: {
                 let mut agents = s.agents.clone();
                 if agents.title_prompt.trim().is_empty() {
@@ -1260,6 +1265,11 @@ impl NaronApp {
             ed.to_owned()
         };
         self.settings.agent = s.default_agent;
+        if s.car_defaults != s.original_car_defaults {
+            if crate::car_profile::save(self.store.as_deref(), s.car_defaults.clone()) {
+                s.original_car_defaults = s.car_defaults.clone();
+            } else { self.toast("Could not save car defaults"); }
+        }
         let mut agents = s.agents.clone();
         agents.clean();
         for b in Backend::ALL {

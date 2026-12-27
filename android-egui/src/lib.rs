@@ -69,6 +69,7 @@ pub mod theme;
 pub mod tos;
 pub mod usage;
 mod version;
+mod car_profile;
 pub mod voice;
 mod widgets;
 mod workspace;

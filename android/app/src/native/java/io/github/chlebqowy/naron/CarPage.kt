@@ -245,8 +245,11 @@ class CarPage(private val pen: CarPen, private val kit: CarKit, private val widt
         val here = view?.optJSONArray("agents").strings()
         val agents = Look.all.filter { it.id in here }
         val rows = (agents.size + 1) / 2
-        val each = minOf(84f, (bottom - 8 - 50) / rows - 8)
-        val box = panel(look, "New session with", 44 + rows * (each + 8) + 6, bottom)
+        val each = minOf(84f, (bottom - 8 - 102) / rows.coerceAtLeast(1) - 8)
+        val box = panel(look, "New session with", 44 + rows * (each + 8) + 58, bottom)
+        val save = RectF(box.left + 12, box.bottom - 52, box.right - 12, box.bottom - 10)
+        pill(save, "Save current agent, model and effort", tint(look.first, look.second), Ink.BORDER, Ink.TEXT)
+        target(save) { taps.press(HandsFree.SAVE_DEFAULTS); taps.show(null) }
         val half = (box.width() - 24 - 8) / 2
         for ((at, agent) in agents.withIndex()) {
             val x = box.left + 12 + (at % 2) * (half + 8)

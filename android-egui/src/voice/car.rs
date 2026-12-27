@@ -54,6 +54,7 @@ pub enum Button {
     /// A screen is there: connect, and load what the chat shows.
     Show,
     Open(String),
+    SaveDefaults,
     CloudList,
     CloudOpen(String),
     New(Backend),
@@ -89,6 +90,7 @@ impl Button {
             16 => Self::Effort(text),
             17 => Self::CloudList,
             18 => Self::CloudOpen(text),
+            19 => Self::SaveDefaults,
             _ => return None,
         })
     }
@@ -262,6 +264,11 @@ fn not_set_up(settings: &Settings) -> Option<&'static str> {
 fn run(host: &dyn Host, settings: Settings, tx: Sender<Msg>, rx: &Receiver<Msg>) {
     let target = settings.active().clone();
     let mut car = Car::new(settings);
+    let dir = crate::platform::data_dir();
+    let profile = crate::car_profile::load(dir.as_deref());
+    car.resume_car = profile.chats.get(&target.id).cloned();
+    car.defaults = profile.defaults;
+    if let Some(defaults) = &car.defaults { car.backend = defaults.agent; }
     if let Some(why) = not_set_up(&car.settings) {
         let view = View { status: "Not set up".into(), blocked: why.into(), ..Default::default() };
         host.show(&serde_json::to_string(&view).unwrap_or_default());
@@ -344,6 +351,17 @@ fn run(host: &dyn Host, settings: Settings, tx: Sender<Msg>, rx: &Receiver<Msg>)
                 }
                 Act::Active(on) => host.active(on),
                 Act::End => return,
+                Act::Remember(id) => {
+                    if !dir.as_deref().is_some_and(|d| crate::car_profile::remember(d, target.id.clone(), id)) {
+                        car.problem = "Could not remember car chat".into();
+                    }
+                }
+                Act::SaveDefaults(defaults) => {
+                    car.problem = if crate::car_profile::save(dir.as_deref(), defaults.clone()) {
+                        car.defaults = Some(defaults);
+                        "Car defaults saved"
+                    } else { "Could not save car defaults" }.into();
+                }
                 Act::Send(msg) => car.sent(client.send(msg)),
             }
         }
@@ -363,6 +381,8 @@ enum Act {
     Active(bool),
     /// The conversation is over; the last words still finish.
     End,
+    Remember(String),
+    SaveDefaults(crate::car_profile::Defaults),
     Send(Value),
 }
 
@@ -380,6 +400,8 @@ struct Car {
     cloud_context: Option<String>,
     models: HashMap<Backend, Vec<ModelInfo>>,
     /// Chosen in the car for new chats.
+    defaults: Option<crate::car_profile::Defaults>,
+    resume_car: Option<String>,
     chosen_models: HashMap<Backend, String>,
     chosen_effort: Option<String>,
     /// The chat being talked to.
@@ -435,6 +457,8 @@ impl Car {
             loading_cloud: None,
             cloud_context: None,
             models: HashMap::new(),
+            defaults: None,
+            resume_car: None,
             chosen_models: HashMap::new(),
             chosen_effort: None,
             session: None,
@@ -558,12 +582,15 @@ impl Car {
     /// The model for a new chat.
     fn new_model(&self) -> String {
         let chosen = self.chosen_models.get(&self.backend).map(String::as_str);
-        let model = chosen.or_else(|| self.settings.agents.default_model(self.backend));
+        let model = chosen.or_else(|| self.defaults.as_ref().filter(|d| d.agent == self.backend && !d.model.is_empty()).map(|d| d.model.as_str()));
         model.unwrap_or_else(|| crate::composer::default_model_for(self.backend, None)).to_owned()
     }
 
     fn new_effort(&self, model: &str) -> String {
-        self.chosen_effort.clone().unwrap_or_else(|| self.settings.agents.effective_effort(model).to_owned())
+        let effort = self.chosen_effort.as_deref().or_else(|| self.defaults.as_ref()
+            .filter(|d| d.agent == self.backend).map(|d| d.effort.as_str())).unwrap_or("low");
+        let models = self.models.get(&self.backend).map_or(&[][..], Vec::as_slice);
+        crate::car_profile::Defaults { agent: self.backend, model: model.into(), effort: effort.into() }.choice(models).effort
     }
 
     fn model_choice(&self) -> ModelChoice {
@@ -666,6 +693,12 @@ impl Car {
             }
             _ if !self.connected => self.waiting.push(button),
             _ if self.blocked().is_some() => {}
+            Button::SaveDefaults => {
+                let choice = self.model_choice();
+                acts.push(Act::SaveDefaults(crate::car_profile::Defaults {
+                    agent: self.backend, model: choice.model_of(&choice.selected), effort: choice.effort,
+                }));
+            }
             Button::CloudList => acts.push(Act::Send(request::cloud_list(None))),
             Button::CloudOpen(key) => {
                 let Ok([loc, id]) = serde_json::from_str::<[String; 2]>(&key) else { return };
@@ -701,7 +734,7 @@ impl Car {
             _ => {}
         }
         if !self.active {
-            acts.retain(|a| matches!(a, Act::Send(_)));
+            acts.retain(|a| matches!(a, Act::Send(_) | Act::SaveDefaults(_)));
             self.listen_next = false;
         }
     }
@@ -743,7 +776,7 @@ impl Car {
     fn button(&mut self, button: Button, acts: &mut Vec<Act>) {
         match button {
             Button::Pause => return self.pause(acts),
-            Button::CloudList | Button::CloudOpen(_) | Button::Show | Button::Open(_) | Button::New(_) | Button::Deny | Button::Stop | Button::Answer(_) | Button::Model(_) | Button::Effort(_) => {
+            Button::SaveDefaults | Button::CloudList | Button::CloudOpen(_) | Button::Show | Button::Open(_) | Button::New(_) | Button::Deny | Button::Stop | Button::Answer(_) | Button::Model(_) | Button::Effort(_) => {
                 return self.touch(button, acts);
             }
             Button::Drive => {
@@ -1127,8 +1160,13 @@ impl Car {
                 self.permissions = hello.pending_permissions.clone();
                 self.answers.clear();
                 self.running.clear();
-                if self.session.as_ref().is_none_or(|id| !self.sessions.iter().any(|s| &s.id == id)) {
-                    self.pick_latest();
+                if let Some(saved) = self.resume_car.take()
+                    && let Some(chat) = self.sessions.iter().find(|s| s.id == saved && self.agents.contains(&s.backend()))
+                {
+                    self.backend = chat.backend();
+                    self.open(Some(saved));
+                } else if self.session.as_ref().is_some_and(|id| !self.sessions.iter().any(|s| &s.id == id)) {
+                    self.open(None);
                 }
                 for button in std::mem::take(&mut self.waiting) {
                     self.button(button, acts);
@@ -1160,6 +1198,7 @@ impl Car {
                 }
                 if req_id.is_some() && req_id == self.creating {
                     self.creating = None;
+                    acts.push(Act::Remember(s.id.clone()));
                     self.open(Some(s.id.clone()));
                     if let Some(text) = self.first_message.take() {
                         self.prompt(&text, acts);
@@ -1320,6 +1359,8 @@ mod tests {
                 Act::StopListening => "stop listening".into(),
                 Act::Active(on) => format!("active {on}"),
                 Act::End => "end".into(),
+                Act::Remember(_) => "remember".into(),
+                Act::SaveDefaults(_) => "save defaults".into(),
                 Act::Send(v) => {
                     if v["type"] == "session:prompt" { assert_eq!(v["readOnly"], true); }
                     car.sent(7);
@@ -1340,6 +1381,7 @@ mod tests {
     fn connected(sessions: Vec<SessionMeta>) -> Car {
         let mut car = Car::new(Settings::default());
         assert_eq!(step(&mut car, |c, a| c.button(Button::Talk, a)), ["active true"], "waits for the bridge");
+        car.resume_car = sessions.iter().filter(|s| s.backend() == car.backend).max_by(|a,b| a.updated_at.total_cmp(&b.updated_at)).map(|s| s.id.clone());
         let hello = Hello { available: [(Backend::Claude, true), (Backend::Codex, true)].into(), features: vec!["readOnly".into()], sessions, ..Default::default() };
         assert_eq!(event(&mut car, ServerEvent::Hello(Box::new(hello)), None), ["hush", "listen"]);
         car
@@ -1405,7 +1447,7 @@ mod tests {
         assert_eq!(hear(&mut car, "Hello there"), ["send session:new"]);
         let created = ServerEvent::SessionCreated(meta("claude-9", 1.0));
         assert!(event(&mut car, created.clone(), Some(3)).is_empty(), "someone else's");
-        assert_eq!(event(&mut car, created, Some(7)), ["send session:prompt", "say On it."]);
+        assert_eq!(event(&mut car, created, Some(7)), ["remember", "send session:prompt", "say On it."]);
     }
 
     #[test]
@@ -1487,12 +1529,28 @@ mod tests {
     }
 
     #[test]
+    fn resume_only_the_saved_car_chat() {
+        for saved in ["claude-old", "claude-deleted"] {
+            let mut car = Car::new(Settings::default());
+            car.resume_car = Some(saved.into());
+            let hello = Hello {
+                available: [(Backend::Claude, true)].into(), features: vec!["readOnly".into()],
+                sessions: vec![meta("claude-old", 1.0), meta("claude-new", 2.0)], ..Default::default()
+            };
+            event(&mut car, ServerEvent::Hello(Box::new(hello)), None);
+            assert_eq!(car.session.as_deref(), (saved == "claude-old").then_some(saved));
+        }
+    }
+
+    #[test]
     fn a_screen_shows_the_chat_and_says_nothing() {
         let mut car = Car::new(Settings::default());
         assert!(step(&mut car, |c, a| c.button(Button::Show, a)).is_empty());
         assert_eq!(car.view().status, "Connecting…");
         let hello = Hello { available: [(Backend::Claude, true), (Backend::Codex, true)].into(), features: vec!["readOnly".into()], sessions: vec![meta("claude-1", 1.0), meta("codex-2", 2.0)], ..Default::default() };
         assert!(event(&mut car, ServerEvent::Hello(Box::new(hello)), None).is_empty(), "opening the app doesn't talk");
+        assert!(car.session.is_none());
+        step(&mut car, |c, a| c.button(Button::Open("claude-1".into()), a));
         assert_eq!(car.load.take().as_deref(), Some("claude-1"));
         let updates = vec![AcpUpdate::UserMessage { text: "Old".into() }, AcpUpdate::AgentChunk { text: "No.".into() }, AcpUpdate::UserMessage { text: "Run it".into() }, AcpUpdate::AgentChunk { text: "All **pass**.".into() }];
         assert!(event(&mut car, ServerEvent::History { session_id: "claude-1".into(), updates, streaming: None }, None).is_empty());

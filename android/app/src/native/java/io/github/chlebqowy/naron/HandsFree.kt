@@ -36,6 +36,7 @@ object HandsFree {
     const val EFFORT = 16
     const val CLOUD_LIST = 17
     const val CLOUD_OPEN = 18
+    const val SAVE_DEFAULTS = 19
 
     private external fun nativeButton(button: Int, text: String, dataDir: String)
 

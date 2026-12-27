@@ -49,6 +49,7 @@ A bridge on this phone prefers the auto link. A PC bridge prefers the manual lin
 - Remote URLs must use https. http works only for localhost.
 
 ## Agents
+Car defaults apply to new drive conversations only. Select the car agent, model and effort here, or save the current combination from the provider menu in Android Auto. Changing defaults starts a fresh car chat next drive. The phone’s coding defaults stay separate.
 
 **Prompt overlay** controls app runtime instructions and extra first-turn text. Save settings and start a new chat. Reset overlay restores runtime instructions and clears custom text. Conversation titles have separate controls. Direct API chats only use the title and custom text.
 

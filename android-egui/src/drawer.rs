@@ -1593,6 +1593,24 @@ impl NaronApp {
     /// The local sessions, or a line saying there are none.
     fn session_list(&mut self, ui: &mut Ui, sessions: &[SessionMeta], can_change: bool, resized: bool, pal: &Palette) {
         ui.spacing_mut().item_spacing = vec2(0.0, 4.0);
+        let profile = crate::car_profile::load(self.store.as_deref());
+        let car = profile.chats.get(&self.settings.active().id).filter(|id| self.find_session(id).is_some());
+        let (bar, _) = ui.allocate_exact_size(vec2(ui.available_width(), 42.0), Sense::hover());
+        let (left, right) = bar.split_left_right_at_fraction(0.52);
+        if xs_button(ui, left.shrink(2.0), Btn::Secondary, None, "Car", can_change, pal).clicked() {
+            if let Some(id) = car {
+                self.select_session(id);
+                self.dismiss_drawer();
+            } else if !crate::voice::car::driving() {
+                self.drive();
+            } else {
+                self.toast("Speak to start your car chat");
+            }
+        }
+        let drive = if crate::voice::car::driving() { "Drive on" } else { "Drive off" };
+        if xs_button(ui, right.shrink(2.0), Btn::Secondary, None, drive, true, pal).clicked() {
+            self.drive();
+        }
         if sessions.is_empty() {
             let g = TextStyle::web(Family::Sans, Weight::W400, 12.0).galley_wrapped(ui, "No sessions yet.", pal.text_muted, ui.available_width());
             ui.add_space(8.0);
