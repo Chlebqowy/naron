@@ -164,7 +164,7 @@ These cards appear above the composer, one request at a time (the oldest first).
 - Dictation and reading aloud are independent. Commands: `/dictate`, `/tts [on|off]`, `/speak`, `/speech`.
 
 **Drive mode and Android Auto** (Android)
-- Finish setup on the phone and do `/drive` to allow microphone access. Say "goodbye" to end the conversation.
+- Finish setup and allow microphone access on the phone while parked. Opening Naron in Android Auto starts drive mode automatically. Pause keeps the microphone off until you resume or reopen the screen. Leaving the screen pauses car-started listening. Say "goodbye" to end the conversation.
 - Android Auto shows a voice wave and microphone dock without the transcript. Sessions becomes Stop while working. Choose a provider, model or effort by voice or on screen. Say "repeat" to hear the reply again.
 - While listening in drive mode, say "Wait for Hey Naron" to keep the microphone open for on-device recognition. Say "Hey Naron" by itself, then dictate separately. Pause to cancel. This requires an installed on-device recognizer and cannot start Naron from a stopped app.
 - Car prompts require a read-only bridge and can use web tools. Say "deny" to reject a request. Approve only on the phone.

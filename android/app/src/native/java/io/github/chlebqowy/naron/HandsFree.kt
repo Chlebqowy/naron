@@ -48,7 +48,7 @@ object HandsFree {
     val blocked: String
         get() {
             val setup = view?.optString("blocked").orEmpty()
-            return if (setup.isEmpty() && !Voice.mayListen(context)) "Do /drive in Naron on your phone once, to allow the microphone." else setup
+            return if (setup.isEmpty() && !Voice.mayListen(context)) "While parked, allow microphone access for Naron on your phone." else setup
         }
 
     /** The car's screens, while there are any. */

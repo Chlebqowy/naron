@@ -17,10 +17,12 @@ import androidx.car.app.model.CarIcon
 import androidx.car.app.model.Template
 import androidx.car.app.navigation.model.NavigationTemplate
 import androidx.core.graphics.drawable.IconCompat
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
 
 /**
  * Naron in the car. The only template that leaves the whole screen to the app is the one meant for
- * maps, so that is what this is: [CarPage] draws the app's own chat on it and gets the taps. The
+ * maps, so that is what this is: [CarPage] draws the voice screen on it and gets the taps. The
  * car itself adds one button, which the template requires, and hides it after a while: a new chat.
  */
 class CarScreens(val carContext: CarContext) : SurfaceCallback, CarTaps {
@@ -43,7 +45,7 @@ class CarScreens(val carContext: CarContext) : SurfaceCallback, CarTaps {
     private var drawn: CarPage? = null
     private var unit = 1f
     private var due = false
-    /** What is open over the chat, and its page. */
+    /** What is open over the voice screen, and its page. */
     private var list: CarList? = null
     private var page = 0
     /** Drawn here first: the car may take its surface away at any moment, which would end the app in the GPU's renderer. */
@@ -53,11 +55,46 @@ class CarScreens(val carContext: CarContext) : SurfaceCallback, CarTaps {
         override fun handleOnBackPressed() = show(null)
     }
 
+    // A redraw, reconnect or replacement surface must never undo a manual pause.
+    private var visible = false
+    private var startPending = false
+    private var ownsDrive = false
+
+    private fun startIfReady() {
+        if (!visible || !startPending || HandsFree.car !== this || container?.surface?.isValid != true) return
+        if (HandsFree.drive != null) {
+            startPending = false
+            return
+        }
+        if (HandsFree.view == null || HandsFree.blocked.isNotEmpty()) return
+        startPending = false
+        ownsDrive = true
+        press(HandsFree.DRIVE)
+    }
+
+    private fun hide() {
+        visible = false
+        startPending = false
+        main.removeCallbacks(frame)
+        if (ownsDrive && HandsFree.car === this && HandsFree.drive == null) press(HandsFree.PAUSE)
+        ownsDrive = false
+    }
+
     init {
         carContext.getCarService(AppManager::class.java).setSurfaceCallback(this)
         carContext.onBackPressedDispatcher.addCallback(back)
         HandsFree.car = this
         HandsFree.press(carContext, HandsFree.SHOW)
+        home.lifecycle.addObserver(object : DefaultLifecycleObserver {
+            override fun onStart(owner: LifecycleOwner) {
+                visible = true
+                startPending = true
+                startIfReady()
+                update()
+            }
+
+            override fun onStop(owner: LifecycleOwner) = hide()
+        })
         look.run()
     }
 
@@ -73,7 +110,7 @@ class CarScreens(val carContext: CarContext) : SurfaceCallback, CarTaps {
         }
 
     fun close() {
-        main.removeCallbacks(frame)
+        hide()
         if (HandsFree.car === this) {
             HandsFree.car = null
             if (HandsFree.drive == null) HandsFree.press(carContext, HandsFree.QUIT)
@@ -92,7 +129,10 @@ class CarScreens(val carContext: CarContext) : SurfaceCallback, CarTaps {
 
     // ---- taps ----
 
-    override fun press(button: Int, text: String) = HandsFree.press(carContext, button, text)
+    override fun press(button: Int, text: String) {
+        if (button == HandsFree.PAUSE || button == HandsFree.TALK) startPending = false
+        HandsFree.press(carContext, button, text)
+    }
 
     override fun show(list: CarList?) {
         this.list = list
@@ -132,6 +172,8 @@ class CarScreens(val carContext: CarContext) : SurfaceCallback, CarTaps {
 
     private fun draw() {
         main.removeCallbacks(frame)
+        if (!visible) return
+        startIfReady()
         val to = container ?: return
         val surface = to.surface?.takeIf { it.isValid } ?: return
         // The app at arm's length: its phone layout, larger. Small screens still fit it.
