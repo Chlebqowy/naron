@@ -25,7 +25,7 @@ enum class CarList { SESSIONS, PROVIDERS, MODELS, EFFORTS }
 
 /**
  * The app's chat on the car's screen: messages, a dock of large buttons in place of the
- * composer (nobody types here), and the sidebar and menus, with the glass and
+ * composer (nobody types here), and the dock menus, with the glass and
  * colours of `android-egui` (`chat.rs`, `composer.rs`, `drawer.rs`), in its units. What can be
  * tapped is larger than on a phone, with the topmost target taking precedence. Every drawing collects its [targets].
  */
@@ -80,20 +80,14 @@ class CarPage(private val pen: CarPen, private val kit: CarKit, private val widt
 
     fun overlay(view: JSONObject?, list: CarList, page: Int) {
         val look = Look.of(view?.optString("agent").orEmpty())
-        val all = RectF(0f, 0f, width, height)
         val top = height - FOOT - DOCK
-        if (list == CarList.SESSIONS) {
-
-            pen.fill(all, 0f, 0x9e03040c.toInt())
-            target(all) { taps.show(null) }
-            return sidebar(look, view, page)
-        }
         // The dock stays in sight and in use under a menu.
         val above = RectF(0f, 0f, width, top - 4)
 
         pen.fill(above, 0f, 0x8c03040c.toInt())
         target(above) { taps.show(null) }
         when (list) {
+            CarList.SESSIONS -> sessions(look, view, page, top - 8)
             CarList.PROVIDERS -> providers(look, view, top - 8)
             CarList.MODELS -> models(look, view ?: return, page, top - 8)
             else -> efforts(look, view ?: return, top - 8)
@@ -174,7 +168,7 @@ class CarPage(private val pen: CarPen, private val kit: CarKit, private val widt
         key(look, slots[2], effort.ifEmpty { "No effort" }, null, Ink.WARNING, open == CarList.EFFORTS, on = efforts.isNotEmpty()) { taps.show(if (open == CarList.EFFORTS) null else CarList.EFFORTS) }
         bars(slots[2].centerX(), slots[2].top + 22, efforts, effort)
         if (running) key(look, slots[3], "Stop", CarIcons.STOP, Ink.DANGER, false) { taps.press(HandsFree.STOP) }
-        else key(look, slots[3], "Sessions", CarIcons.MENU, look.ink, false) { taps.show(CarList.SESSIONS) }
+        else key(look, slots[3], "Sessions", CarIcons.MENU, look.ink, open == CarList.SESSIONS) { taps.show(if (open == CarList.SESSIONS) null else CarList.SESSIONS) }
         // `AI_CHAT_DISCLAIMER_SHORT`, as under the app's composer.
         val note = pen.width(DISCLAIMER, kit.sans, 11.5f)
         pen.line(DISCLAIMER, maxOf(8f, (width - note) / 2), height - 11, kit.sans, 11.5f, Ink.MUTED, width - 16)
@@ -276,11 +270,7 @@ class CarPage(private val pen: CarPen, private val kit: CarKit, private val widt
         val start = models.indexOfFirst { it.optBoolean("chosen") }.coerceAtLeast(0) / fits
         val rows = models.drop(Math.floorMod(start + page, pages) * fits).take(fits)
         val box = panel(look, "Model", 44 + (if (pages > 1) fits else rows.size) * OPTION + 8, bottom)
-        if (pages > 1) {
-            val more = RectF(box.right - 12 - 92, box.top + 6, box.right - 12, box.top + 40)
-            pill(more, "More", intArrayOf(Ink.RAISED, Ink.fade(look.second, 0.12f)), Ink.BORDER, Ink.TEXT, icon = CarIcons.DOWN, size = 14f)
-            target(RectF(more).apply { inset(-10f, -6f) }) { taps.older(page + 1) }
-        }
+        more(look, box, page, pages)
         var y = box.top + 44
         for (model in rows) {
             val row = RectF(box.left + 8, y, box.right - 8, y + OPTION - 4)
@@ -378,49 +368,28 @@ class CarPage(private val pen: CarPen, private val kit: CarKit, private val widt
         return box.top - 8
     }
 
-    // ---- sidebar ----
-
-    private fun sidebar(look: Look, view: JSONObject?, page: Int) {
-        val box = RectF(0f, 0f, minOf(width - 40, 350f), height)
-        pen.glow(box, 0f, 20f, 0x99000000.toInt())
-        pen.glass(look.side, box, 0f)
-        val edge = RectF(box.right - 2f, 0f, box.right, height)
-        pen.fill(edge, 0f, pen.gradient(edge, intArrayOf(look.first, look.third, Ink.WHITE, look.third, look.second), floatArrayOf(0f, 0.35f, 0.5f, 0.65f, 1f), 180.0))
-        // Taps beside the rows do nothing.
-        target(box) {}
-        val left = 16f
-        val right = box.right - 16
-        val half = (right - left - 8) / 2
-        val head = HEADER / 2
-        pen.line("Sessions", left, head, kit.display, 23f, Ink.WHITE) { pen.gradient(it, intArrayOf(look.first, look.second), degrees = 90.0) }
-        pen.icon(CarIcons.CLOSE, right - 12, head, 24f, Ink.TEXT)
-        target(RectF(right - 50, 0f, box.right, HEADER)) { taps.show(null) }
-        val chats = view?.optJSONArray("chats").objects()
-        var y = HEADER - 4
-        val fits = maxOf(1, ((height - 8 - y) / ROW).toInt())
-        val paged = chats.size > fits
-        val each = if (paged) maxOf(1, ((height - 56 - y) / ROW).toInt()) else fits
-        val pages = maxOf(1, (chats.size + each - 1) / each)
-        val shown = page.coerceIn(0, pages - 1)
-        if (chats.isEmpty()) pen.line("No chats yet", left, y + 20, kit.sans, 14f, Ink.MUTED)
-        for (chat in chats.drop(shown * each).take(each)) {
-            row(look, chat, RectF(left - 6, y, right + 6, y + ROW - 4))
-            y += ROW
-        }
-        if (paged) {
-            val foot = height - 50
-            pen.fill(RectF(0f, foot - 4, box.right - 1.5f, foot - 3), 0f, Ink.BORDER)
-            val newer = RectF(left, foot + 2, left + half, foot + 42)
-            val older = RectF(left + half + 8, foot + 2, right, foot + 42)
-            for ((button, name, icon, to) in listOf(Step(newer, "Newer", CarIcons.UP, shown - 1), Step(older, "Older", CarIcons.DOWN, shown + 1))) {
-                val can = to in 0 until pages
-                pill(button, name, intArrayOf(Ink.RAISED, Ink.SURFACE), Ink.BORDER, if (can) Ink.TEXT else Ink.fade(Ink.MUTED, 0.5f), icon = icon, size = 13f)
-                target(button) { if (can) taps.older(to) }
-            }
+    private fun more(look: Look, box: RectF, page: Int, pages: Int) {
+        if (pages > 1) {
+            val more = RectF(box.right - 12 - 92, box.top + 6, box.right - 12, box.top + 40)
+            pill(more, "More", intArrayOf(Ink.RAISED, Ink.fade(look.second, 0.12f)), Ink.BORDER, Ink.TEXT, icon = CarIcons.DOWN, size = 14f)
+            target(RectF(more).apply { inset(-10f, -6f) }) { taps.older((page + 1) % pages) }
         }
     }
 
-    private data class Step(val box: RectF, val name: String, val icon: CarIcons, val to: Int)
+    private fun sessions(look: Look, view: JSONObject?, page: Int, bottom: Float) {
+        val chats = view?.optJSONArray("chats").objects()
+        val fits = maxOf(1, ((bottom - 60) / ROW).toInt())
+        val pages = maxOf(1, (chats.size + fits - 1) / fits)
+        val shown = page.coerceIn(0, pages - 1)
+        val box = panel(look, "Sessions", 52 + chats.size.coerceIn(1, fits) * ROW, bottom)
+        more(look, box, shown, pages)
+        var y = box.top + 44
+        if (chats.isEmpty()) pen.line("No chats yet", box.left + 18, y + ROW / 2, kit.sans, 14f, Ink.MUTED)
+        for (chat in chats.drop(shown * fits).take(fits)) {
+            row(look, chat, RectF(box.left + 8, y, box.right - 8, y + ROW - 4))
+            y += ROW
+        }
+    }
 
     /** `row_content` of the drawer: avatar, title and agent, place and time. */
     private fun row(look: Look, chat: JSONObject, box: RectF) {
@@ -464,8 +433,6 @@ class CarPage(private val pen: CarPen, private val kit: CarKit, private val widt
     private fun hsl(hue: Float, saturation: Float, light: Float) = androidx.core.graphics.ColorUtils.HSLToColor(floatArrayOf(hue % 360, saturation, light))
 
     internal companion object {
-        /** The top of the sidebar, and the line under the dock. */
-        const val HEADER = 72f
         const val FOOT = 22f
         const val DISCLAIMER = "AI can make mistakes and have conflicts of interest. Verify its work."
         const val BUTTON = 44f
