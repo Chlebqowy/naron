@@ -1,0 +1,5 @@
+Voice: dictate messages, have replies read aloud, and talk hands-free with drive mode and Android Auto.
+A linked PC can recognise and speak instead of the phone (needs an Acrux newer than 1.1.2).
+The Shell suggests commands, files and history. Build & test runs a project's commands without the agent.
+Run Linux programs and scripts from Files.
+Sync a branch with origin in the Git tab, and compare any two files or Git versions in Diff.
