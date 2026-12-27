@@ -21,7 +21,7 @@ interface CarTaps {
 }
 
 /** The lists that open over the chat. */
-enum class CarList { SESSIONS, PROVIDERS, MODELS, EFFORTS }
+enum class CarList { SESSIONS, CLOUD, PROVIDERS, MODELS, EFFORTS }
 
 /**
  * The app's chat on the car's screen: messages, a dock of large buttons in place of the
@@ -91,7 +91,7 @@ class CarPage(private val pen: CarPen, private val kit: CarKit, private val widt
         pen.fill(above, 0f, if (Ink.night) 0xc7000000.toInt() else 0x8c03040c.toInt())
         target(above) { taps.show(null) }
         when (list) {
-            CarList.SESSIONS -> sessions(look, view, page, top - 8)
+            CarList.SESSIONS, CarList.CLOUD -> sessions(look, view, page, top - 8, list == CarList.CLOUD)
             CarList.PROVIDERS -> providers(look, view, top - 8)
             CarList.MODELS -> models(look, view ?: return, page, top - 8)
             else -> efforts(look, view ?: return, top - 8)
@@ -172,7 +172,7 @@ class CarPage(private val pen: CarPen, private val kit: CarKit, private val widt
         key(look, slots[2], effort.ifEmpty { "No effort" }, null, Ink.WARNING, open == CarList.EFFORTS, on = efforts.isNotEmpty()) { taps.show(if (open == CarList.EFFORTS) null else CarList.EFFORTS) }
         bars(slots[2].centerX(), slots[2].top + 22, efforts, effort)
         if (running) key(look, slots[3], "Stop", CarIcons.STOP, Ink.DANGER, false) { taps.press(HandsFree.STOP) }
-        else key(look, slots[3], "Sessions", CarIcons.MENU, look.ink, open == CarList.SESSIONS) { taps.show(if (open == CarList.SESSIONS) null else CarList.SESSIONS) }
+        else key(look, slots[3], "Sessions", CarIcons.MENU, look.ink, open == CarList.SESSIONS || open == CarList.CLOUD) { taps.show(if (open == CarList.SESSIONS || open == CarList.CLOUD) null else CarList.SESSIONS) }
         // `AI_CHAT_DISCLAIMER_SHORT`, as under the app's composer.
         val note = pen.width(DISCLAIMER, kit.sans, 11.5f)
         pen.line(DISCLAIMER, maxOf(8f, (width - note) / 2), height - 11, kit.sans, 11.5f, Ink.MUTED, width - 16)
@@ -380,23 +380,32 @@ class CarPage(private val pen: CarPen, private val kit: CarKit, private val widt
         }
     }
 
-    private fun sessions(look: Look, view: JSONObject?, page: Int, bottom: Float) {
-        val chats = view?.optJSONArray("chats").objects()
-        val fits = maxOf(1, ((bottom - 60) / ROW).toInt())
+    private fun sessions(look: Look, view: JSONObject?, page: Int, bottom: Float, cloud: Boolean) {
+        val chats = view?.optJSONArray(if (cloud) "cloud" else "chats").objects()
+        val fits = maxOf(1, ((bottom - 108) / ROW).toInt())
         val pages = maxOf(1, (chats.size + fits - 1) / fits)
         val shown = page.coerceIn(0, pages - 1)
-        val box = panel(look, "Sessions", 52 + chats.size.coerceIn(1, fits) * ROW, bottom)
+        val box = panel(look, "Sessions", 100 + chats.size.coerceIn(1, fits) * ROW, bottom)
         more(look, box, shown, pages)
-        var y = box.top + 44
+        val mid = box.centerX()
+        for ((targetCloud, label) in listOf(false to "Local", true to "Cloud")) {
+            val x = if (targetCloud) mid + 4 else box.left + 12
+            val tab = RectF(x, box.top + 44, x + box.width() / 2 - 16, box.top + 84)
+            val chosen = targetCloud == cloud
+            pill(tab, label, if (chosen) tint(look.first, look.second) else intArrayOf(Ink.SURFACE, Ink.SURFACE),
+                Ink.BORDER, if (chosen) look.ink else Ink.TEXT)
+            target(tab) { taps.show(if (targetCloud) CarList.CLOUD else CarList.SESSIONS) }
+        }
+        var y = box.top + 92
         if (chats.isEmpty()) pen.line("No chats yet", box.left + 18, y + ROW / 2, kit.sans, 14f, Ink.MUTED)
         for (chat in chats.drop(shown * fits).take(fits)) {
-            row(look, chat, RectF(box.left + 8, y, box.right - 8, y + ROW - 4))
+            row(look, chat, RectF(box.left + 8, y, box.right - 8, y + ROW - 4), cloud)
             y += ROW
         }
     }
 
-    /** `row_content` of the drawer: avatar, title and agent, place and time. */
-    private fun row(look: Look, chat: JSONObject, box: RectF) {
+    /** `row_content` of the drawer: avatar, title, agent and status. */
+    private fun row(look: Look, chat: JSONObject, box: RectF, cloud: Boolean) {
         val agent = Look.of(chat.optString("agent"))
         val title = chat.optString("title")
         if (chat.optBoolean("open")) {
@@ -423,13 +432,8 @@ class CarPage(private val pen: CarPen, private val kit: CarKit, private val widt
         val busy = state == "working" || state == "needs you"
         val wide = pen.width(state, kit.sans, 13f)
         pen.line(state, right - wide, lower, kit.sans, 13f, if (busy) Ink.WARNING else Ink.MUTED)
-        val place = chat.optString("place")
-        if (place.isNotEmpty()) {
-            pen.icon(CarIcons.FOLDER, left + 5.5f, lower, 11f, Ink.MUTED)
-            pen.line(place, left + 15, lower, kit.mono, 12.5f, Ink.MUTED, right - wide - 8 - left - 15)
-        }
         target(box) {
-            taps.press(HandsFree.OPEN, chat.optString("id"))
+            taps.press(if (cloud) HandsFree.CLOUD_OPEN else HandsFree.OPEN, chat.optString("id"))
             taps.show(null)
         }
     }

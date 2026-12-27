@@ -141,6 +141,7 @@ class CarScreens(val carContext: CarContext) : SurfaceCallback, CarTaps {
     }
 
     override fun show(list: CarList?) {
+        if (list == CarList.CLOUD) press(HandsFree.CLOUD_LIST)
         this.list = list
         page = 0
         back.isEnabled = list != null
