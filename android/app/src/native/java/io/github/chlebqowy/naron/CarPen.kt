@@ -122,7 +122,7 @@ class CarKit(private val context: Context) {
 }
 
 /** Draws in the app's units (its points): the shapes of `android-egui/src/fx.rs` on a canvas. */
-class CarPen(private val canvas: Canvas, private val kit: CarKit) {
+class CarPen(val canvas: Canvas, private val kit: CarKit) {
     private fun paint() = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
 
     /** A CSS `linear-gradient` at [degrees] over [box]. */

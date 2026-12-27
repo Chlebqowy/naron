@@ -1,7 +1,7 @@
 package io.github.chlebqowy.naron
 
 import android.graphics.RectF
-import android.text.StaticLayout
+
 import io.github.chlebqowy.naron.CarPen.Companion.tall
 import io.github.chlebqowy.naron.CarPen.Companion.wide
 import org.json.JSONArray
@@ -47,15 +47,18 @@ class CarPage(private val pen: CarPen, private val kit: CarKit, private val widt
         pen.cover(look.sky, all)
         stars()
         if (blocked.isNotEmpty()) return setup(look, blocked)
-        val messages = messages(view)
         val dock = dock(look, view, list)
         val ask = view?.optJSONObject("ask")
         val bottom = if (ask != null) approval(look, ask, dock.top - 8) else dock.top - 8
-        val body = RectF(0f, 0f, width, if (ask == null) notice(look, view, bottom) else bottom)
-        if (messages.isEmpty()) {
-            if (ask == null) hero(look, body, view)
-        } else {
-            pen.clipped(body) { thread(look, messages, view!!.optBoolean("running") && view.optString("reply").isEmpty() && view.optString("saying").isEmpty(), body) }
+        if (ask == null && list == null) {
+            val state = if (Voice.waitingForWake) "Say “Hey Naron”" else status(view)
+            val label = pen.text(state, kit.semi, 16f, look.ink, width - 48, 2)
+            val mid = bottom / 2
+            val radius = minOf(88f, (mid - 38).coerceAtLeast(1f))
+            val name = pen.width(look.name, kit.display, 25f)
+            pen.line(look.name, (width - name) / 2, mid - radius - 18, kit.display, 25f, Ink.WHITE)
+            CarWave.paint(pen, look, width, mid, radius, state)
+            pen.draw(label, (width - label.wide) / 2, mid + radius + 4)
         }
         if (list == null) return
         if (list == CarList.SESSIONS) {
@@ -100,9 +103,6 @@ class CarPage(private val pen: CarPen, private val kit: CarKit, private val widt
 
     private fun status(view: JSONObject?) = view?.optString("status").orEmpty().ifEmpty { "Connecting…" }
 
-    /** A reason in words, too long for a pill. */
-    private fun problem(status: String) = status.length > 22
-
     private fun tint(a: Int, b: Int, strength: Float = 0.18f) = intArrayOf(Ink.fade(a, strength), Ink.fade(b, strength))
 
     /** `.meta-pill`: a dot or an icon, and a word. */
@@ -127,143 +127,6 @@ class CarPage(private val pen: CarPen, private val kit: CarKit, private val widt
     // ---- a new chat ----
 
     /** The app's empty chat: the planet, the agent and its model, and things to ask for. */
-    private fun hero(look: Look, body: RectF, view: JSONObject?) {
-        val ready = view != null && !status(view).startsWith("Connecting")
-        val asks = if (ready) SUGGESTIONS else emptyList()
-        val x = body.centerX()
-        val below = 34 + 30 + if (asks.isEmpty()) 0 else 56
-        val size = minOf(body.height() - below - 12, body.width() * 0.8f, 240f)
-        var y = body.top + maxOf(4f, (body.height() - size - below) / 2)
-        if (size > 60) {
-            pen.halo(x, y + size / 2, size * 0.7f, Ink.fade(look.second, 0.30f))
-            pen.cover(look.planet, RectF(x - size / 2, y, x + size / 2, y + size))
-            y += size
-        }
-        val name = pen.width(look.name, kit.display, 25f)
-        pen.line(look.name, x - name / 2, y + 14, kit.display, 25f, Ink.WHITE) { pen.gradient(it, intArrayOf(look.first, look.second), degrees = 90.0) }
-        y += 34
-        val model = if (ready) view!!.optString("model").ifEmpty { "Ready" } else "Connecting…"
-        val chip = pen.width(model, kit.semi, 13f) + 40
-        pill(RectF(x - chip / 2, y, x + chip / 2, y + 26), model, tint(look.first, look.second, 0.2f), Ink.fade(look.second, 0.45f), Ink.TEXT, icon = CarIcons.BOLT, size = 13f)
-        if (ready) target(RectF(x - chip / 2 - 8, y - 8, x + chip / 2 + 8, y + 34)) { taps.show(CarList.MODELS) }
-        y += 30 + 12
-        val wide = asks.map { pen.width(it.name, kit.semi, 14.5f) + 62 }
-        var left = x - (wide.sum() + 10 * (asks.size - 1)) / 2
-        for ((ask, w) in asks.zip(wide)) {
-            // `.suggestion-card`: a round badge in its tone, and the words.
-            val card = RectF(left, y, left + w, y + 42)
-            pen.glow(card, 21f, 8f, 0x40000000, 3f)
-            pen.fill(card, 21f, pen.gradient(card, intArrayOf(Ink.fade(look.ground[0], 0.85f), Ink.fade(look.ground[1], 0.85f))))
-            pen.fill(card, 21f, pen.gradient(card, tint(ask.tone, ask.tone, 0.12f)))
-            pen.ring(card, 21f, 1f, Ink.fade(ask.tone, 0.4f))
-            pen.highlight(card, 21f)
-            pen.dot(card.left + 21, card.centerY(), 15f, Ink.fade(ask.tone, 0.2f))
-            pen.icon(ask.icon, card.left + 21, card.centerY(), 17f, ask.tone)
-            pen.line(ask.name, card.left + 45, card.centerY(), kit.semi, 14.5f, Ink.TEXT)
-            target(card) { taps.press(HandsFree.SAID, ask.prompt) }
-            left += w + 10
-        }
-    }
-
-    private class Suggestion(val name: String, val icon: CarIcons, val tone: Int, val prompt: String)
-
-    // ---- messages ----
-
-    private class Message(val mine: Boolean, val text: String)
-
-    private fun messages(view: JSONObject?): List<Message> {
-        if (view == null) return emptyList()
-        val earlier = view.optJSONArray("earlier").objects().map { Message(it.optBoolean("mine"), it.optString("text")) }
-        return (earlier + Message(true, view.optString("heard")) + Message(false, view.optString("reply")) + Message(true, view.optString("saying"))).filter { it.text.isNotBlank() }
-    }
-
-    /** Laid out messages; [draw] gets the top. */
-    private class Block(val height: Float, val draw: (Float) -> Unit)
-
-    /** As in the app's chat: from the top while they fit, else the newest at the bottom. */
-    private fun thread(look: Look, messages: List<Message>, thinking: Boolean, body: RectF) {
-        val left = 16f
-        val right = body.right - 16
-        val top = body.top + 14
-        val most = (right - left) * 0.88f - 32
-        val blocks = ArrayList<Block>()
-        for ((at, message) in messages.withIndex()) {
-            val last = at == messages.lastIndex
-            if (message.mine) {
-                val text = text(message.text, most, 3)
-                blocks += Block(text.tall + 24) { y ->
-                    val box = RectF(right - text.wide - 32, y, right, y + text.tall + 24)
-                    pen.glow(box, 18f, 12f, 0x4d4632d2, 6f)
-                    pen.bubble(box, pen.gradient(box, Ink.USER, floatArrayOf(0f, 0.55f, 1f), 135.0))
-                    pen.draw(text, box.left + 16, box.top + 12)
-                }
-            } else {
-                // The last reply leaves its question in sight: a glance, not a page.
-                val asked = blocks.lastOrNull()?.height ?: 0f
-                val lines = if (last) ((body.bottom - top - asked - GAP - 36 - 6) / LINE).toInt() else 3
-                val text = text(message.text, right - left - 25, lines)
-                blocks += Block(36 + text.tall) { y ->
-                    author(look, left, y)
-                    rail(look, left, y + 36, y + 36 + text.tall)
-                    pen.draw(text, left + 25, y + 36)
-                }
-            }
-        }
-        if (thinking) {
-            blocks += Block(36f + 30) { y ->
-                author(look, left, y)
-                rail(look, left, y + 36, y + 66)
-                pill(RectF(left + 25, y + 36, left + 137, y + 66), "Thinking", tint(look.third, look.third, 0.14f), Ink.fade(look.third, 0.45f), look.ink, icon = CarIcons.SPARK, size = 13f)
-            }
-        }
-        val all = blocks.sumOf { (it.height + GAP).toDouble() }.toFloat() - GAP
-        var y = minOf(top, body.bottom - 6 - all)
-        for (block in blocks) {
-            if (y + block.height > body.top) block.draw(y)
-            y += block.height + GAP
-        }
-    }
-
-    private fun text(words: String, width: Float, lines: Int): StaticLayout = pen.text(words, kit.sans, 16.5f, Ink.TEXT, width, lines, 1.28f)
-
-    private fun rail(look: Look, left: Float, top: Float, bottom: Float) = pen.fill(RectF(left + 13, top, left + 15, bottom), 1f, Ink.fade(look.second, 0.45f))
-
-    /** `.msg-meta`: the agent's icon and name. */
-    private fun author(look: Look, left: Float, top: Float) {
-        val face = RectF(left, top, left + 28, top + 28)
-        pen.glow(face, 14f, 7f, Ink.fade(look.second, 0.45f))
-        pen.fill(face, 14f, pen.gradient(face, look.fill))
-        pen.icon(look.icon, face.centerX(), face.centerY(), 16f, Ink.WHITE)
-        pen.line(look.name, left + 36, face.centerY(), kit.display, 15f, look.ink)
-    }
-
-    // ---- the dock ----
-
-    /** Why it can't go on, or that it listens, over the dock; returns the top of it. */
-    private fun notice(look: Look, view: JSONObject?, bottom: Float): Float {
-        val status = status(view)
-        val listening = status.startsWith("Listening")
-        if (!problem(status) && !listening) return bottom
-        val ink = if (listening) look.ink else Ink.WARNING
-        val wave = if (listening) WAVE.size * 6f + 8 else 0f
-        val text = pen.text(status, kit.semi, 15f, ink, width - 60 - wave, 2, 1.15f)
-        val wide = text.wide + wave + 36
-        val box = RectF((width - wide) / 2, bottom - text.tall - 20, (width + wide) / 2, bottom)
-        pen.fill(box, 18f, Ink.fade(look.ground[0], 0.92f))
-        pen.fill(box, 18f, pen.gradient(box, tint(ink, ink, 0.14f)))
-        pen.ring(box, 18f, 1f, Ink.fade(ink, 0.45f))
-        if (listening) {
-            for ((at, tall) in WAVE.withIndex()) {
-                val x = box.left + 18 + at * 6
-                val bar = RectF(x, box.centerY() - tall * 0.7f, x + 3.5f, box.centerY() + tall * 0.7f)
-                pen.fill(bar, 1.75f, pen.gradient(bar, intArrayOf(look.first, look.second), degrees = 180.0))
-            }
-        }
-        pen.draw(text, box.left + 18 + wave, box.top + 10)
-        return box.top - 8
-    }
-
-    /** One glass bar of large buttons round the microphone. */
     private fun dock(look: Look, view: JSONObject?, open: CarList?): RectF {
         val box = RectF(10f, height - FOOT - DOCK, width - 10, height - FOOT)
         glass(look, box, 24f)
@@ -581,15 +444,5 @@ class CarPage(private val pen: CarPen, private val kit: CarKit, private val widt
         const val ROW = 68f
         const val OPTION = 52f
         const val DOCK = 82f
-        /** Between messages, and the height of a line of one. */
-        const val GAP = 16f
-        const val LINE = 25.8f
-        val WAVE = floatArrayOf(4f, 9f, 6f, 14f, 10f, 16f, 8f, 12f, 5f)
-
-        /** Like the app's (`empty_chat` in `android-egui/src/lib.rs`), but for reading and the web only. */
-        val SUGGESTIONS = listOf(
-            Suggestion("Explain this project", CarIcons.FOLDER, 0xff5ad08a.toInt(), "Explain what this project does and how it is built up, in a few sentences to be read aloud."),
-            Suggestion("What's new?", CarIcons.SEARCH, 0xffa78bfa.toInt(), "Look up on the web what is new with the main tools and libraries this project uses, and tell me the few things that matter to it, briefly."),
-        )
     }
 }

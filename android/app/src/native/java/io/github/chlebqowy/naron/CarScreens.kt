@@ -73,6 +73,7 @@ class CarScreens(val carContext: CarContext) : SurfaceCallback, CarTaps {
         }
 
     fun close() {
+        main.removeCallbacks(frame)
         if (HandsFree.car === this) {
             HandsFree.car = null
             if (HandsFree.drive == null) HandsFree.press(carContext, HandsFree.QUIT)
@@ -127,7 +128,10 @@ class CarScreens(val carContext: CarContext) : SurfaceCallback, CarTaps {
         main.post { drawn?.tap(x / unit, y / unit) }
     }
 
+    private val frame = Runnable { draw() }
+
     private fun draw() {
+        main.removeCallbacks(frame)
         val to = container ?: return
         val surface = to.surface?.takeIf { it.isValid } ?: return
         // The app at arm's length: its phone layout, larger. Small screens still fit it.
@@ -136,6 +140,7 @@ class CarScreens(val carContext: CarContext) : SurfaceCallback, CarTaps {
         val page = picture?.takeIf { it.width == to.width && it.height == to.height }
             ?: Bitmap.createBitmap(to.width, to.height, Bitmap.Config.ARGB_8888).also { picture = it }
         paint(Canvas(page), to.width / unit, to.height / unit)
+        if (HandsFree.car === this && list == null && HandsFree.blocked.isEmpty() && !Voice.waitingForWake && HandsFree.view?.optBoolean("talking") == true && CarWave.motion()) main.postDelayed(frame, 40)
         runCatching {
             val canvas = surface.lockCanvas(null)
             try {

@@ -255,12 +255,32 @@ object Voice {
     private var sound: CarMicrophone.Sound? = null
     private var retries = 0
 
+    var waitingForWake = false
+        private set(value) {
+            field = value
+            HandsFree.car?.update()
+        }
+    private var carMode = false
+
+    private fun listenForWake(context: Context) {
+        if (!onDevice(context)) {
+            waitingForWake = false
+            return refuse("Wake listening needs on-device speech recognition")
+        }
+        waitingForWake = true
+        retries = 0
+        val token = listenId
+        main.postDelayed({ if (token == listenId && waitingForWake) start(context) }, 300)
+    }
+
     /** Listens for one stretch of speech, with the phone's microphone or [from] another. */
-    fun listen(context: Context, from: (() -> CarMicrophone.Sound)? = null) {
+    fun listen(context: Context, carMode: Boolean = false, from: (() -> CarMicrophone.Sound)? = null) {
         val app = context.applicationContext
         main.post {
             release()
             hush()
+            waitingForWake = false
+            Voice.carMode = carMode
             source = from
             retries = 0
             prepare(app) { start(app) }
@@ -269,7 +289,7 @@ object Voice {
 
     private fun start(context: Context) {
         if (way.local && !onDevice(context)) way = Way.SERVICE
-        val asked = way
+        val asked = if (waitingForWake) Way.LOCAL else way
         val tag = resolved?.takeIf { it.first == wanted(context).toLanguageTag() }?.second ?: wanted(context).toLanguageTag()
         val id = ++listenId
         try {
@@ -284,6 +304,7 @@ object Voice {
             nativeVoice(USING, if (asked.language) tag else "", 0f)
         } catch (e: Exception) {
             release()
+            waitingForWake = false
             nativeVoice(LISTEN_FAILED, e.message ?: "The speech recogniser didn't start", 0f)
         }
     }
@@ -302,7 +323,7 @@ object Voice {
     /** Ends listening: with the text so far, or dropping it. */
     fun stopListening(keep: Boolean) {
         recording = false
-        main.post { if (keep) recognizer?.stopListening() else release() }
+        main.post { if (keep && !waitingForWake) recognizer?.stopListening() else { waitingForWake = false; release() } }
     }
 
     @Volatile private var recording = false
@@ -373,7 +394,8 @@ object Voice {
 
         /** About -2 dB (silence) to 10 dB (loud), as Google's recogniser reports it. */
         override fun onRmsChanged(rmsdB: Float) {
-            if (current()) nativeVoice(LEVEL, "", ((rmsdB + 2f) / 12f).coerceIn(0f, 1f))
+            if (current() && carMode && !waitingForWake) CarWave.push(((rmsdB + 2f) / 12f).coerceIn(0f, 1f))
+            if (current() && !waitingForWake) nativeVoice(LEVEL, "", ((rmsdB + 2f) / 12f).coerceIn(0f, 1f))
         }
 
         override fun onBufferReceived(buffer: ByteArray?) {}
@@ -381,19 +403,35 @@ object Voice {
 
         override fun onPartialResults(partialResults: Bundle?) {
             val text = best(partialResults)
-            if (current() && text.isNotEmpty()) nativeVoice(PARTIAL, text, 0f)
+            if (current() && !waitingForWake && text.isNotEmpty()) nativeVoice(PARTIAL, text, 0f)
         }
 
         override fun onResults(results: Bundle?) {
             if (!current()) return
             release()
             val text = best(results)
+            if (carMode) {
+                val words = text.lowercase().trim().trimEnd('.', '?', '!', ',')
+                if (waitingForWake) {
+                    if (words != "hey naron") return listenForWake(context)
+                    waitingForWake = false
+                    retries = 0
+                    start(context)
+                    return
+                }
+                if (words == "wait for hey naron") return listenForWake(context)
+            }
             nativeVoice(if (text.isEmpty()) HEARD_NOTHING else FINAL, text, 0f)
         }
 
         override fun onError(error: Int) {
             if (!current()) return
             release()
+            if (waitingForWake) {
+                if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) return listenForWake(context)
+                waitingForWake = false
+                return refuse(reason(error))
+            }
             // 12 and 13: the language isn't supported, or its model isn't downloaded (Android 12+).
             if (error == 12 || error == 13) resolved = null
             val next = Way.entries.getOrNull(way.ordinal + 1)

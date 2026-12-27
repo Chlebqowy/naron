@@ -165,7 +165,8 @@ These cards appear above the composer, one request at a time (the oldest first).
 
 **Drive mode and Android Auto** (Android)
 - Finish setup on the phone and do `/drive` to allow microphone access. Say "goodbye" to end the conversation.
-- Android Auto shows the chat and a microphone dock. Sessions becomes Stop while working. Choose a provider, model or effort by voice or on screen. Say "repeat" to hear the reply again.
+- Android Auto shows a voice wave and microphone dock without the transcript. Sessions becomes Stop while working. Choose a provider, model or effort by voice or on screen. Say "repeat" to hear the reply again.
+- While listening in drive mode, say "Wait for Hey Naron" to keep the microphone open for on-device recognition. Say "Hey Naron" by itself, then dictate separately. Pause to cancel. This requires an installed on-device recognizer and cannot start Naron from a stopped app.
 - Car prompts require a read-only bridge and can use web tools. Say "deny" to reject a request. Approve only on the phone.
 - Chats through a Direct API key aren't covered.
 
