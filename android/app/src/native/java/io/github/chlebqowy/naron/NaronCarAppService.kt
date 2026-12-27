@@ -20,6 +20,10 @@ class NaronCarAppService : CarAppService() {
         }
 
     override fun onCreateSession(): Session = object : Session() {
+        override fun onCarConfigurationChanged(newConfiguration: android.content.res.Configuration) {
+            HandsFree.car?.update()
+        }
+
         override fun onCreateScreen(intent: Intent): Screen {
             val screens = CarScreens(carContext)
             lifecycle.addObserver(object : DefaultLifecycleObserver {

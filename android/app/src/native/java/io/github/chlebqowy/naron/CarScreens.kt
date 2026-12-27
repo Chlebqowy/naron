@@ -192,6 +192,7 @@ class CarScreens(val carContext: CarContext) : SurfaceCallback, CarTaps {
         val blocked = HandsFree.blocked
         val base = picture?.takeIf { it.width == to.width && it.height == to.height }
             ?: Bitmap.createBitmap(to.width, to.height, Bitmap.Config.ARGB_8888).also { picture = it; dirty = true }
+        Ink.night = carContext.isDarkMode
         if (dirty) {
             val canvas = Canvas(base)
             canvas.scale(unit, unit)

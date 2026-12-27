@@ -47,8 +47,12 @@ class CarPage(private val pen: CarPen, private val kit: CarKit, private val widt
     fun draw(view: JSONObject?, blocked: String, list: CarList?) {
         val look = Look.of(view?.optString("agent").orEmpty())
         val all = RectF(0f, 0f, width, height)
-        pen.cover(look.sky, all)
-        stars()
+        if (Ink.night) {
+            pen.canvas.drawColor(android.graphics.Color.BLACK)
+        } else {
+            pen.cover(look.sky, all)
+            stars()
+        }
         if (blocked.isNotEmpty()) return setup(look, blocked)
         val dock = dock(look, view, list)
         val ask = view?.optJSONObject("ask")
@@ -84,7 +88,7 @@ class CarPage(private val pen: CarPen, private val kit: CarKit, private val widt
         // The dock stays in sight and in use under a menu.
         val above = RectF(0f, 0f, width, top - 4)
 
-        pen.fill(above, 0f, 0x8c03040c.toInt())
+        pen.fill(above, 0f, if (Ink.night) 0xc7000000.toInt() else 0x8c03040c.toInt())
         target(above) { taps.show(null) }
         when (list) {
             CarList.SESSIONS -> sessions(look, view, page, top - 8)
@@ -177,7 +181,7 @@ class CarPage(private val pen: CarPen, private val kit: CarKit, private val widt
         val half = mic / 2
         val color = if (talking) Ink.DANGER else look.second
         pen.glow(round, half, 12f, Ink.fade(color, 0.6f), 2f)
-        pen.fill(round, half, Ink.fade(look.ground[0], 1f))
+        pen.fill(round, half, if (Ink.night) Ink.RAISED else Ink.fade(look.ground[0], 1f))
         pen.ring(round, half, 2f, shader = pen.gradient(round, if (talking) intArrayOf(Ink.DANGER, Ink.WARNING) else intArrayOf(look.first, Ink.WHITE, look.third)))
         val face = RectF(round).apply { inset(4f, 4f) }
         if (talking) pen.fill(face, half, Ink.fade(Ink.DANGER, 0.28f)) else pen.fill(face, half, pen.gradient(face, look.fill))

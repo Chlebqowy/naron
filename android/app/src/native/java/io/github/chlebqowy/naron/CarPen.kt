@@ -91,12 +91,14 @@ enum class CarIcons(private val lines: String, private val solid: String = "") {
 
 /** The colours of the dark theme (`android-egui/src/theme.rs`). */
 object Ink {
-    const val TEXT = 0xffe6ebff.toInt()
-    const val SECONDARY = 0xffbcc4e4.toInt()
-    const val MUTED = 0xff9099c0.toInt()
-    const val SURFACE = 0x0e96a5ff
-    const val RAISED = 0x1a96a5ff
-    const val BORDER = 0x2496a5ff
+    // All car pages paint on the main thread with the projecting host's night mode.
+    var night = false
+    val TEXT get() = if (night) 0xfff1f4fc.toInt() else 0xffe6ebff.toInt()
+    val SECONDARY get() = if (night) 0xffc2c8dc.toInt() else 0xffbcc4e4.toInt()
+    val MUTED get() = if (night) 0xff8d94ad.toInt() else 0xff9099c0.toInt()
+    val SURFACE get() = if (night) 0x0bffffff.toInt() else 0x0e96a5ff
+    val RAISED get() = if (night) 0xff0e0e14.toInt() else 0x1a96a5ff
+    val BORDER get() = if (night) 0x24ffffff.toInt() else 0x2496a5ff
     const val SUCCESS = 0xff5ad08a.toInt()
     const val WARNING = 0xfff0b54a.toInt()
     const val DANGER = 0xffef7b6b.toInt()
@@ -151,6 +153,7 @@ class CarPen(val canvas: Canvas, private val kit: CarKit) {
 
     /** A panel's glass ([resource], rendered by the app) stretched over [box]. */
     fun glass(resource: Int, box: RectF, round: Float) {
+        if (Ink.night) return fill(box, round, 0xff050508.toInt())
         val from = kit.picture(resource)
         val place = Matrix().apply { setRectToRect(RectF(0f, 0f, from.width.toFloat(), from.height.toFloat()), box, Matrix.ScaleToFit.FILL) }
         fill(box, round, BitmapShader(from, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply { setLocalMatrix(place) })
@@ -158,6 +161,7 @@ class CarPen(val canvas: Canvas, private val kit: CarKit) {
 
     /** `inset 0 1px 0`: light along the inner top edge. */
     fun highlight(box: RectF, round: Float, strength: Float = 0.14f) {
+        if (Ink.night) return
         val inside = RectF(box).apply { inset(1.5f, 1.5f) }
         val fade = LinearGradient(0f, inside.top, 0f, inside.top + minOf(round, box.height() / 2), Ink.fade(Ink.WHITE, strength), 0xffffff, Shader.TileMode.CLAMP)
         ring(inside, maxOf(round - 1.5f, 0f), 1f, shader = fade)
@@ -175,6 +179,7 @@ class CarPen(val canvas: Canvas, private val kit: CarKit) {
 
     /** A soft light or shadow round [box]. */
     fun glow(box: RectF, round: Float, blur: Float, color: Int, down: Float = 0f) {
+        if (Ink.night) return
         canvas.drawRoundRect(RectF(box).apply { offset(0f, down) }, round, round, paint().apply {
             this.color = color
             maskFilter = BlurMaskFilter(blur, BlurMaskFilter.Blur.NORMAL)
@@ -188,6 +193,7 @@ class CarPen(val canvas: Canvas, private val kit: CarKit) {
     }
 
     fun halo(x: Float, y: Float, radius: Float, color: Int) {
+        if (Ink.night) return
         canvas.drawCircle(x, y, radius, paint().apply {
             shader = RadialGradient(x, y, radius, color, color and 0xffffff, Shader.TileMode.CLAMP)
         })
