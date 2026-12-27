@@ -19,32 +19,40 @@ object CarWave {
         levels.addLast(now to level)
     }
 
-    /** A fixed silhouette, independent of the microphone and the animation clock. */
+    private val pulseLine = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        color = Ink.WHITE
+        setShadowLayer(14f, 0f, 0f, Ink.fade(Ink.WHITE, 0.65f))
+    }
+
+    /** Repeat the curve outside the clip so the peak straddles both edges at wraparound. */
     fun thinking(pen: CarPen, width: Float, height: Float) {
         val mid = height * 0.53f
         val reach = min(width * 0.43f, height * 1.65f)
-        val cx = width / 2
-        pen.halo(cx, mid, height * 0.53f, Ink.fade(Ink.WHITE, 0.16f))
-        val peaks = Path()
-        peaks.moveTo(cx - reach, mid)
+        val left = width / 2 - reach
+        val period = 2 * reach
+        val phase = if (motion()) (SystemClock.uptimeMillis() % 2500L) / 2500f else 0.5f
+        val h = height * 0.43f
+        val dx = reach * 0.14f
+        val canvas = pen.canvas
+        canvas.save()
+        canvas.clipRect(left, 0f, left + period, height)
+        path.reset()
+        path.moveTo(left - 2 * period, mid)
         for (i in -1..1) {
-            val x = cx + i * reach * 0.48f
-            val h = height * (if (i == 0) 0.43f else 0.26f)
-            val dx = reach * 0.095f
-            peaks.lineTo(x - dx * 2, mid)
-            peaks.cubicTo(x - dx, mid, x - dx, mid - h, x, mid - h)
-            peaks.cubicTo(x + dx, mid - h, x + dx, mid + h * 0.75f, x + dx * 1.5f, mid + h * 0.75f)
-            peaks.cubicTo(x + dx * 2, mid + h * 0.75f, x + dx * 2, mid, x + dx * 2.5f, mid)
+            val x = left + (phase + i) * period
+            val glow = min(height * 0.53f, reach * 0.65f)
+            if (x + glow > left && x - glow < left + period) {
+                pen.halo(x, mid, glow, Ink.fade(Ink.WHITE, 0.16f))
+            }
+            path.lineTo(x - dx * 2, mid)
+            path.cubicTo(x - dx, mid, x - dx, mid - h, x, mid - h)
+            path.cubicTo(x + dx, mid - h, x + dx, mid + h * 0.75f, x + dx * 1.5f, mid + h * 0.75f)
+            path.cubicTo(x + dx * 2, mid + h * 0.75f, x + dx * 2, mid, x + dx * 2.5f, mid)
         }
-        peaks.lineTo(cx + reach, mid)
-        val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeCap = Paint.Cap.ROUND
-            strokeWidth = (height * 0.034f).coerceIn(4f, 9f)
-            color = Ink.WHITE
-            setShadowLayer(14f, 0f, 0f, Ink.fade(Ink.WHITE, 0.65f))
-        }
-        pen.canvas.drawPath(peaks, line)
+        pulseLine.strokeWidth = (height * 0.034f).coerceIn(4f, 9f)
+        canvas.drawPath(path, pulseLine)
+        canvas.restore()
     }
 
     fun paint(pen: CarPen, look: Look, width: Float, y: Float, room: Float, status: String) {

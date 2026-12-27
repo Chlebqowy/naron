@@ -59,7 +59,7 @@ class CarPage(private val pen: CarPen, private val kit: CarKit, private val widt
                 val size = minOf(46f, width * 0.145f, bottom * 0.16f)
                 val word = "THINKING"
                 val span = pen.width(word, kit.display, size)
-                CarWave.thinking(pen, width, bottom * 0.68f)
+                wave = { CarWave.thinking(it, width, bottom * 0.68f) }
                 pen.line(word, (width - span) / 2, bottom * 0.81f, kit.display, size, Ink.WHITE)
                 return
             }
