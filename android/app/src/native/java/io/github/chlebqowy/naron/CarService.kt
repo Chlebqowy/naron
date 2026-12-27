@@ -8,7 +8,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.ServiceInfo
-import android.graphics.BitmapFactory
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.drawable.AdaptiveIconDrawable
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -75,13 +77,32 @@ class CarService : MediaBrowserServiceCompat() {
             setMetadata(
                 MediaMetadataCompat.Builder()
                     .putString(MediaMetadataCompat.METADATA_KEY_TITLE, "Naron")
-                    .putBitmap(MediaMetadataCompat.METADATA_KEY_ART, BitmapFactory.decodeResource(resources, R.mipmap.ic_launcher))
+                    .putBitmap(MediaMetadataCompat.METADATA_KEY_ART, artwork())
                     .build(),
             )
         }
         showState(false)
         session.isActive = true
         sessionToken = session.sessionToken
+    }
+
+    /** The app's icon filling a square. It is drawn, as an adaptive icon is no picture file to decode. */
+    private fun artwork(): Bitmap {
+        val size = 512
+        val art = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(art)
+        val icon = applicationInfo.loadIcon(packageManager)
+        if (icon is AdaptiveIconDrawable) {
+            // Its layers reach a quarter past the visible part on every side.
+            for (layer in listOfNotNull(icon.background, icon.foreground)) {
+                layer.setBounds(-size / 4, -size / 4, size + size / 4, size + size / 4)
+                layer.draw(canvas)
+            }
+        } else {
+            icon.setBounds(0, 0, size, size)
+            icon.draw(canvas)
+        }
+        return art
     }
 
     private fun press(button: Int, text: String = "") = nativeButton(button, text, filesDir.path)
