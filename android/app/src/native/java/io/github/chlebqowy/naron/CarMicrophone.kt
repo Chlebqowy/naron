@@ -18,7 +18,7 @@ object CarMicrophone {
     private const val QUIET = 250.0
     private const val ABOVE = 2.5
     /** Silence that ends a message, the wait for its first word, and the longest message. */
-    private const val PAUSE = 1800L
+    private const val PAUSE = 1050L
     private const val WAIT = 9000L
     private const val LONGEST = 60_000L
 

@@ -1242,12 +1242,20 @@ impl Car {
                     return;
                 }
                 match update {
+                    AcpUpdate::UserMessage { text } if !self.running.contains(session_id) => {
+                        self.begin(text);
+                        return;
+                    }
                     AcpUpdate::AgentChunk { text } => self.reply.push_str(text),
                     // Words around a tool call are separate remarks.
                     AcpUpdate::ToolCall { .. } if !self.reply.is_empty() && !self.reply.ends_with('\n') => self.reply.push('\n'),
                     _ => return,
                 }
-                self.read_reply(false, acts);
+                if self.running.contains(session_id) {
+                    self.read_reply(false, acts);
+                } else {
+                    self.read.skip(&self.reply);
+                }
             }
             ServerEvent::PromptFinished { session_id, stop_reason } => {
                 self.running.remove(session_id);
@@ -1518,7 +1526,16 @@ mod tests {
     fn silence_shows_as_paused_but_replies_are_still_read() {
         let mut car = connected(vec![meta("claude-1", 1.0)]);
         assert_eq!(step(&mut car, |c, a| c.voice(Event::HeardNothing, a)), ["active false"]);
+        event(&mut car, ServerEvent::PromptStarted { session_id: "claude-1".into(), text: String::new() }, None);
         assert_eq!(event(&mut car, chunk("claude-1", "Still here. "), None), ["say Still here."]);
+    }
+
+    #[test]
+    fn replayed_updates_outside_active_turn_are_not_spoken() {
+        let mut car = connected(vec![meta("claude-1", 1.0)]);
+        assert!(event(&mut car, chunk("claude-1", "Old message. "), None).is_empty());
+        event(&mut car, ServerEvent::PromptStarted { session_id: "claude-1".into(), text: "Hi".into() }, None);
+        assert_eq!(event(&mut car, chunk("claude-1", "New message. "), None), ["say New message."]);
     }
 
     #[test]
