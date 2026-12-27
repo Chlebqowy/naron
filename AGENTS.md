@@ -3,6 +3,7 @@ Please try to minimise redundancy, reuse functions, generalise them if needed
 Please try to make all the UI consistent, maintain an aesthetic.
 Read ARCHITECTURE.md first and use it as the main guide to structure, data flow, build/test commands and decisions; follow its source references instead of broadly exploring. Keep it accurate and concise.
 Follow AESTHETIC.md
+Every tab and mode must look like Files, Editor and Shell (this has gone wrong repeatedly): paint its background only with `fx::work_surface`, which picks the colour itself (never add a colour parameter, never use another fill), keep the `terminal::toolbar` pills, `toolbar_gap` and 10 pt inside the surface, and centre empty and loading messages in the free space. Before committing, take a screenshot of it and of the Files tab with the same size and theme, and compare them
 Don't create custom UI types without the approval of the owner of the repo, reuse existing ones instead
 Test on a real phone if present, in a VM only when planning a new release or when it's not present
 Include support for aarch64 and x86_64

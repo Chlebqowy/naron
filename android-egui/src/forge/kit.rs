@@ -183,6 +183,12 @@ impl Kit<'_> {
         widgets::para(ui, kind.style(), text, colour);
     }
 
+    /// A message in the middle of the space that is left.
+    pub fn centred(&self, ui: &mut Ui, text: &str) {
+        let text = Type::Body.style().rich(text).color(self.pal.text_muted);
+        ui.centered_and_justified(|ui| ui.add(egui::Label::new(text).wrap()));
+    }
+
     pub fn inline(&self, ui: &mut Ui, kind: Type, text: &str, colour: Color32) {
         let g = kind.style().galley_wrapped(ui, text, colour, ui.max_rect().width());
         let (r, _) = ui.allocate_exact_size(vec2(g.size().x, g.size().y.max(terminal::KEY_H.min(24.0))), Sense::hover());
