@@ -1,0 +1,150 @@
+#!/usr/bin/python3
+"""Android Auto on this computer: Google's Desktop Head Unit showing a phone connected over USB.
+
+On the phone first: Android Auto settings > three dots > Start head unit server.
+Type a phrase to simulate a speech result, or use /audio to exercise the phone recognizer.
+
+Usage: android-auto [default_720p|default_1080p|default_wide|default_6in|...]
+"""
+import wave, os, pathlib, shutil, subprocess, sys, tempfile, threading, time
+
+HOME = pathlib.Path.home()
+DHU = HOME / "Android/Sdk/extras/google/auto"
+VOICE = HOME / ".local/share/acrux-ai/voice"
+HELP = """Type and press Enter:
+  text or !text   deliver a speech transcript to the open Naron Testing car screen
+  /audio text     test Android recognition with synthesized speech
+  /assistant text  speak to the Android Auto assistant
+  /command      a simulator command: /tap 40 676  /day  /night  /screenshot car.png  /help
+  ?             this help
+  /quit         close"""
+
+
+def adb(*args):
+    return subprocess.run(["adb", *args], capture_output=True, text=True)
+
+
+def deliver(wav=None, transcript=None):
+    """The DHU mic play command routes to Assistant, not the projected app."""
+    if transcript is None:
+        with wave.open(str(wav), "rb") as audio:
+            pcm = audio.readframes(audio.getnframes())
+    else:
+        pcm = transcript.encode()
+        if not 1 <= len(pcm) <= 16384:
+            raise RuntimeError("enter a shorter phrase")
+    if transcript is None and not 2 <= len(pcm) <= 1920000:
+        raise RuntimeError("say less than one minute at a time")
+    package = "io.github.chlebqowy.naron.test"
+    dest = "cache/car-mic.pcm" if transcript is None else "cache/car-mic.txt"
+    def run(command, data=None):
+        return subprocess.run(["adb", "shell", "-T", "run-as", package, "sh", "-c",
+                               "'" + command + "'"], input=data, capture_output=True, timeout=10)
+    result = run(f"cat > {dest}.tmp && mv {dest}.tmp {dest}", pcm)
+    if result.returncode:
+        raise RuntimeError(result.stderr.decode(errors="replace").strip() or "connect the Naron Testing phone")
+    for _ in range(25):
+        time.sleep(0.2)
+        if run(f"test ! -e {dest}").returncode == 0:
+            return
+    run(f"rm -f {dest}")
+    raise RuntimeError("open the updated Naron Testing car screen and allow microphone access first")
+
+
+def speak(text, wav):
+    """A 16 kHz mono WAV of `text`, with a pause around it so that no word is cut off."""
+    model = next(iter(sorted(VOICE.glob("en*.onnx"))), None)
+    piper = VOICE / "piper/piper"
+    if model is None or not piper.exists():
+        raise RuntimeError("no voice yet: have Acrux read a reply aloud once (/speak) to install it")
+    raw = wav.with_suffix(".raw.wav")
+    env = os.environ | {"LD_LIBRARY_PATH": str(piper.parent)}
+    subprocess.run([piper, "-m", model, "-f", raw], input=text, text=True, env=env, check=True, capture_output=True)
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", raw, "-af", "adelay=600,apad=pad_dur=1.5",
+                    "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le", wav], check=True)
+    raw.unlink()
+
+
+def main():
+    config = DHU / "config" / f"{sys.argv[1] if len(sys.argv) > 1 else 'default_720p'}.ini"
+    if len(sys.argv) > 2 or not config.exists():
+        sys.exit(__doc__ + "\nScreens: " + " ".join(sorted(p.stem for p in (DHU / "config").glob("*.ini"))))
+    forward = adb("forward", "tcp:5277", "tcp:5277")
+    if forward.returncode:
+        sys.exit(f"{forward.stderr.strip()}\nConnect one phone with USB debugging on (or set ANDROID_SERIAL).")
+    folder = pathlib.Path(tempfile.mkdtemp(prefix="android-auto-"))
+    log = folder / "log"
+    env = os.environ | {"LD_LIBRARY_PATH": str(DHU / "lib")}
+    with open(log, "w") as out:
+        car = subprocess.Popen(["stdbuf", "-oL", "./desktop-head-unit", "-c", str(config)], cwd=DHU, env=env, text=True,
+                               stdin=subprocess.PIPE, stdout=out, stderr=out, start_new_session=True)
+
+    def heartbeat():
+        while car.poll() is None:
+            adb("shell", "run-as", "io.github.chlebqowy.naron.test", "touch", "cache/car-simulator")
+            time.sleep(10)
+
+    threading.Thread(target=heartbeat, daemon=True).start()
+
+    def ended():
+        car.wait()
+        adb("shell", "run-as", "io.github.chlebqowy.naron.test", "rm", "-f", "cache/car-simulator")
+        tail = [l for l in log.read_text(errors="replace").splitlines() if l.strip() and not l.startswith("ALSA")][-3:]
+        print("\nThe car screen closed.", *tail, sep="\n  ")
+        shutil.rmtree(folder, ignore_errors=True)
+        os._exit(0)
+
+    threading.Thread(target=ended, daemon=True).start()
+
+    def send(line):
+        car.stdin.write(line + "\n")
+        car.stdin.flush()
+
+    print(HELP)
+    count = 0
+    try:
+        while True:
+            line = input("say> ").strip()
+            if not line:
+                continue
+            if line == "?":
+                print(HELP)
+            elif line == "/quit":
+                break
+            elif line.startswith("/screenshot "):
+                send(f"screenshot {pathlib.Path(line.split(None, 1)[1]).expanduser().absolute()}")
+            elif line.startswith("/") and not line.startswith(("/assistant ", "/audio ")):
+                shown = log.stat().st_size
+                send(line[1:])
+                time.sleep(0.5)
+                with open(log, errors="replace") as f:
+                    f.seek(shown)
+                    print(f.read().strip())
+            else:
+                assistant = line.startswith("/assistant ")
+                text = line.removeprefix("/assistant ").removeprefix("/audio ").removeprefix("!").strip()
+                if not text:
+                    continue
+                count += 1
+                wav = folder / f"{count}.wav"
+                try:
+                    if not assistant and not line.startswith("/audio "):
+                        deliver(transcript=text)
+                        print("  transcript delivered")
+                        continue
+                    speak(text, wav)
+                    if assistant:
+                        send(f"mic play {wav}")
+                    else:
+                        deliver(wav)
+                    print(f'  said "{text}"')
+                except (RuntimeError, subprocess.SubprocessError, FileNotFoundError) as why:
+                    print(f"  can't speak: {why}")
+    except (EOFError, KeyboardInterrupt, BrokenPipeError):
+        pass
+    car.terminate()
+    time.sleep(3)
+
+
+if __name__ == "__main__":
+    main()

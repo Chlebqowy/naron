@@ -505,6 +505,12 @@ mod android {
         fn start_bridge(&self) {
             start_termux_bridge(false);
         }
+        fn show(&self, view: &str) {
+            with_object(&self.0.0, "show", &self.0.1, |env, service| {
+                let view = env.new_string(view)?;
+                env.call_method(service, "show", "(Ljava/lang/String;)V", &[JValue::Object(&view)]).map(drop)
+            });
+        }
     }
 
     impl Drop for CarHost {
@@ -519,19 +525,11 @@ mod android {
     }
 
     #[unsafe(no_mangle)]
-    extern "system" fn Java_io_github_chlebqowy_naron_CarService_nativeButton(mut env: JNIEnv, service: JObject, button: jint, text: JString, data_dir: JString) {
+    extern "system" fn Java_io_github_chlebqowy_naron_HandsFree_nativeButton(mut env: JNIEnv, service: JObject, button: jint, text: JString, data_dir: JString) {
         use crate::voice::car::{Button, press};
         let text = env.get_string(&text).map(String::from).unwrap_or_default();
         let Ok(dir) = env.get_string(&data_dir).map(|d| std::path::PathBuf::from(String::from(d))) else { return };
-        let button = match button {
-            0 => Button::Talk,
-            1 => Button::Pause,
-            2 => Button::Next,
-            3 => Button::Previous,
-            4 => Button::Repeat,
-            5 => Button::Said(text),
-            _ => Button::Quit,
-        };
+        let Some(button) = Button::from_native(button, text) else { return };
         press(button, || {
             let host = std::sync::Arc::new((env.get_java_vm().ok()?, env.new_global_ref(&service).ok()?, dir.clone()));
             *CAR_SERVICE.lock().ok()? = Some(host.clone());

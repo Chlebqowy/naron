@@ -65,7 +65,7 @@ Add [x] to each part of the plan when completed.
   Add agent pipelines, gate that behind premium if it's legal (might be a bit weird legally as it doesn't move user -> agent)
   [x] Add terminal composer syntax highlighting and completion
   [x] Try to set up tts if fine enough TTS can run locally, make it opt-in, same with STT. Add cool tts animation. 
-  [x] Carplay / whatever (purely audio and still visuals for road safety, also make it basic): drive mode and Android Auto, not tried in a real car yet
+  [x] Carplay / whatever (purely audio and still visuals for road safety, also make it basic): drive mode and Android Auto, tried in Google's car simulator, not in a real car yet
   Maybe iOS port but only with APIs and PC
   Cloud hosting maybe      
   Add a way to spawn subagent types as main      

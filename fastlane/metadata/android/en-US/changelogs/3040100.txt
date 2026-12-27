@@ -1,0 +1,2 @@
+Android Auto has a new voice-first screen with a smoother waveform, quicker replies and automatic Black Hole night mode.
+Choose local or cloud conversations, switch agents and set car-specific models and effort. Drive mode starts automatically after phone setup. Car prompts are read-only.

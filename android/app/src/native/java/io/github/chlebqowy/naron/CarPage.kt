@@ -1,0 +1,454 @@
+package io.github.chlebqowy.naron
+
+import android.graphics.RectF
+
+import io.github.chlebqowy.naron.CarPen.Companion.tall
+import io.github.chlebqowy.naron.CarPen.Companion.wide
+import org.json.JSONArray
+import org.json.JSONObject
+
+fun JSONArray?.strings(): List<String> = List(this?.length() ?: 0) { this!!.getString(it) }
+
+fun JSONArray?.objects(): List<JSONObject> = List(this?.length() ?: 0) { this!!.getJSONObject(it) }
+
+/** What a tap on the page asks for. */
+interface CarTaps {
+    fun talk()
+    fun press(button: Int, text: String = "")
+    /** Opens a list over the chat, or closes it. */
+    fun show(list: CarList?)
+    fun older(page: Int)
+}
+
+/** The lists that open over the chat. */
+enum class CarList { SESSIONS, CLOUD, PROVIDERS, MODELS, EFFORTS }
+
+/**
+ * The app's chat on the car's screen: messages, a dock of large buttons in place of the
+ * composer (nobody types here), and the dock menus, with the glass and
+ * colours of `android-egui` (`chat.rs`, `composer.rs`, `drawer.rs`), in its units. What can be
+ * tapped is larger than on a phone, with the topmost target taking precedence. Every drawing collects its [targets].
+ */
+class CarPage(private val pen: CarPen, private val kit: CarKit, private val width: Float, private val height: Float, private val taps: CarTaps) {
+    private val targets = ArrayList<Pair<RectF, () -> Unit>>()
+
+    /** Runs what is at a point; the last drawn is on top. */
+    var wave: ((CarPen) -> Unit)? = null
+        private set
+
+    fun tap(x: Float, y: Float) {
+        targets.lastOrNull { it.first.contains(x, y) }?.second?.invoke()
+    }
+
+    private fun target(box: RectF, run: () -> Unit) {
+        targets.add(RectF(box) to run)
+    }
+
+    fun draw(view: JSONObject?, blocked: String, list: CarList?) {
+        val look = Look.of(view?.optString("agent").orEmpty())
+        val all = RectF(0f, 0f, width, height)
+        if (Ink.night) {
+            pen.canvas.drawColor(android.graphics.Color.BLACK)
+        } else {
+            pen.cover(look.sky, all)
+            stars()
+        }
+        if (blocked.isNotEmpty()) return setup(look, blocked)
+        val dock = dock(look, view, list)
+        val ask = view?.optJSONObject("ask")
+        val bottom = if (ask != null) approval(look, ask, dock.top - 8) else dock.top - 8
+        if (ask == null && list == null) {
+            val state = if (Voice.waitingForWake) "Say “Hey Naron”" else status(view)
+            if (state == "Thinking…") {
+                val size = minOf(46f, width * 0.145f, bottom * 0.16f)
+                val word = "THINKING"
+                val span = pen.width(word, kit.display, size)
+                wave = { CarWave.thinking(it, width, bottom * 0.68f) }
+                pen.line(word, (width - span) / 2, bottom * 0.81f, kit.display, size, Ink.WHITE)
+                return
+            }
+            val tone = if (state == "Listening…") Ink.SUCCESS else look.ink
+            val label = pen.text(state, kit.semi, 16f, tone, width - 48, 2)
+            val mid = bottom / 2
+            val radius = minOf(88f, (mid - 38).coerceAtLeast(1f))
+            val name = pen.width(look.name, kit.display, 25f)
+            pen.line(look.name, (width - name) / 2, mid - radius - 18, kit.display, 25f, Ink.WHITE)
+            if (state == "Speaking…" || state == "Listening…") {
+                wave = { CarWave.paint(it, look, width, mid, radius, state) }
+            } else {
+                CarWave.paint(pen, look, width, mid, radius, state)
+            }
+            pen.draw(label, (width - label.wide) / 2, mid + radius + 4)
+        }
+    }
+
+    fun overlay(view: JSONObject?, list: CarList, page: Int) {
+        val look = Look.of(view?.optString("agent").orEmpty())
+        val top = height - FOOT - DOCK
+        // The dock stays in sight and in use under a menu.
+        val above = RectF(0f, 0f, width, top - 4)
+
+        pen.fill(above, 0f, if (Ink.night) 0xc7000000.toInt() else 0x8c03040c.toInt())
+        target(above) { taps.show(null) }
+        when (list) {
+            CarList.SESSIONS, CarList.CLOUD -> sessions(look, view, page, top - 8, list == CarList.CLOUD)
+            CarList.PROVIDERS -> providers(look, view, top - 8)
+            CarList.MODELS -> models(look, view ?: return, page, top - 8)
+            else -> efforts(look, view ?: return, top - 8)
+        }
+    }
+
+    private fun stars() {
+        val random = java.util.Random(7)
+        repeat((width * height / 5000).toInt().coerceAtMost(120)) {
+            val bright = random.nextFloat()
+            pen.dot(random.nextFloat() * width, random.nextFloat() * height, 0.35f + 0.6f * bright, Ink.fade(Ink.WHITE, 0.1f + 0.45f * bright * bright))
+        }
+    }
+
+    // ---- not set up ----
+
+    /** Nothing works before Naron is set up, and that is done on the phone: there is nothing to tap. */
+    private fun setup(look: Look, blocked: String) {
+        val x = width / 2
+        val words = pen.text(blocked, kit.sans, 18f, Ink.SECONDARY, minOf(width - 60, 420f), 4)
+        val size = minOf(height - 60 - 44 - words.tall, width * 0.6f, 200f)
+        var y = (height - size - 44 - words.tall) / 2
+        pen.halo(x, y + size / 2, size * 0.7f, Ink.fade(look.second, 0.30f))
+        pen.cover(look.planet, RectF(x - size / 2, y, x + size / 2, y + size))
+        y += size
+        val title = "Set up Naron first"
+        pen.line(title, x - pen.width(title, kit.display, 25f) / 2, y + 20, kit.display, 25f, Ink.WHITE) { pen.gradient(it, intArrayOf(look.first, look.second), degrees = 90.0) }
+        pen.draw(words, x - words.wide / 2, y + 44)
+    }
+
+    private fun status(view: JSONObject?): String {
+        val state = view?.optString("status").orEmpty().ifEmpty { "Connecting…" }
+        // Rust reports Working throughout a turn, even during TTS. Listening has its own status.
+        if (state != "Working…") return state
+        return if (view?.optBoolean("talking") == true) "Speaking…" else "Thinking…"
+    }
+
+    private fun tint(a: Int, b: Int, strength: Float = 0.18f) = intArrayOf(Ink.fade(a, strength), Ink.fade(b, strength))
+
+    /** `.meta-pill`: a dot or an icon, and a word. */
+    private fun pill(box: RectF, word: String, back: IntArray, border: Int, ink: Int, dot: Int? = null, icon: CarIcons? = null, size: Float = 12f) {
+        val round = box.height() / 2
+        pen.fill(box, round, pen.gradient(box, back))
+        pen.ring(box, round, 1f, border)
+        pen.highlight(box, round)
+        val y = box.centerY()
+        val lead = if (dot != null) size * 0.95f else if (icon != null) size * 1.5f else 0f
+        var x = box.centerX() - (lead + pen.width(word, kit.semi, size)) / 2
+        if (dot != null) {
+            pen.halo(x + 3.5f, y, 9f, Ink.fade(dot, 0.6f))
+            pen.dot(x + 3.5f, y, 3.5f, dot)
+        } else if (icon != null) {
+            pen.icon(icon, x + size * 0.55f, y, size * 1.2f, ink)
+        }
+        x += lead
+        pen.line(word, x, y, kit.semi, size, ink, box.right - x - 4)
+    }
+
+    // ---- a new chat ----
+
+    /** The app's empty chat: the planet, the agent and its model, and things to ask for. */
+    private fun dock(look: Look, view: JSONObject?, open: CarList?): RectF {
+        val box = RectF(10f, height - FOOT - DOCK, width - 10, height - FOOT)
+        glass(look, box, 24f)
+        val talking = view?.optBoolean("talking") == true
+        val running = view?.optBoolean("running") == true
+        val efforts = view?.optJSONArray("efforts").strings()
+        val mic = DOCK - 12
+        val gap = 6f
+        val each = (box.width() - 16 - mic - 4 * gap - 8) / 4
+        val slots = listOf(0, 1, 2, 3).map { at ->
+            val x = box.left + 8 + at * (each + gap) + if (at > 1) mic + gap + 8 else 0f
+            RectF(x, box.top + 8, x + each, box.bottom - 8)
+        }
+        key(look, slots[0], look.short, look.icon, look.first, open == CarList.PROVIDERS) { taps.show(if (open == CarList.PROVIDERS) null else CarList.PROVIDERS) }
+        key(look, slots[1], view?.optString("model").orEmpty().ifEmpty { "Model" }, CarIcons.BOLT, look.ink, open == CarList.MODELS) { taps.show(if (open == CarList.MODELS) null else CarList.MODELS) }
+        val effort = view?.optString("effort").orEmpty()
+        key(look, slots[2], effort.ifEmpty { "No effort" }, null, Ink.WARNING, open == CarList.EFFORTS, on = efforts.isNotEmpty()) { taps.show(if (open == CarList.EFFORTS) null else CarList.EFFORTS) }
+        bars(slots[2].centerX(), slots[2].top + 22, efforts, effort)
+        if (running) key(look, slots[3], "Stop", CarIcons.STOP, Ink.DANGER, false) { taps.press(HandsFree.STOP) }
+        else key(look, slots[3], "Sessions", CarIcons.MENU, look.ink, open == CarList.SESSIONS || open == CarList.CLOUD) { taps.show(if (open == CarList.SESSIONS || open == CarList.CLOUD) null else CarList.SESSIONS) }
+        // `AI_CHAT_DISCLAIMER_SHORT`, as under the app's composer.
+        val note = pen.width(DISCLAIMER, kit.sans, 11.5f)
+        pen.line(DISCLAIMER, maxOf(8f, (width - note) / 2), height - 11, kit.sans, 11.5f, Ink.MUTED, width - 16)
+        // The microphone, a little out of the bar.
+        val round = RectF(box.centerX() - mic / 2, box.centerY() - mic / 2 - 4, box.centerX() + mic / 2, box.centerY() + mic / 2 - 4)
+        val half = mic / 2
+        val color = if (talking) Ink.DANGER else look.second
+        pen.glow(round, half, 12f, Ink.fade(color, 0.6f), 2f)
+        pen.fill(round, half, if (Ink.night) Ink.RAISED else Ink.fade(look.ground[0], 1f))
+        pen.ring(round, half, 2f, shader = pen.gradient(round, if (talking) intArrayOf(Ink.DANGER, Ink.WARNING) else intArrayOf(look.first, Ink.WHITE, look.third)))
+        val face = RectF(round).apply { inset(4f, 4f) }
+        if (talking) pen.fill(face, half, Ink.fade(Ink.DANGER, 0.28f)) else pen.fill(face, half, pen.gradient(face, look.fill))
+        pen.highlight(face, half, 0.35f)
+        pen.icon(if (talking) CarIcons.CLOSE else CarIcons.MIC, face.centerX(), face.centerY(), 32f, Ink.WHITE)
+        target(RectF(round).apply { inset(-6f, -10f) }) { if (talking) taps.press(HandsFree.PAUSE) else taps.talk() }
+        return RectF(box.left, round.top, box.right, box.bottom)
+    }
+
+    /** A button of the dock: its icon over its word. */
+    private fun key(look: Look, box: RectF, word: String, icon: CarIcons?, tone: Int, open: Boolean, on: Boolean = true, run: () -> Unit) {
+        val shade = if (on) 1f else 0.4f
+        pen.fill(box, 16f, pen.gradient(box, if (open) tint(look.first, look.second, 0.42f) else intArrayOf(Ink.RAISED, Ink.fade(look.second, 0.12f))))
+        pen.ring(box, 16f, 1f, if (open) Ink.fade(look.second, 0.7f) else Ink.BORDER)
+        pen.highlight(box, 16f)
+        if (icon != null) pen.icon(icon, box.centerX(), box.top + 22, 23f, Ink.fade(tone, shade))
+        // "Gemini Neon" is still told by its last word.
+        val room = box.width() - 10
+        val short = if (pen.width(word, kit.semi, 13f) > room) word.substringAfter(' ') else word
+        val wide = minOf(pen.width(short, kit.semi, 13f), room)
+        pen.line(short, box.centerX() - wide / 2, box.bottom - 15, kit.semi, 13f, Ink.fade(Ink.TEXT, shade), wide + 0.5f)
+        if (on) target(RectF(box).apply { inset(-3f, -6f) }, run)
+    }
+
+    /** `.effort-bars` round [x] and [y]. */
+    private fun bars(x: Float, y: Float, efforts: List<String>, effort: String) {
+        val count = efforts.size.coerceIn(1, 6)
+        val at = efforts.indexOf(effort)
+        for (bar in 0 until count) {
+            val tall = 7f + bar * (13f / count)
+            val left = x - count * 3.5f + bar * 7
+            val shape = RectF(left, y + 9 - tall, left + 4.5f, y + 9)
+            val lit = bar <= at
+            if (lit) pen.glow(shape, 1.5f, 4f, Ink.fade(Ink.WARNING, 0.6f))
+            pen.fill(shape, 1.5f, if (lit) Ink.WARNING else 0x4796a5ff)
+        }
+    }
+
+    /** The composer's glass: the app's own, with the flowing edge and its glint round it. */
+    private fun glass(look: Look, box: RectF, round: Float) {
+        pen.glow(box, round, 13f, 0x59000000, -2f)
+        pen.glow(box, round, 11f, Ink.fade(look.second, 0.25f))
+        pen.glass(look.panel, box, round)
+        pen.highlight(box, round, 0.10f)
+        pen.ring(box, round, 1.6f, shader = pen.gradient(box, intArrayOf(look.first, look.second, Ink.WHITE, look.third, look.second, look.first), floatArrayOf(0f, 0.36f, 0.5f, 0.58f, 0.8f, 1f), 100.0))
+    }
+
+    // ---- menus ----
+
+    /** A glass panel over the dock with a heading; returns it. */
+    private fun panel(look: Look, title: String, tall: Float, bottom: Float): RectF {
+        val box = RectF(10f, bottom - tall, width - 10, bottom)
+        glass(look, box, 20f)
+        target(box) {}
+        pen.line(title, box.left + 18, box.top + 24, kit.display, 17f, Ink.TEXT)
+        return box
+    }
+
+    /** Each agent with its planet. A tap starts a chat with it. */
+    private fun providers(look: Look, view: JSONObject?, bottom: Float) {
+        val here = view?.optJSONArray("agents").strings()
+        val agents = Look.all.filter { it.id in here }
+        val rows = (agents.size + 1) / 2
+        val each = minOf(84f, (bottom - 8 - 102) / rows.coerceAtLeast(1) - 8)
+        val box = panel(look, "New session with", 44 + rows * (each + 8) + 58, bottom)
+        val save = RectF(box.left + 12, box.bottom - 52, box.right - 12, box.bottom - 10)
+        pill(save, "Save current agent, model and effort", tint(look.first, look.second), Ink.BORDER, Ink.TEXT)
+        target(save) { taps.press(HandsFree.SAVE_DEFAULTS); taps.show(null) }
+        val half = (box.width() - 24 - 8) / 2
+        for ((at, agent) in agents.withIndex()) {
+            val x = box.left + 12 + (at % 2) * (half + 8)
+            val y = box.top + 44 + (at / 2) * (each + 8)
+            val tile = RectF(x, y, x + half, y + each)
+            val chosen = agent.id == look.id
+            pen.glass(agent.panel, tile, 16f)
+            pen.fill(tile, 16f, pen.gradient(tile, tint(agent.first, agent.second, if (chosen) 0.28f else 0.08f)))
+            pen.ring(tile, 16f, if (chosen) 2f else 1f, Ink.fade(agent.second, if (chosen) 0.9f else 0.4f))
+            pen.highlight(tile, 16f)
+            val planet = each + 6
+            pen.cover(agent.planet, RectF(tile.left + 2, tile.centerY() - planet / 2, tile.left + 2 + planet, tile.centerY() + planet / 2))
+            pen.line(agent.name, tile.left + planet + 6, tile.centerY(), kit.display, 17f, agent.ink, tile.width() - planet - 14)
+            target(RectF(tile).apply { inset(-4f, -4f) }) {
+                taps.press(HandsFree.NEW, agent.id)
+                taps.show(null)
+            }
+        }
+    }
+
+    private fun models(look: Look, view: JSONObject, page: Int, bottom: Float) {
+        val models = view.optJSONArray("models").objects()
+        val fits = maxOf(1, ((bottom - 8 - 44 - 8) / OPTION).toInt())
+        val pages = maxOf(1, (models.size + fits - 1) / fits)
+        val start = models.indexOfFirst { it.optBoolean("chosen") }.coerceAtLeast(0) / fits
+        val rows = models.drop(Math.floorMod(start + page, pages) * fits).take(fits)
+        val box = panel(look, "Model", 44 + (if (pages > 1) fits else rows.size) * OPTION + 8, bottom)
+        more(look, box, page, pages)
+        var y = box.top + 44
+        for (model in rows) {
+            val row = RectF(box.left + 8, y, box.right - 8, y + OPTION - 4)
+            val chosen = model.optBoolean("chosen")
+            pen.fill(row, 14f, pen.gradient(row, if (chosen) tint(look.first, look.second, 0.34f) else intArrayOf(Ink.SURFACE, Ink.SURFACE), degrees = 90.0))
+            if (chosen) {
+                pen.ring(row, 14f, 1f, Ink.fade(look.second, 0.5f))
+                pen.icon(CarIcons.CHECK, row.right - 22, row.centerY(), 22f, look.ink)
+            }
+            val name = pen.line(model.optString("name"), row.left + 16, row.centerY(), kit.semi, 17f, if (chosen) look.ink else Ink.TEXT, row.width() - 60)
+            pen.line(model.optString("detail"), row.left + name + 28, row.centerY(), kit.sans, 13f, Ink.MUTED, row.width() - name - 76)
+            target(row) {
+                taps.press(HandsFree.MODEL, model.optString("id"))
+                taps.show(null)
+            }
+            y += OPTION
+        }
+    }
+
+    private fun efforts(look: Look, view: JSONObject, bottom: Float) {
+        val efforts = view.optJSONArray("efforts").strings()
+        val effort = view.optString("effort")
+        val box = panel(look, "Effort", 44f + 78 + 12, bottom)
+        val each = (box.width() - 24 + 6) / maxOf(efforts.size, 1)
+        for ((at, name) in efforts.withIndex()) {
+            val tile = RectF(box.left + 12 + at * each, box.top + 44, box.left + 12 + (at + 1) * each - 6, box.top + 44 + 78)
+            val chosen = name == effort
+            if (chosen) {
+                pen.glow(tile, 16f, 8f, Ink.fade(look.second, 0.45f))
+                pen.fill(tile, 16f, pen.gradient(tile, look.fill))
+            } else {
+                pen.fill(tile, 16f, Ink.RAISED)
+                pen.ring(tile, 16f, 1f, Ink.BORDER)
+            }
+            pen.highlight(tile, 16f, if (chosen) 0.3f else 0.14f)
+            bars(tile.centerX(), tile.top + 26, efforts, name)
+            val wide = pen.width(name, kit.semi, 15f)
+            pen.line(name, tile.centerX() - wide / 2, tile.bottom - 18, kit.semi, 15f, if (chosen) Ink.WHITE else Ink.SECONDARY)
+            target(RectF(tile).apply { inset(-3f, -6f) }) {
+                taps.press(HandsFree.EFFORT, name)
+                taps.show(null)
+            }
+        }
+    }
+
+    // ---- approvals and questions ----
+
+    /** The approval card above the composer; returns the top of it. */
+    private fun approval(look: Look, ask: JSONObject, bottom: Float): Float {
+        val options = ask.optJSONArray("options").strings()
+        val question = ask.optBoolean("question")
+        val inner = width - 20 - 28
+        val text = pen.text(ask.optString("text").ifEmpty { "The agent needs an answer" }, kit.semi, 16f, Ink.TEXT, inner, 4)
+        // Buttons in rows, as wide as their words.
+        val buttons = when {
+            // What it would do can't be judged here: allowing it is for the phone.
+            !question -> listOf("Deny" to { taps.press(HandsFree.DENY) })
+            else -> options.take(6).map { it to { taps.press(HandsFree.ANSWER, it) } } + ("Skip" to { taps.press(HandsFree.DENY) })
+        }
+        val rows = ArrayList<ArrayList<Triple<RectF, String, () -> Unit>>>()
+        var x = 0f
+        for ((name, run) in buttons) {
+            val wide = minOf(pen.width(name, kit.semi, 14f) + 36, inner)
+            if (rows.isEmpty() || x + wide > inner) {
+                rows.add(ArrayList())
+                x = 0f
+            }
+            rows.last().add(Triple(RectF(x, 0f, x + wide, BUTTON), name, run))
+            x += wide + 8
+        }
+        val tall = 14 + 26 + 8 + text.tall + 12 + rows.size * (BUTTON + 8) + 6
+        val box = RectF(10f, bottom - tall, width - 10, bottom)
+        pen.glow(box, 18f, 14f, 0x66000000, 4f)
+        glass(look, box, 18f)
+        val left = box.left + 14
+        val badge = RectF(left, box.top + 14, left + 26, box.top + 40)
+        pen.fill(badge, 8f, Ink.fade(Ink.WARNING, 0.16f))
+        pen.icon(CarIcons.SHIELD, badge.centerX(), badge.centerY(), 16f, Ink.WARNING)
+        pen.line(if (question) "QUESTION" else "APPROVE ON THE PHONE", badge.right + 8, badge.centerY(), kit.display, 13f, Ink.WARNING)
+        pen.draw(text, left, badge.bottom + 8)
+        var y = badge.bottom + 8 + text.tall + 12
+        for (row in rows) {
+            for (item in row) {
+                val (place, name, run) = item
+                val button = RectF(place).apply { offset(left, y) }
+                val deny = name == if (question) "Skip" else "Deny"
+                pen.fill(button, 10f, if (deny) Ink.fade(Ink.DANGER, 0.15f) else Ink.RAISED)
+                pen.ring(button, 10f, 1f, if (deny) Ink.fade(Ink.DANGER, 0.45f) else Ink.BORDER)
+                val wide = minOf(pen.width(name, kit.semi, 14f), button.width() - 20)
+                pen.line(name, button.centerX() - wide / 2, button.centerY(), kit.semi, 14f, if (deny) Ink.DANGER else Ink.TEXT, wide + 1)
+                target(RectF(button).apply { inset(-4f, -4f) }, run)
+            }
+            y += BUTTON + 8
+        }
+        return box.top - 8
+    }
+
+    private fun more(look: Look, box: RectF, page: Int, pages: Int) {
+        if (pages > 1) {
+            val more = RectF(box.right - 12 - 92, box.top + 6, box.right - 12, box.top + 40)
+            pill(more, "More", intArrayOf(Ink.RAISED, Ink.fade(look.second, 0.12f)), Ink.BORDER, Ink.TEXT, icon = CarIcons.DOWN, size = 14f)
+            target(RectF(more).apply { inset(-10f, -6f) }) { taps.older((page + 1) % pages) }
+        }
+    }
+
+    private fun sessions(look: Look, view: JSONObject?, page: Int, bottom: Float, cloud: Boolean) {
+        val chats = view?.optJSONArray(if (cloud) "cloud" else "chats").objects()
+        val fits = maxOf(1, ((bottom - 108) / ROW).toInt())
+        val pages = maxOf(1, (chats.size + fits - 1) / fits)
+        val shown = page.coerceIn(0, pages - 1)
+        val box = panel(look, "Sessions", 100 + chats.size.coerceIn(1, fits) * ROW, bottom)
+        more(look, box, shown, pages)
+        val mid = box.centerX()
+        for ((targetCloud, label) in listOf(false to "Local", true to "Cloud")) {
+            val x = if (targetCloud) mid + 4 else box.left + 12
+            val tab = RectF(x, box.top + 44, x + box.width() / 2 - 16, box.top + 84)
+            val chosen = targetCloud == cloud
+            pill(tab, label, if (chosen) tint(look.first, look.second) else intArrayOf(Ink.SURFACE, Ink.SURFACE),
+                Ink.BORDER, if (chosen) look.ink else Ink.TEXT)
+            target(tab) { taps.show(if (targetCloud) CarList.CLOUD else CarList.SESSIONS) }
+        }
+        var y = box.top + 92
+        if (chats.isEmpty()) pen.line("No chats yet", box.left + 18, y + ROW / 2, kit.sans, 14f, Ink.MUTED)
+        for (chat in chats.drop(shown * fits).take(fits)) {
+            row(look, chat, RectF(box.left + 8, y, box.right - 8, y + ROW - 4), cloud)
+            y += ROW
+        }
+    }
+
+    /** `row_content` of the drawer: avatar, title, agent and status. */
+    private fun row(look: Look, chat: JSONObject, box: RectF, cloud: Boolean) {
+        val agent = Look.of(chat.optString("agent"))
+        val title = chat.optString("title")
+        if (chat.optBoolean("open")) {
+            pen.fill(box, 14f, pen.gradient(box, tint(look.first, look.second)))
+            pen.ring(box, 14f, 1f, Ink.fade(look.second, 0.45f))
+        }
+        val y = box.centerY()
+        val face = RectF(box.left + 10, y - 21, box.left + 52, y + 21)
+        val hue = chat.optString("id").fold(0) { h, c -> (h * 31 + c.code) % 360 }.toFloat()
+        pen.fill(face, 11f, pen.gradient(face, intArrayOf(hsl(hue, 0.70f, 0.48f), hsl(hue + 40, 0.65f, 0.38f)), degrees = 135.0))
+        pen.highlight(face, 11f, 0.35f)
+        val initials = title.split(Regex("[^A-Za-z0-9]+")).filter { it.isNotEmpty() }.take(2).joinToString("") { it.take(1).uppercase() }.ifEmpty { "?" }
+        pen.line(initials, face.centerX() - pen.width(initials, kit.display, 15f) / 2, y, kit.display, 15f, Ink.WHITE)
+        val left = face.right + 12
+        val right = box.right - 10
+        val upper = y - 11
+        val lower = y + 12
+        val tag = pen.width(agent.short, kit.semi, 11f) + 16
+        val badge = RectF(right - tag, upper - 9, right, upper + 9)
+        pen.fill(badge, 9f, pen.gradient(badge, tint(agent.first, agent.second)))
+        pen.line(agent.short, badge.left + 8, upper, kit.semi, 11f, agent.ink)
+        pen.line(title, left, upper, kit.sans, 16f, Ink.TEXT, badge.left - 8 - left)
+        val state = chat.optString("state")
+        val busy = state == "working" || state == "needs you"
+        val wide = pen.width(state, kit.sans, 13f)
+        pen.line(state, right - wide, lower, kit.sans, 13f, if (busy) Ink.WARNING else Ink.MUTED)
+        target(box) {
+            taps.press(if (cloud) HandsFree.CLOUD_OPEN else HandsFree.OPEN, chat.optString("id"))
+            taps.show(null)
+        }
+    }
+
+    private fun hsl(hue: Float, saturation: Float, light: Float) = androidx.core.graphics.ColorUtils.HSLToColor(floatArrayOf(hue % 360, saturation, light))
+
+    internal companion object {
+        const val FOOT = 22f
+        const val DISCLAIMER = "AI can make mistakes and have conflicts of interest. Verify its work."
+        const val BUTTON = 44f
+        const val ROW = 68f
+        const val OPTION = 52f
+        const val DOCK = 82f
+    }
+}

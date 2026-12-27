@@ -153,7 +153,7 @@ export function flowWritePause(dir, entries, now = new Date()) {
         if (err?.code !== 'EEXIST') throw err;
       }
     }
-    return { id: entry.id, backend: entry.backend, handoff: file, queued: entry.queued || [] };
+    return { id: entry.id, backend: entry.backend, handoff: file, queued: entry.queued || [], queuedReadOnly: entry.queuedReadOnly || [], readOnly: entry.readOnly === true };
   });
   return { savedAt, sessions };
 }

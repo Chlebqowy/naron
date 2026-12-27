@@ -26,6 +26,7 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import android.util.Log
 import android.view.textclassifier.TextClassificationManager
 import android.view.textclassifier.TextLanguage
 import androidx.annotation.RequiresApi
@@ -39,7 +40,7 @@ import kotlin.concurrent.thread
  * the microphone or the loudspeaker is tapped; a missing language is then installed by the phone's
  * own speech service. When the linked computer does the work, this only records ([record]) and
  * plays ([play]). What happens goes to Rust (`android-egui/src/voice.rs`) through [nativeVoice];
- * [CarService] uses the same object.
+ * [HandsFree] uses the same object.
  */
 object Voice {
     init {
@@ -243,25 +244,52 @@ object Voice {
         putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
         putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
         // Room to think in the middle of a sentence; not every recogniser honours it.
-        putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2200L)
-        putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1600L)
+        putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, if (carMode) 1100L else 2200L)
+        putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, if (carMode) 850L else 1600L)
     }
 
     // ---- recognising ----
 
-    /** Listens for one stretch of speech. */
-    fun listen(context: Context) {
+    /** Another microphone than the phone's, while one is listened to. */
+    private var source: (() -> CarMicrophone.Sound)? = null
+    private var sound: CarMicrophone.Sound? = null
+    private var retries = 0
+
+    var waitingForWake = false
+        private set(value) {
+            field = value
+            HandsFree.car?.update()
+        }
+    private var carMode = false
+
+    private fun listenForWake(context: Context) {
+        if (!onDevice(context)) {
+            waitingForWake = false
+            return refuse("Wake listening needs on-device speech recognition")
+        }
+        waitingForWake = true
+        retries = 0
+        val token = listenId
+        main.postDelayed({ if (token == listenId && waitingForWake) start(context) }, 300)
+    }
+
+    /** Listens for one stretch of speech, with the phone's microphone or [from] another. */
+    fun listen(context: Context, carMode: Boolean = false, from: (() -> CarMicrophone.Sound)? = null) {
         val app = context.applicationContext
         main.post {
             release()
             hush()
+            waitingForWake = false
+            Voice.carMode = carMode
+            source = from
+            retries = 0
             prepare(app) { start(app) }
         }
     }
 
     private fun start(context: Context) {
         if (way.local && !onDevice(context)) way = Way.SERVICE
-        val asked = way
+        val asked = if (waitingForWake) Way.LOCAL else way
         val tag = resolved?.takeIf { it.first == wanted(context).toLanguageTag() }?.second ?: wanted(context).toLanguageTag()
         val id = ++listenId
         try {
@@ -272,18 +300,30 @@ object Voice {
             }
             recognizer = made
             made.setRecognitionListener(Listener(context, id))
-            made.startListening(request(context, if (asked.language) tag else null))
+            made.startListening(request(context, if (asked.language) tag else null).also(::hearSource))
             nativeVoice(USING, if (asked.language) tag else "", 0f)
         } catch (e: Exception) {
             release()
+            waitingForWake = false
             nativeVoice(LISTEN_FAILED, e.message ?: "The speech recogniser didn't start", 0f)
         }
+    }
+
+    /** Lets the recogniser hear [source] instead of the phone's microphone. */
+    private fun hearSource(request: Intent) {
+        val from = source ?: return
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        val opened = from().also { sound = it }
+        request.putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, opened.fd)
+        request.putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1)
+        request.putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, AudioFormat.ENCODING_PCM_16BIT)
+        request.putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE, RATE)
     }
 
     /** Ends listening: with the text so far, or dropping it. */
     fun stopListening(keep: Boolean) {
         recording = false
-        main.post { if (keep) recognizer?.stopListening() else release() }
+        main.post { if (keep && !waitingForWake) recognizer?.stopListening() else { waitingForWake = false; release() } }
     }
 
     @Volatile private var recording = false
@@ -334,6 +374,8 @@ object Voice {
         listenId++
         recognizer?.runCatching { destroy() }
         recognizer = null
+        sound?.close()
+        sound = null
     }
 
     private const val RATE = 16000
@@ -352,7 +394,8 @@ object Voice {
 
         /** About -2 dB (silence) to 10 dB (loud), as Google's recogniser reports it. */
         override fun onRmsChanged(rmsdB: Float) {
-            if (current()) nativeVoice(LEVEL, "", ((rmsdB + 2f) / 12f).coerceIn(0f, 1f))
+            if (current() && carMode && !waitingForWake) CarWave.push(((rmsdB + 2f) / 12f).coerceIn(0f, 1f))
+            if (current() && !waitingForWake) nativeVoice(LEVEL, "", ((rmsdB + 2f) / 12f).coerceIn(0f, 1f))
         }
 
         override fun onBufferReceived(buffer: ByteArray?) {}
@@ -360,19 +403,35 @@ object Voice {
 
         override fun onPartialResults(partialResults: Bundle?) {
             val text = best(partialResults)
-            if (current() && text.isNotEmpty()) nativeVoice(PARTIAL, text, 0f)
+            if (current() && !waitingForWake && text.isNotEmpty()) nativeVoice(PARTIAL, text, 0f)
         }
 
         override fun onResults(results: Bundle?) {
             if (!current()) return
             release()
             val text = best(results)
+            if (carMode) {
+                val words = text.lowercase().trim().trimEnd('.', '?', '!', ',')
+                if (waitingForWake) {
+                    if (words != "hey naron") return listenForWake(context)
+                    waitingForWake = false
+                    retries = 0
+                    start(context)
+                    return
+                }
+                if (words == "wait for hey naron") return listenForWake(context)
+            }
             nativeVoice(if (text.isEmpty()) HEARD_NOTHING else FINAL, text, 0f)
         }
 
         override fun onError(error: Int) {
             if (!current()) return
             release()
+            if (waitingForWake) {
+                if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) return listenForWake(context)
+                waitingForWake = false
+                return refuse(reason(error))
+            }
             // 12 and 13: the language isn't supported, or its model isn't downloaded (Android 12+).
             if (error == 12 || error == 13) resolved = null
             val next = Way.entries.getOrNull(way.ordinal + 1)
@@ -381,6 +440,14 @@ object Voice {
                 start(context)
                 return
             }
+            // The service was busy closing the last recogniser (11: it hung up): a moment later it works.
+            if (error in listOf(SpeechRecognizer.ERROR_CLIENT, SpeechRecognizer.ERROR_RECOGNIZER_BUSY, 11) && retries < 3) {
+                retries++
+                val again = listenId
+                main.postDelayed({ if (again == listenId) start(context) }, 400L * retries)
+                return
+            }
+            Log.w("Naron", "speech recognition failed: $error ($way)")
             when (error) {
                 SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> nativeVoice(HEARD_NOTHING, "", 0f)
                 else -> nativeVoice(LISTEN_FAILED, reason(error), 0f)
