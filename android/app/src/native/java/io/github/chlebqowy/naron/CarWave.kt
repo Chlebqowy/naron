@@ -56,8 +56,6 @@ object CarWave {
         for (k in 0..2) {
             for (thread in -half..half) {
                 val h = thread.toFloat() / half
-                // Pair opposite strands across the centre line, leaving one through the middle.
-                val lift = if (thinking) 0.71f * h + 0.035f * (k - 1) else 0f
                 path.reset()
                 for (i in 0..steps) {
                     val x = width * i / steps
@@ -65,7 +63,7 @@ object CarWave {
                     val fold = sin(hypot(dx, 18f)/(30 + 11*k) - t*(3.4 - 0.7*k) + k*2.1)
                     val twist = cos(dx/(64 + 17*k) + t*(0.7 + 0.23*k) + k*1.9 + h*0.55)
                     val base = amplitude[i]*(0.52*fold + 0.48*h*twist).toFloat()
-                    val py = y + base * (1f - peak[i]) + room * peak[i] * lift
+                    val py = y + base * (1f - 0.82f * peak[i]) - room * peak[i] * (0.71f + 0.11f*h + 0.035f*(k-1))
                     if (i == 0) path.moveTo(x, py) else path.lineTo(x, py)
                 }
                 val alpha = if (thinking) 0.28f else 0.34f + power*0.5f
