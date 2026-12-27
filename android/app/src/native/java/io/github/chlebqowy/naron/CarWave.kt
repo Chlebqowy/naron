@@ -42,11 +42,11 @@ object CarWave {
         val steps = (width / 4).toInt().coerceIn(80, 240)
         val peak = FloatArray(steps + 1)
         val amplitude = FloatArray(steps + 1) { i ->
-            val x = i.toDouble() / steps
             val far = abs(2f * i / steps - 1)
             if (thinking) {
-                val d = (x - phase - round(x - phase)) / 0.055
-                peak[i] = exp(-0.5 * d * d).toFloat()
+                val d = (far - phase - round(far - phase)) / 0.11
+                val taper = (1 - far * far).pow(0.6f)
+                peak[i] = (exp(-0.5 * d * d) * taper).toFloat()
             }
             val energy = max(0.55f * power, level(40 + (420 * far).toLong()))
             room * (1 - far*far).pow(1.1f) * (0.07f + 0.90f * energy)
