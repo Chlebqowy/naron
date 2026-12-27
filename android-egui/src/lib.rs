@@ -2393,24 +2393,12 @@ impl NaronApp {
                         ("Compare options", "Compare SQLite and PostgreSQL for a small web app. Which would you pick, and why?", theme::Tone::Search, Icon::Search),
                         ("Plan a project", "Help me plan a small programming project step by step. Ask me what I want to build first.", theme::Tone::Edit, Icon::Pencil),
                     ];
-                    const SUGGESTIONS: [(&str, &str, theme::Tone, Icon); 4] = [
+                    const SUGGESTIONS: [(&str, &str, theme::Tone, Icon); 2] = [
                         (
                             "Map this repo",
                             "Give me a quick map of this repository: main modules, entry points and how data flows between them.",
                             theme::Tone::Read,
                             Icon::File,
-                        ),
-                        (
-                            "Run the tests",
-                            "Find and run the test suite, then summarise any failures and propose fixes.",
-                            theme::Tone::Exec,
-                            Icon::Terminal,
-                        ),
-                        (
-                            "Review my diff",
-                            "Review the uncommitted git diff for bugs and risky changes.",
-                            theme::Tone::Search,
-                            Icon::Search,
                         ),
                         (
                             "Plan a feature",
@@ -2430,7 +2418,7 @@ impl NaronApp {
                     let grid_w = (ui.available_width() - 24.0).clamp(160.0, 400.0);
                     let card_style = fonts::TextStyle::web(fonts::Family::Sans, fonts::Weight::W600, theme::TEXT_SM);
                     // Measure each card to pack into centered rows like CSS flex-wrap: wrap; justify-content: center
-                    let items: Vec<_> = if direct_ready { CHAT_SUGGESTIONS } else { SUGGESTIONS }
+                    let items: Vec<_> = if direct_ready { CHAT_SUGGESTIONS.as_slice() } else { SUGGESTIONS.as_slice() }
                         .iter()
                         .map(|&(title, prompt, tone, icon)| {
                             let g = card_style.galley(ui, title, pal.text);

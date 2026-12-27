@@ -67,7 +67,7 @@ The strip above the chat shows the session's working folder.
 
 **When the agent is ready**
 - The planet, the agent name and a model pill.
-- Four starter cards: "Map this repo", "Run the tests", "Review my diff" and "Plan a feature".
+- Two starter cards, "Map this repo" and "Plan a feature".
 
 **When the agent isn't installed**
 - "<agent> needs setup on <bridge>", with Install and "Check again" buttons.
