@@ -82,7 +82,7 @@ pub fn clip(text: &str) -> String {
     format!("{}…", cut.trim_end())
 }
 
-fn agent_label(backend: Backend) -> &'static str {
+pub(crate) fn agent_label(backend: Backend) -> &'static str {
     match backend {
         Backend::Agy => "Antigravity",
         Backend::Claude => "Claude Code",

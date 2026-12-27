@@ -582,6 +582,27 @@ pub(crate) fn segmented(
     out
 }
 
+/// The box of [`checkbox_row`].
+pub(crate) fn paint_checkbox(p: &egui::Painter, pal: &Palette, bx: Rect, checked: bool) {
+    if checked {
+        p.rect_filled(bx, 4.0, pal.agent[1]);
+        let pts = [
+            pos2(bx.left() + 4.0, bx.center().y + 0.5),
+            pos2(bx.left() + 7.5, bx.bottom() - 4.5),
+            pos2(bx.right() - 3.5, bx.top() + 4.5),
+        ];
+        p.add(Shape::line(pts.to_vec(), Stroke::new(2.2, pal.on_fill)));
+    } else {
+        p.rect(
+            bx,
+            4.0,
+            pal.surface,
+            Stroke::new(1.5, pal.border_strong),
+            egui::StrokeKind::Inside,
+        );
+    }
+}
+
 /// `.checkbox-row` (`.checkbox-sub` = 12 px 400 secondary): Chromium's checkbox, 18 px,
 /// `accent-color: var(--agent-2)`. Returns whether it changed.
 pub(crate) fn checkbox_row(
@@ -615,23 +636,7 @@ pub(crate) fn checkbox_row(
         p.multiply_opacity(0.5);
     }
     let bx = Rect::from_min_size(pos2(rect.left(), rect.center().y - 9.0), vec2(18.0, 18.0));
-    if *checked {
-        p.rect_filled(bx, 4.0, pal.agent[1]);
-        let pts = [
-            pos2(bx.left() + 4.0, bx.center().y + 0.5),
-            pos2(bx.left() + 7.5, bx.bottom() - 4.5),
-            pos2(bx.right() - 3.5, bx.top() + 4.5),
-        ];
-        p.add(Shape::line(pts.to_vec(), Stroke::new(2.2, pal.on_fill)));
-    } else {
-        p.rect(
-            bx,
-            4.0,
-            pal.surface,
-            Stroke::new(1.5, pal.border_strong),
-            egui::StrokeKind::Inside,
-        );
-    }
+    paint_checkbox(&p, pal, bx, *checked);
     p.galley(
         pos2(bx.right() + 8.0, rect.center().y - g.size().y / 2.0),
         g,

@@ -356,7 +356,7 @@ pub(crate) fn segmented(
     let font = fonts::sans(Weight::W600, 11.0);
     let galleys: Vec<Arc<egui::Galley>> = labels
         .iter()
-        .map(|l| ui.fonts_mut(|f| f.layout_no_wrap((*l).to_owned(), font.clone(), Color32::WHITE)))
+        .map(|l| ui.fonts_mut(|f| f.layout_no_wrap((*l).to_owned(), font.clone(), Color32::PLACEHOLDER)))
         .collect();
     let widths: Vec<f32> = galleys
         .iter()

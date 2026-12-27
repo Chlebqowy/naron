@@ -416,7 +416,7 @@ fn build(state: &str, now: f64) -> Snapshot {
             s.tab = ViewTab::Files;
             s.chat.push(plan);
         }
-        "git" => {
+        "git" | "git-issues" | "git-prs" | "git-issue" | "git-pr" => {
             s.tab = ViewTab::Git;
             s.chat.push(plan);
         }
@@ -594,6 +594,12 @@ impl NaronApp {
         }
         if snap.tab == ViewTab::Git {
             app.git_chart.load_demo();
+            app.git_forge.forge.load_demo(matches!(opts.state.as_str(), "git-issue" | "git-pr"));
+            app.git_forge.forge.view = match opts.state.as_str() {
+                "git-issues" | "git-issue" => crate::forge::View::Issues,
+                "git-prs" | "git-pr" => crate::forge::View::Pulls,
+                _ => crate::forge::View::Chart,
+            };
         }
 
         match opts.open {

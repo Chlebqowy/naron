@@ -437,6 +437,8 @@ pub const SLASH_COMMANDS: &[SlashCommand] = &[
     SlashCommand { name: "/rollover", description: "Hand the work over to a fresh session", hint: None },
     SlashCommand { name: "/shell", description: "Open the Shell tab (full terminal)", hint: None },
     SlashCommand { name: "/git", description: "Open the Git commit graph tab", hint: None },
+    SlashCommand { name: "/issues", description: "GitHub or GitLab issues (optional number)", hint: Some("/issues 12") },
+    SlashCommand { name: "/prs", description: "Pull or merge requests (optional number)", hint: Some("/prs 12") },
     SlashCommand { name: "/reconnect", description: "Restart / reconnect bridge", hint: None },
     SlashCommand { name: "/update-bridge", description: "Re-run termux-setup.sh and restart Termux bridge", hint: None },
     // Agent slash commands (forwarded to active backend)

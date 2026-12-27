@@ -37,6 +37,7 @@ Naron handles the commands below itself, so they never reach the agent. Any othe
 | `/effort <level>` | Sets reasoning effort |
 | `/edit <path>`, `/open <path>`, `/editor [path]` | Opens a file in the Editor tab (Vis mode). `/editor` with no path just shows the Editor tab. |
 | `/files`, `/shell`, `/terminal`, `/git` | Switches to the Files, Shell, or Git tab |
+| `/issues [number]`, `/prs [number]` | Shows the issues or pull requests of the current repository in the Git tab, or one of them |
 | `/settings [tab]` | Opens Settings, on the named tab if given (`accounts`, `agents`, `bridges`, `editor`, `keys`, `look`, `conversation-ui`, `sync`, `about`) |
 | `/resume` | Opens the Sessions list (same as `Ctrl+S`) |
 | `/continue` | Opens the current agent's latest session (in the current folder if it has one there). Runs in the app only. |
@@ -111,6 +112,7 @@ Set effort with the "Effort: …" pill (tap cycles) or with `/effort`.
 | `Alt+V` | Dictate a message; again to stop and keep the text |
 | `Alt+R` | Read replies aloud, or stop |
 | `Alt+Z` | Pause all work, or resume it when paused |
+| `Alt+Shift+I`, `Alt+Shift+U` | Issues, pull requests |
 | `Alt+Enter` | Resend the messages the agent hasn't seen |
 
 The `settings` skill (Keys tab) has the full list.

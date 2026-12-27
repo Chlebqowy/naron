@@ -215,6 +215,12 @@ In a letter a blank line separates paragraphs, `---` is an ornament and `[label]
 `bridge:recap` (no fields) is answered with `bridge:recap {year, recap, error?}`: the year's Codex totals (`bridge/recap.mjs`),
 `recap: null` when there are too few or `error` says why. Counting can take a while on a slow device.
 
+## Issues and pull requests (optional; `bridge/forge.mjs`, Acrux `src/orbit/forge.rs`)
+
+Feature `forge` in the hello. Both hosts run single API requests through the official `gh`/`glab`, which hold the sign-in; no token is ever read or sent. GETs of public repositories work without them.
+- `forge:repo { cwd, repo }` → `forge:repo { root, branch, provider: github|gitlab, host, slug, remotes: ["host/slug"], signedIn, cliInstalled }` or `{ error }`. `repo` is what the person typed: a folder, `owner/name`, an address, or empty for the folder's `origin`. `root` is empty when the repository isn't checked out there; `host` when the checkout has no server.
+- `forge:call { provider, host, method, path, body?, raw? }` → `forge:call { data }` or `{ error }`. `raw` returns a file's text. Only an allow-list passes: GET of lists, one item with its comments, reviews and diff, and file contents; POST only of a review (GitHub `pulls/N/reviews`, GitLab `merge_requests/N/discussions|notes`). Extend `forgeAllowed` and `allowed` together, with their tests.
+
 ## Session flow (optional; `bridge/session-flow.mjs`)
 Everything here is optional. A host that supports it lists `"flow"` in `bridge:hello.features` (absent from
 older bridges and from Acrux). Clients must not send `flow:*` or `session:seen` to a host without it (an

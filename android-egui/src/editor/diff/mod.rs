@@ -6,6 +6,7 @@
 //! with synchronized scrolling; in Acrux they are tiled horizontally (side by side).
 
 pub mod document;
+pub(crate) mod embed;
 pub(crate) mod view;
 
 mod pair;

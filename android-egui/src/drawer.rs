@@ -246,31 +246,25 @@ impl NaronApp {
             self.mark_dirty();
             return;
         }
+        let options = self.session_options(backend, cwd);
+        self.conn.change_session(request::new_session(&options));
+    }
+
+    /// A new session the way the settings want it.
+    pub(crate) fn session_options(&self, backend: Backend, cwd: &str) -> request::NewSession {
         let cwd = cwd.trim();
-        let effective_mode = self
-            .settings
-            .agents
-            .effective_mode(backend, &self.composer.mode_pref);
-        let mode = crate::composer::agent_mode(backend, effective_mode)
-            .id
-            .to_owned();
-        let model = self
-            .settings
-            .agents
-            .default_model(backend)
-            .map(str::to_owned)
-            .unwrap_or_else(|| self.composer.selected_model(backend, None).to_owned());
-        let effort = crate::composer::default_efforts_for(backend)
-            .map(|_| self.settings.agents.effective_effort(&model).to_owned());
-        self.conn
-            .change_session(request::new_session(&request::NewSession {
-                backend,
-                cwd: (!cwd.is_empty()).then(|| cwd.to_owned()),
-                mode: Some(mode),
-                model: Some(model),
-                effort,
-                ..Default::default()
-            }));
+        let agents = &self.settings.agents;
+        let mode = crate::composer::agent_mode(backend, agents.effective_mode(backend, &self.composer.mode_pref)).id.to_owned();
+        let model = agents.default_model(backend).map(str::to_owned).unwrap_or_else(|| self.composer.selected_model(backend, None).to_owned());
+        let effort = crate::composer::default_efforts_for(backend).map(|_| agents.effective_effort(&model).to_owned());
+        request::NewSession {
+            backend,
+            cwd: (!cwd.is_empty()).then(|| cwd.to_owned()),
+            mode: Some(mode),
+            model: Some(model),
+            effort,
+            ..Default::default()
+        }
     }
 
     pub(crate) fn select_session(&mut self, id: &str) {

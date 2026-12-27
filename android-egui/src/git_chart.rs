@@ -13,6 +13,7 @@ use naron_proto::{ClientEvent, ServerEvent, request};
 use crate::connection::Status;
 use crate::editor::{file_manager::ls_colors, leaf_name};
 use crate::fonts::{Family, TextStyle, Weight};
+use crate::forge::{View, view};
 use crate::fx::{self, Fx};
 use crate::layout;
 use crate::platform;
@@ -361,7 +362,7 @@ impl NaronApp {
         if self.conn.status() != Status::Connected {
             return;
         }
-        let cwd = self.current_cwd();
+        let Ok(cwd) = self.chart_cwd() else { return };
         self.git_chart.sync_error = None;
         self.git_chart.loaded_cwd = cwd.clone();
         self.git_chart.loading = true;
@@ -498,9 +499,14 @@ impl NaronApp {
         }
     }
 
-    pub(crate) fn git_chart_view(&mut self, ui: &mut Ui, pal: &Palette) {
-        let cwd = self.current_cwd();
+    pub(crate) fn git_chart_view(&mut self, ui: &mut Ui, pal: &Palette, live: bool) {
+        if self.git_forge.forge.view != View::Chart {
+            return self.forge_view(ui, pal, live);
+        }
+        let place = self.chart_cwd();
+        let cwd = place.clone().unwrap_or_default();
         let needs_load = !self.git_chart.demo
+            && place.is_ok()
             && self.conn.status() == Status::Connected
             && !self.git_chart.loading
             && (self.git_chart.graph.is_none() && self.git_chart.error.is_empty()
@@ -538,57 +544,65 @@ impl NaronApp {
             .map(|g| format!("{} commits", g.commits.len()))
             .unwrap_or_default();
 
-        terminal::toolbar(ui, "git-chart", terminal::KEY_H, 0.0, |ui| {
-            let _ = TuiKey::new(&branch_label, KeyLook::Agent)
-                .icon(Icon::Branch, 13.0)
-                .show(ui, pal);
-            if TuiKey::new(
-                if self.git_chart.loading { "Loading…" } else { "Refresh" },
-                KeyLook::Tone(Tone::Read),
-            )
-            .icon(Icon::Refresh, 13.0)
-            .enabled(!self.git_chart.loading)
-            .show(ui, pal)
-            .clicked()
-            {
-                do_refresh = true;
-            }
-            let syncing = self.git_chart.git_busy && self.git_chart.syncing;
-            sync = TuiKey::new(if syncing { "Syncing…" } else { "Sync" }, KeyLook::Tone(Tone::Read))
-                .enabled(self.git_chart.can_sync())
+        self.with_forge(ui, pal, live, |app, ui, forge, kit| {
+            terminal::toolbar(ui, "git-chart", terminal::KEY_H, 0.0, |ui| {
+                view::mode_switch(ui, forge, kit);
+                view::repo_key(ui, forge, kit);
+                let _ = TuiKey::new(&branch_label, KeyLook::Agent)
+                    .icon(Icon::Branch, 13.0)
+                    .show(ui, pal);
+                if TuiKey::new(
+                    if app.git_chart.loading { "Loading…" } else { "Refresh" },
+                    KeyLook::Tone(Tone::Read),
+                )
+                .icon(Icon::Refresh, 13.0)
+                .enabled(!app.git_chart.loading)
                 .show(ui, pal)
-                .on_hover_text("Pull then push the current branch to origin (fast-forward only, S)")
-                .clicked();
-            if TuiKey::new(
-                if self.git_chart.git_busy && !syncing { "Checking out…" } else { "Checkout" },
-                KeyLook::Tone(Tone::Edit),
-            )
-            .icon(Icon::Check, 13.0)
-            .enabled(has_selected && !self.git_chart.git_busy)
-            .show(ui, pal)
-            .on_hover_text("Checkout selected commit or branch (C)")
-            .clicked()
-            {
-                do_checkout = true;
-            }
-            if TuiKey::new("Copy hash", KeyLook::Tone(Tone::Read))
-                .icon(Icon::Copy, 13.0)
-                .enabled(has_selected)
-                .show(ui, pal)
-                .on_hover_text("Copy selected commit hash (Y)")
                 .clicked()
-            {
-                do_copy_hash = true;
+                {
+                    do_refresh = true;
+                }
+                let syncing = app.git_chart.git_busy && app.git_chart.syncing;
+                sync = TuiKey::new(if syncing { "Syncing…" } else { "Sync" }, KeyLook::Tone(Tone::Read))
+                    .enabled(app.git_chart.can_sync())
+                    .show(ui, pal)
+                    .on_hover_text("Pull then push the current branch to origin (fast-forward only, S)")
+                    .clicked();
+                if TuiKey::new(
+                    if app.git_chart.git_busy && !syncing { "Checking out…" } else { "Checkout" },
+                    KeyLook::Tone(Tone::Edit),
+                )
+                .icon(Icon::Check, 13.0)
+                .enabled(has_selected && !app.git_chart.git_busy)
+                .show(ui, pal)
+                .on_hover_text("Checkout selected commit or branch (C)")
+                .clicked()
+                {
+                    do_checkout = true;
+                }
+                if TuiKey::new("Copy hash", KeyLook::Tone(Tone::Read))
+                    .icon(Icon::Copy, 13.0)
+                    .enabled(has_selected)
+                    .show(ui, pal)
+                    .on_hover_text("Copy selected commit hash (Y)")
+                    .clicked()
+                {
+                    do_copy_hash = true;
+                }
+                if !count_label.is_empty() {
+                    ui.add_space(4.0);
+                    ui.add(egui::Label::new(
+                        TextStyle::web(Family::Mono, Weight::W500, theme::TEXT_XS)
+                            .rich(&count_label)
+                            .color(pal.text_muted),
+                    ).extend());
+                }
+            }, |_| {});
+            if forge.picker.is_some() {
+                kit.gap(ui);
+                view::repo_bar(ui, forge, kit);
             }
-            if !count_label.is_empty() {
-                ui.add_space(4.0);
-                ui.label(
-                    TextStyle::web(Family::Mono, Weight::W500, theme::TEXT_XS)
-                        .rich(&count_label)
-                        .color(pal.text_muted),
-                );
-            }
-        }, |_| {});
+        });
         if let Some(error) = self.git_chart.sync_error.clone() {
             ui.label(&error);
             let backend = self.settings.agent;
@@ -615,6 +629,10 @@ impl NaronApp {
 
         if self.conn.status() != Status::Connected && !self.git_chart.demo {
             self.git_empty_card(ui, pal, fx_clock, "Connect to a bridge to view Git history.");
+            return;
+        }
+        if let Err(why) = place {
+            self.git_empty_card(ui, pal, fx_clock, why);
             return;
         }
         if self.git_chart.loading && self.git_chart.graph.is_none() {
@@ -927,7 +945,7 @@ impl NaronApp {
     }
 }
 
-fn paint_file_row(
+pub(crate) fn paint_file_row(
     ui: &Ui,
     r: Rect,
     file: &FileChange,

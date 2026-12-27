@@ -704,6 +704,9 @@ pub struct Settings {
     pub launcher_icon: LauncherIcon,
     pub custom_palette: CustomPalette,
     pub recent_cwds: Vec<String>,
+    /// The repository chosen in the Git tab for a folder, instead of the folder's own.
+    pub git_repos: BTreeMap<String, String>,
+    pub recent_repos: Vec<String>,
     pub recent_files: Vec<String>,
     /// Cloud conversations (web localStorage `naron.cloud.v1`); saving also sends
     /// `configure_request()`. Settings > Sync and the drawer's Cloud section.
@@ -786,6 +789,8 @@ impl Default for Settings {
             launcher_icon: LauncherIcon::default(),
             custom_palette: CustomPalette::default(),
             recent_cwds: Vec::new(),
+            git_repos: BTreeMap::new(),
+            recent_repos: Vec::new(),
             recent_files: Vec::new(),
             cloud: Default::default(),
             session_split: 0.5,

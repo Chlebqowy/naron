@@ -37,6 +37,7 @@ import {
 import { newsArgs, newsLetter, newsRecap, newsUpdate, newsLatest, newsAgyNuxes } from './news.mjs';
 import { recapStats } from './recap.mjs';
 import { shellToolsComplete, shellToolsFolder, shellToolsTasks } from './shell-tools.mjs';
+import { forgeCall, forgeRepo } from './forge.mjs';
 import {
   readBwrapSources, syncBwrapSources, prependPathDir, runCodexSandboxProbe,
 } from './bwrap.mjs';
@@ -46,7 +47,7 @@ const storage = migrateStorage();
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 // App <-> bridge compatibility, shown as `B1`. Raise it together with BRIDGE_COMPAT in
 // android-egui/src/version.rs when a change breaks it or adds a feature to it.
-const BRIDGE_COMPAT = 3;
+const BRIDGE_COMPAT = 4;
 // From package.json next to this file, so the version reported in `hello` can't drift from the release.
 const BRIDGE_VERSION = (() => {
   try {
@@ -8588,7 +8589,7 @@ wssAcp.on('connection', (ws, req) => {
     // Lets the app offer bash next to another default shell (PTY tabs need Linux/Termux).
     shell: process.platform === 'win32' ? '' : path.basename(userShell()),
     promptQueue: true,
-    features: [...FLOW_FEATURES, 'images', 'news', 'agyNux', 'tasks', ...(process.platform === 'win32' ? [] : ['shellComplete', 'programs'])],
+    features: [...FLOW_FEATURES, 'images', 'news', 'agyNux', 'tasks', 'forge', ...(process.platform === 'win32' ? [] : ['shellComplete', 'programs'])],
     flowPaused: Boolean(flowState.pause),
     flowAutoresume: flowState.autoresume,
     version: BRIDGE_VERSION,
@@ -9260,6 +9261,14 @@ wssAcp.on('connection', (ws, req) => {
           reply({ type: 'git:file_diff', ...(await gitCommitFileDiff(msg.cwd, msg.hash, msg.path, msg.oldPath)) });
           break;
         }
+        case 'forge:repo': {
+          reply({ type: 'forge:repo', ...(await forgeRepo(msg.cwd, msg.repo, resolveUserDirPath)) });
+          break;
+        }
+        case 'forge:call': {
+          reply({ type: 'forge:call', ...(await forgeCall(msg)) });
+          break;
+        }
         case 'git:sync': {
           reply({ type: 'git:sync', ...(await gitSync(msg.cwd)) });
           break;
@@ -9354,6 +9363,7 @@ wssAcp.on('connection', (ws, req) => {
             'news.mjs',
             'recap.mjs',
             'shell-tools.mjs',
+            'forge.mjs',
             'bwrap.mjs',
             'tls-identity.mjs',
             'pty-helper.py',

@@ -28,6 +28,7 @@ mod drawer;
 mod filename_colors;
 mod editor;
 mod external_open;
+mod forge;
 mod git_chart;
 pub mod fonts;
 pub mod fx;
@@ -181,6 +182,7 @@ pub struct NaronApp {
     show_agent_tui: bool,
     editor: editor::EditorState,
     git_chart: git_chart::GitChartState,
+    git_forge: forge::glue::GitForge,
     pending_prompt: Option<(Backend, String)>,
     pending_prompt_req: Option<u64>,
     skill_request: Option<(u64, Instant)>,
@@ -315,6 +317,7 @@ impl NaronApp {
             show_agent_tui: false,
             editor: editor::EditorState::default(),
             git_chart: git_chart::GitChartState::default(),
+            git_forge: Default::default(),
             pending_prompt: None,
             pending_prompt_req: None,
             skill_request: None,
@@ -525,6 +528,7 @@ impl eframe::App for NaronApp {
         if let Some(d) = git_out.diff {
             self.open_commit_diff(&d.full_path, &d.old_label, &d.new_label, &d.old_content, &d.new_content);
         }
+        self.forge_tick(&events, &ctx);
         self.ingest_settings(&events);
         self.drawer_ingest(&events);
         self.poll_images(&events, &ctx);
@@ -1435,7 +1439,7 @@ impl NaronApp {
                     self.editor_view(ui, pal, show_native_fields);
                 }
                 ViewTab::Git => {
-                    self.git_chart_view(ui, pal);
+                    self.git_chart_view(ui, pal, show_native_fields);
                 }
             }
         });
@@ -2145,7 +2149,9 @@ impl NaronApp {
             }
             "/files" => self.active_tab = ViewTab::Files,
             "/shell" => self.active_tab = ViewTab::Shell,
-            "/git" => self.active_tab = ViewTab::Git,
+            "/git" => self.open_forge(forge::View::Chart, ""),
+            "/issues" => self.open_forge(forge::View::Issues, rest_text),
+            "/prs" => self.open_forge(forge::View::Pulls, rest_text),
             "/edit" | "/open" | "/editor" => self.open_editor_tab(rest_text, editor::EditorMode::Visual),
             "/settings" => match rest.first() {
                 None => self.open_settings(SettingsTab::Accounts),

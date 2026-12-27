@@ -7,6 +7,7 @@ use naron_proto::Backend;
 use super::cursor::{MenuRow, menu_id, scroll_by, scroll_here};
 use super::{Cmd, FieldContext, Mode, shortcut, takes_from_field};
 use crate::editor::{CreateKind, EditorMode};
+use crate::forge::View;
 use crate::permissions::PermissionAction;
 use crate::settings::TargetKind;
 use crate::settings_ui::SettingsTab;
@@ -237,6 +238,15 @@ impl NaronApp {
             }
             Cmd::GitMode if mode == Mode::Git => self.composer_mode(ctx),
             Cmd::GitMode => self.go_view(ctx, ViewTab::Git),
+            Cmd::GitIssues | Cmd::GitPulls => {
+                let to = if cmd == Cmd::GitIssues { View::Issues } else { View::Pulls };
+                if mode == Mode::Git && self.git_forge.forge.view == to {
+                    self.composer_mode(ctx);
+                } else {
+                    self.go_view(ctx, ViewTab::Git);
+                    self.git_forge.forge.view = to;
+                }
+            }
             Cmd::Settings if mode == Mode::Settings => self.close_sheet(ctx),
             Cmd::Settings => {
                 self.leave_field(ctx);
@@ -591,6 +601,18 @@ impl NaronApp {
             return false;
         }
         use crate::git_chart::GitPane;
+        let forge = &mut self.git_forge.forge;
+        match key {
+            Key::Num1 => forge.view = View::Chart,
+            Key::Num2 => forge.view = View::Issues,
+            Key::Num3 => forge.view = View::Pulls,
+            Key::V => forge.view = forge.view.next(),
+            _ if forge.view != View::Chart => return crate::forge::view::key(forge, key),
+            _ => {}
+        }
+        if matches!(key, Key::Num1 | Key::Num2 | Key::Num3 | Key::V) {
+            return true;
+        }
         match key {
             Key::Tab => {
                 self.git_chart.toggle_pane();

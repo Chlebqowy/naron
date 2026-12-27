@@ -174,12 +174,29 @@ A real terminal (VT100, 1500 lines of scrollback) on the bridge machine.
 
 ## Git
 
+Three modes, switched at the left of the toolbar (hardware keys `1` `2` `3`, `V` for the next one): **Chart**, **Issues** and **PRs** (MRs on GitLab).
+
+**Repository:** the folder key in the toolbar shows which one is in use, by default the `origin` of the current folder. Tap it to choose another remote, a repository used before, a folder, `owner/name` or a GitHub/GitLab address. The choice is kept for that folder and applies to all three modes; a repository that isn't checked out on the host has no chart.
+
+### Chart
+
 **Sync** (hardware key `s`) pulls the current branch from origin (fast-forward only), then pushes its commits. A new branch is published directly. The selected graph row does not affect Sync. After a failure, "Ask agent to rebase and sync" starts and focuses a new CLI chat in that repository to handle the retry.
 
 Visualizes the repository's commit and branch graph (`/git`, `Alt+G`).
 - **Changed files card (top):** shows the files modified, added, deleted, or renamed in the last tapped commit with `+N -M` counts. Tapping a file opens its parent-vs-commit diff directly in the Editor's **Diff** viewer.
 - **Commit graph (bottom):** shows curved branch/merge lanes, ref badges (`HEAD`, branches, remotes, tags), commit subjects, and short hashes. Tapping a commit loads its changed files at the top.
 - **Hardware keys:** `Tab` switches selection between the changed-files card and the commit graph, `↑`/`↓` or `j`/`k` move within the active list, `Enter` opens the selected file diff (or jumps to the files list), `c` checks out the selected commit or branch, `y` copies the selected commit hash, `r` refreshes.
+
+### Issues and PRs
+
+Lists of issues and pull requests (`/issues [number]`, `/prs [number]`, `Alt+Shift+I`, `Alt+Shift+U`), with "Open", "Closed" and "All" and a search field (Enter asks the server). Creating, closing and merging are left to the website ("Browser").
+- **Sign-in:** the host's own `gh` (GitHub) or `glab` (GitLab) CLI holds it: run `gh auth login` or `glab auth login` in a terminal there. Without it, public repositories can be read, but reviews can't be posted.
+- **An issue** shows its text and comments. "Insight" has the current agent read the issue and the code and explain the cause; "Debug further" traces it.
+- **A pull request** shows its text, comments and every changed file as a diff on the page. "Review" has the agent review it: its findings stand at their lines in the diff. Tick the ones to keep, then "Post N comments" sends them with the summary to the server. Nothing is posted before that.
+- **Ask about lines:** tap a line of the diff (a second tap takes in the lines between), or "Ask about this file". The answer stays under the lines and can join the review.
+- **The agent works carefully here:** in a mode that asks before changing anything (Manual, Plan or Suggest), in a chat of its own. "Open chat" shows it, and "Answer" appears when it waits for you.
+- **"Fix in chat"** opens the chat in your usual mode with a request to fix the issue or the findings, for you to send.
+- **Hardware keys:** `↑`/`↓` or `j`/`k` move, `Enter` opens an item or a file, `Esc` goes back, `f` filter, `r` refresh, `i` insight or review, `d` debug, `x` fix in chat, `g` open chat, `a` ask about the file, `n`/`p` next and previous finding, `o` browser.
 
 ## naron-edit
 

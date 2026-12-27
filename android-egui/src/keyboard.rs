@@ -43,6 +43,8 @@ pub enum Cmd {
     TerminalMode,
     EditorMode,
     GitMode,
+    GitIssues,
+    GitPulls,
     Settings,
     Usage,
     Workspace,
