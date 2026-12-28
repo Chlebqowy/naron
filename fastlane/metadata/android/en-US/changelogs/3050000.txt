@@ -1,0 +1,3 @@
+Issues and pull requests from GitHub and GitLab in the Git tab, with /issues and /prs.
+Your agent can explain an issue, review a pull request at the lines of its diff, answer questions about lines and fix what it finds in the chat.
+New features are announced over the empty chat.

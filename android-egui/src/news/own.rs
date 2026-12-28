@@ -22,7 +22,17 @@ struct Feature {
 
 /// Highlights, the most important first. Those of 3.4 stay through 3.5: 3.4 came out before these
 /// cards.
-const FEATURES: [Feature; 3] = [
+const FEATURES: [Feature; 4] = [
+    Feature {
+        id: "naron:forge",
+        title: "Issues and pull requests",
+        body: "The Git tab shows them from GitHub and GitLab. Your agent can explain an issue, review a pull request line by line and fix what it finds.",
+        button: "Show pull requests",
+        command: "/prs",
+        icon: Icon::Branch,
+        bridge: true,
+        until: (3, 6),
+    },
     Feature {
         id: "naron:drive",
         title: "Go hands-free with drive mode",
@@ -83,8 +93,8 @@ mod tests {
 
     #[test]
     fn highlights_stop_with_the_release_after() {
-        for version in ["3.4.0", "3.4.0+1", "3.5.0-pre2", "3.5.2+1"] {
-            assert_eq!(cards(version, true).next().map(|n| n.id).as_deref(), Some("naron:drive"), "{version}");
+        for version in ["3.5.0-pre2", "3.5.0", "3.5.2+1"] {
+            assert_eq!(cards(version, true).next().map(|n| n.id).as_deref(), Some("naron:forge"), "{version}");
         }
         for version in ["3.6.0", "3.10.0", "4.0.0"] {
             assert_eq!(cards(version, true).count(), 0, "{version}");
@@ -93,12 +103,12 @@ mod tests {
 
     #[test]
     fn without_a_bridge_only_what_works_without_one() {
-        assert_eq!(cards("3.4.0", false).map(|n| n.id).collect::<Vec<_>>(), ["naron:voice"]);
+        assert_eq!(cards("3.5.0", false).map(|n| n.id).collect::<Vec<_>>(), ["naron:voice"]);
     }
 
     #[test]
     fn every_card_has_a_known_command() {
-        for card in cards("3.4.0", true) {
+        for card in cards("3.5.0", true) {
             let (_, command) = find(&card.id).unwrap();
             assert!(crate::composer::SLASH_COMMANDS.iter().any(|c| c.name == command), "{command}");
         }

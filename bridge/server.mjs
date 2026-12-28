@@ -48,7 +48,7 @@ const storage = migrateStorage();
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 // App <-> bridge compatibility, shown as `B1`. Raise it together with BRIDGE_COMPAT in
 // android-egui/src/version.rs when a change breaks it or adds a feature to it.
-const BRIDGE_COMPAT = 5;
+const BRIDGE_COMPAT = 6;
 // From package.json next to this file, so the version reported in `hello` can't drift from the release.
 const BRIDGE_VERSION = (() => {
   try {

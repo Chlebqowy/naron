@@ -6,7 +6,7 @@
 /// Compatibility of the app with its bridge (shown as `B1`). Raise it when a change
 /// breaks that or adds a feature to it, together with
 /// `BRIDGE_COMPAT` in `bridge/server.mjs`.
-pub const BRIDGE_COMPAT: u32 = 5;
+pub const BRIDGE_COMPAT: u32 = 6;
 /// Compatibility between the PC and the phone bridge side (shown as `P1`). Raise it when a
 /// change breaks that or adds a feature to it.
 ///
