@@ -165,7 +165,7 @@ These cards appear above the composer, one request at a time (the oldest first).
 
 **Drive mode and Android Auto** (Android)
 - Finish setup and allow microphone access on the phone while parked. Opening Naron in Android Auto starts drive mode automatically. Pause keeps the microphone off until you resume or reopen the screen. Leaving the screen pauses car-started listening. Say "goodbye" to end the conversation.
-- In the phone Sessions list, Car opens the dedicated conversation. Drive on/off toggles hands-free mode. The car resumes its last dedicated chat on the same bridge. Android Auto selects Black Hole automatically at night.
+- On the phone, Settings → Agents → Car → Enable car mode toggles hands-free mode immediately. The car resumes its last dedicated chat on the same bridge. Android Auto selects Black Hole automatically at night.
 - Android Auto shows a voice wave and microphone dock without the transcript. Sessions opens above the dock. Choose Local or Cloud and use More to cycle through pages. Opening a saved chat uses recent messages as context for a new conversation on the next prompt. Queued work and folders are excluded. Sessions becomes Stop while working. Choose a provider, model or effort by voice or on screen. Say "repeat" to hear the reply again.
 - While listening in drive mode, say "Wait for Hey Naron" to keep the microphone open for on-device recognition. Say "Hey Naron" by itself, then dictate separately. Pause to cancel. This requires an installed on-device recognizer and cannot start Naron from a stopped app.
 - Car prompts require a read-only bridge and can use web tools. Say "deny" to reject a request. Approve only on the phone.

@@ -11,6 +11,7 @@ use egui::{Key, Modifiers, Rect, Ui, UiBuilder, pos2, vec2};
 const INDEX: &[(SettingsTab, &str, &str)] = &[
     (SettingsTab::Accounts, "Agent accounts (Sign in & Install)", "login auth claude codex agy antigravity kimi install update"),
     (SettingsTab::Accounts, "Direct APIs (no CLI or bridge)", "api key gemini anthropic openai kimi custom https models"),
+    (SettingsTab::Agents, "Car (Enable car mode)", "drive hands-free android auto agent model effort"),
     (SettingsTab::Agents, "New sessions (Default agent & effort)", "startup default agent effort model remember last mode persist"),
     (SettingsTab::Agents, "Conversation titles", "auto generate title prompt name chat rename model"),
     (SettingsTab::Agents, "Default modes", "startup mode auto manual accept-edits plan suggest full-auto"),
