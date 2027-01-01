@@ -1745,6 +1745,20 @@ fn paint_row(
             run_start = c + 1;
             continue;
         }
+        if is_powerline_glyph(contents) {
+            flush(&mut run, run_start, run_style);
+            run_style = None;
+            let cell_rect = Rect::from_min_size(
+                pos2(origin.x + f32::from(c) * cell_w, origin.y),
+                vec2(cell_w, cell_h),
+            );
+            if style.bg != Color32::TRANSPARENT {
+                painter.rect_filled(cell_rect, 0.0, style.bg);
+            }
+            paint_powerline_glyph(painter, cell_rect, contents, style.fg);
+            run_start = c + 1;
+            continue;
+        }
         let ascii = contents.is_empty() || contents.is_ascii();
         if run_style != Some(style) || !ascii {
             flush(&mut run, run_start, run_style);

@@ -103,3 +103,103 @@ pub(super) fn past_prompt_lines(screen: &vt100::Screen) -> impl Iterator<Item = 
         None
     })
 }
+
+/// Whether `contents` is a single Powerline separator/cap glyph that should be drawn as a
+/// cell-filling vector shape so it meets adjacent background rects seamlessly at any line height.
+pub(super) fn is_powerline_glyph(contents: &str) -> bool {
+    let mut chars = contents.chars();
+    matches!(
+        (chars.next(), chars.next()),
+        (Some('\u{E0B0}'..='\u{E0B7}'), None)
+    )
+}
+
+/// Paints Powerline triangle and rounded capsule glyphs (`U+E0B0`..=`U+E0B7`) to the exact
+/// `cell` bounds so Starship/Termux rice capsules align with the full cell height.
+pub(super) fn paint_powerline_glyph(painter: &egui::Painter, cell: Rect, contents: &str, color: Color32) {
+    let Some(ch) = contents.chars().next() else { return };
+    let (l, r, t, b, cy) = (cell.left(), cell.right(), cell.top(), cell.bottom(), cell.center().y);
+    let rx = cell.width();
+    let ry = cell.height() * 0.5;
+    let stroke = Stroke::new((cell.width() * 0.14).clamp(1.0, 1.8), color);
+    let arc_points = |cx: f32, start: f32, end: f32| -> Vec<egui::Pos2> {
+        const STEPS: usize = 16;
+        (0..=STEPS)
+            .map(|i| {
+                let a = start + (end - start) * (i as f32 / STEPS as f32);
+                pos2(cx + rx * a.cos(), cy + ry * a.sin())
+            })
+            .collect()
+    };
+    match ch {
+        // Right-pointing filled triangle ()
+        '\u{E0B0}' => {
+            painter.add(egui::Shape::convex_polygon(
+                vec![pos2(l, t), pos2(r, cy), pos2(l, b)],
+                color,
+                Stroke::NONE,
+            ));
+        }
+        // Right-pointing thin chevron ()
+        '\u{E0B1}' => {
+            painter.add(egui::Shape::line(vec![pos2(l, t), pos2(r, cy), pos2(l, b)], stroke));
+        }
+        // Left-pointing filled triangle ()
+        '\u{E0B2}' => {
+            painter.add(egui::Shape::convex_polygon(
+                vec![pos2(r, t), pos2(r, b), pos2(l, cy)],
+                color,
+                Stroke::NONE,
+            ));
+        }
+        // Left-pointing thin chevron ()
+        '\u{E0B3}' => {
+            painter.add(egui::Shape::line(vec![pos2(r, t), pos2(l, cy), pos2(r, b)], stroke));
+        }
+        // Right half-circle capsule cap ()
+        '\u{E0B4}' => {
+            painter.add(egui::Shape::convex_polygon(
+                arc_points(l, -std::f32::consts::FRAC_PI_2, std::f32::consts::FRAC_PI_2),
+                color,
+                Stroke::NONE,
+            ));
+        }
+        // Right thin half-circle arc ()
+        '\u{E0B5}' => {
+            painter.add(egui::Shape::line(
+                arc_points(l, -std::f32::consts::FRAC_PI_2, std::f32::consts::FRAC_PI_2),
+                stroke,
+            ));
+        }
+        // Left half-circle capsule cap ()
+        '\u{E0B6}' => {
+            painter.add(egui::Shape::convex_polygon(
+                arc_points(r, std::f32::consts::FRAC_PI_2, 3.0 * std::f32::consts::FRAC_PI_2),
+                color,
+                Stroke::NONE,
+            ));
+        }
+        // Left thin half-circle arc ()
+        '\u{E0B7}' => {
+            painter.add(egui::Shape::line(
+                arc_points(r, std::f32::consts::FRAC_PI_2, 3.0 * std::f32::consts::FRAC_PI_2),
+                stroke,
+            ));
+        }
+        _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn recognizes_powerline_capsule_and_triangle_glyphs() {
+        for ch in ['\u{E0B0}', '\u{E0B1}', '\u{E0B2}', '\u{E0B3}', '\u{E0B4}', '\u{E0B5}', '\u{E0B6}', '\u{E0B7}'] {
+            assert!(is_powerline_glyph(&ch.to_string()));
+        }
+        assert!(!is_powerline_glyph("a"));
+        assert!(!is_powerline_glyph("\u{E0B4}\u{E0B6}"));
+    }
+}
