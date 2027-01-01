@@ -443,7 +443,7 @@ pub const SLASH_COMMANDS: &[SlashCommand] = &[
     SlashCommand { name: "/resume", description: "Resume a session (opens Sessions)", hint: None },
     SlashCommand { name: "/pause", description: "Pause all work and save where it stopped (Alt+Z)", hint: None },
     SlashCommand { name: "/unpause", description: "Resume the paused work", hint: None },
-    SlashCommand { name: "/continue", description: "Continue the latest session of this agent", hint: None },
+    SlashCommand { name: "/continue", description: "Resume latest or continue with another agent", hint: None },
     SlashCommand { name: "/resend", description: "Send the messages the agent hasn't seen (Alt+Enter)", hint: None },
     SlashCommand { name: "/rollover", description: "Hand the work over to a fresh session", hint: None },
     SlashCommand { name: "/shell", description: "Open the Shell tab (full terminal)", hint: None },

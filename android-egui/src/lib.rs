@@ -55,6 +55,7 @@ mod popover;
 mod revive;
 pub mod settings;
 mod session_flow;
+mod continuation;
 mod settings_ui;
 mod skills;
 mod snow;
@@ -1195,7 +1196,10 @@ impl NaronApp {
             max_width,
         };
         let hint = if unavailable { format!("Agent: {} (unavailable here; tap to switch)", agent_short(b)) } else { format!("Agent: {} (tap to switch)", agent_short(b)) };
-        if chip.show(ui).on_hover_text(hint).clicked() {
+        let response = chip.show(ui).on_hover_text(format!("{hint} · Hold to continue with another agent"));
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Current agent"));
+        self.continuation_menu(&response, pal);
+        if response.clicked() {
             let kind = if self.settings.direct_api.is_ready(Backend::Local) {
                 TargetKind::Pc
             } else {
@@ -2166,6 +2170,10 @@ impl NaronApp {
             "/resume" => self.run_key(ctx, keyboard::Cmd::Resume),
             "/pause" => self.flow_pause(),
             "/unpause" => self.flow_unpause(),
+            "/continue" if !rest_text.is_empty() => match Backend::parse(&rest_text.to_ascii_lowercase()) {
+                Some(target) => self.continue_with(target, ctx),
+                None => self.toast("Choose agy, claude, codex, kimi or local"),
+            },
             "/continue" => self.flow_continue(),
             "/resend" => self.flow_resend(),
             "/rollover" | "/handoff-new" | "/cycle-session" => self.flow_rollover(),

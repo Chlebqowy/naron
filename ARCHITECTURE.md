@@ -218,3 +218,7 @@ agent's native ID takes precedence over the local bridge ID. This is a list filt
 Run node tools/visibility-test.mjs.
 
 Local model `zimage` runs `zimg gen` on the PC with a single text prompt. The first JSON image path becomes a Markdown image in chat history and uses the existing linked image reader. The model accepts no image inputs.
+
+### Continue with another agent
+
+Long-press the agent chip (desktop right-click) or use `/continue codex`. A tap still cycles agents and bare `/continue` resumes the latest session. `android-egui/src/continuation.rs` reuses the drawer tiles and sends up to 16 recent user and assistant texts (4,000 characters each, 12,000 total). A fresh session uses the source workspace and destination settings. Direct API chats use the local chat path. Bridge and paired sessions use the existing session creation and pending prompt path, checking the returned agent before sending. Test the picker with the screenshot example's `--right-click "Current agent"`.

@@ -216,6 +216,10 @@ impl Chat {
         self.selection.clear();
     }
 
+    pub(crate) fn showing_session(&self, origin: u64, id: &str) -> bool {
+        self.origin == origin && self.model.as_ref().is_some_and(|m| m.session_id == id)
+    }
+
     pub(crate) fn messages(&self) -> &[ChatMessage] {
         self.model.as_ref().map_or(&[], |model| model.messages.as_slice())
     }

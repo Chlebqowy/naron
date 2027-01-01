@@ -201,6 +201,14 @@ impl NaronApp {
     pub(crate) fn handle_session_result(&mut self) {
         match self.conn.session_result.take() {
             Some(Ok(SessionChange::Created(id))) => {
+                if let Some((target, _)) = &self.pending_prompt
+                    && (self.active_session.as_ref() == Some(&id)
+                        || !self.conn.sessions.iter().any(|s| s.id == id && s.backend() == *target))
+                {
+                    self.pending_prompt = None;
+                    self.toast("The host did not open the requested session. Nothing sent.");
+                    return;
+                }
                 self.select_session(&id);
                 self.dismiss_drawer();
                 if let Some((backend, text)) = self.pending_prompt.take() {
@@ -1323,7 +1331,7 @@ impl NaronApp {
     }
 
     /// `.agent-grid .agent-pick.tile-<agent>`: the agent's own ramp and setup state.
-    fn agent_tile(
+    pub(crate) fn agent_tile(
         &self,
         ui: &mut Ui,
         rect: Rect,
@@ -1338,7 +1346,11 @@ impl NaronApp {
             fixed = pal.with_agent(agent_of(agent), &self.settings.custom_palette);
             &fixed
         };
-        let availability = self.conn.agent_availability(self.settings.active(), agent);
+        let availability = if self.settings.direct_api.is_ready(agent) {
+            AgentAvailability::Available
+        } else {
+            self.conn.agent_availability(self.settings.active(), agent)
+        };
         let unlinked = availability == AgentAvailability::NotLinked;
         let needs_setup = availability == AgentAvailability::NeedsSetup;
         let caption = match availability {

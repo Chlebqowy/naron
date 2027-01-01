@@ -1,7 +1,7 @@
 //! Headless screenshot of the app (egui_kittest + offscreen wgpu, no window opens).
 //!
 //! cargo run --example screenshot -- --out shots/main.png [--size 412x915] [--scale 2.625]
-//!     [--click "Codex"]... [--type "text"] [--scroll X,Y,DOWN] [--frames 30]
+//!     [--click "Codex"] [--right-click "Current agent"]... [--type "text"] [--scroll X,Y,DOWN] [--frames 30]
 //!
 //! Demo states (same as the web's `#state=...` hash, see `src/demo.rs`; no bridge needed):
 //!     --hash "state=populated&open=drawer"        one string, parsed like the web
@@ -20,6 +20,7 @@ use std::path::PathBuf;
 
 enum Step {
     Click(String),
+    Secondary(String),
     Type(String),
     /// Wheel at a point, by this many points down.
     Scroll(egui::Pos2, f32),
@@ -46,6 +47,7 @@ fn main() -> Result<(), String> {
             "--scale" => scale = value()?.parse().map_err(|_| "bad scale")?,
             "--frames" => frames = value()?.parse().map_err(|_| "bad frame count")?,
             "--click" => steps.push(Step::Click(value()?)),
+            "--right-click" => steps.push(Step::Secondary(value()?)),
             "--type" => steps.push(Step::Type(value()?)),
             "--scroll" => {
                 let v = value()?;
@@ -97,6 +99,7 @@ fn main() -> Result<(), String> {
     for step in &steps {
         match step {
             Step::Click(label) => harness.get_by_label(label).click(),
+            Step::Secondary(label) => harness.get_by_label(label).click_secondary(),
             Step::Type(text) => harness.event(egui::Event::Text(text.clone())),
             Step::Scroll(at, down) => {
                 harness.event(egui::Event::PointerMoved(*at));
