@@ -238,9 +238,13 @@ pub fn shell_complete(line: &str, cwd: &str, shell_id: Option<&str>, bash: bool)
 }
 
 /// The project's build and test commands. Reply: `tasks:list {dir, name, file, error, tasks:
-/// [{name, command, own}]}`. Feature `tasks`.
-pub fn tasks_list(cwd: &str) -> Value {
-    obj("tasks:list", json!({"cwd": cwd}))
+/// [{name, command, own}]}`. Feature `tasks`. When `shell_id` is `Some`, the host looks up that
+/// shell's current folder (`""` for the primary shell) before falling back to `cwd`.
+pub fn tasks_list(cwd: &str, shell_id: Option<&str>, bash: bool) -> Value {
+    match shell_id {
+        Some(id) => obj("tasks:list", json!({"cwd": cwd, "shellId": id, "bash": bash})),
+        None => obj("tasks:list", json!({"cwd": cwd})),
+    }
 }
 
 /// Speech on the computer (features `hear` and `speak`; `id` is the phone's own). After `start`

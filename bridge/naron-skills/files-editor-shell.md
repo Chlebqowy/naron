@@ -143,7 +143,7 @@ A real terminal (VT100, 1500 lines of scrollback) on the bridge machine.
 - **"Tasks":** opens "Build & test", the project's commands with a "Run" button each (also `/task`). Needs a current bridge.
   - The folder row above the commands identifies the project. If no commands are found, the setup button stays visible below the message.
   - Each task runs in a shell tab named after it, without the agent; the next run reuses that tab.
-  - Naron detects build, run and test commands from Cargo, npm/pnpm/yarn/bun, Go, Gradle, .NET, Zig, CMake, Python, just and Make files, in the nearest project folder at or above the session's folder.
+  - Naron detects build, run and test commands from Cargo, npm/pnpm/yarn/bun, Go, Gradle, .NET, Zig, CMake, Python, just and Make files, in the nearest project folder at or above the open shell's current folder (when opened from Shell) or the session's folder (when opened from elsewhere, such as `/task` in Chat).
   - `.agents/tasks.json` in the project folder adds to or replaces them: `{"test": "cargo test --workspace", "lint": "cargo clippy", "run": null}`. One-line shell commands, run in the project folder; `null` hides a detected one. Agents keep this file up to date themselves; "Edit" opens it.
   - `Alt+Shift+C` / `R` / `T` build, run and test directly.
 - **"+ Shell":** opens another persistent shell.

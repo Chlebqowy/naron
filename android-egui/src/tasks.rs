@@ -88,8 +88,20 @@ impl NaronApp {
         self.tasks.open = name.is_empty();
         self.tasks.start = (!name.is_empty()).then(|| name.to_owned());
         self.tasks.project = None;
-        let cwd = self.current_cwd();
-        self.tasks.request = self.conn.send(request::tasks_list(&cwd)).map(|id| (id, Instant::now()));
+        let req = self.tasks_request();
+        self.tasks.request = self.conn.send(req).map(|id| (id, Instant::now()));
+    }
+
+    fn tasks_request(&self) -> serde_json::Value {
+        let session_cwd = self.current_cwd();
+        if self.active_tab == crate::ViewTab::Shell && !self.show_agent_tui {
+            let supports_extra = self.conn.hello.as_ref().is_some_and(|hello| hello.multiple_shells);
+            if let Some((tab_cwd, shell_id)) = self.shells.active_shell_target(supports_extra) {
+                let cwd = tab_cwd.unwrap_or(&session_cwd);
+                return request::tasks_list(cwd, Some(shell_id), self.shell_uses_bash());
+            }
+        }
+        request::tasks_list(&session_cwd, None, false)
     }
 
     pub(crate) fn ingest_tasks(&mut self, events: &[ClientEvent], ctx: &egui::Context) {
@@ -271,5 +283,39 @@ mod tests {
         app.tasks.request = Some((3, Instant::now() - REQUEST_TIMEOUT));
         app.ingest_tasks(&[], &egui::Context::default());
         assert!(!app.tasks.open && app.tasks.request.is_none() && app.toast.is_some());
+    }
+
+    #[test]
+    fn shell_tab_requests_tasks_for_active_shell() {
+        let mut app = NaronApp::for_tests();
+        app.conn.hello = Some(naron_proto::event::Hello {
+            multiple_shells: true,
+            shell: "zsh".into(),
+            ..Default::default()
+        });
+        app.settings.shell_bash = true;
+
+        // From Chat, only the session folder is sent (no shellId).
+        app.active_tab = crate::ViewTab::Chat;
+        let chat_req = app.tasks_request();
+        assert!(chat_req.get("shellId").is_none());
+
+        // From the primary Shell tab, shellId is "" and bash follows settings.
+        app.active_tab = crate::ViewTab::Shell;
+        let primary_req = app.tasks_request();
+        assert_eq!(primary_req["shellId"], "");
+        assert_eq!(primary_req["bash"], true);
+
+        // From an extra shell opened in another folder, its id and folder are sent.
+        app.open_shell_in("/tmp/other");
+        let extra_req = app.tasks_request();
+        assert_eq!(extra_req["cwd"], "/tmp/other");
+        assert_ne!(extra_req["shellId"], "");
+        assert!(extra_req["shellId"].is_string());
+
+        // Agent TUI is not a login shell, so it falls back to the session folder.
+        app.show_agent_tui = true;
+        let tui_req = app.tasks_request();
+        assert!(tui_req.get("shellId").is_none());
     }
 }

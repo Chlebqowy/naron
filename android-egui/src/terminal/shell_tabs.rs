@@ -66,6 +66,18 @@ impl ShellTabs {
         }
     }
 
+    /// The active shell tab's initial folder and bridge shell id (`""` for the primary shell), or
+    /// `None` when the active tab is a news TUI rather than a shell.
+    pub(crate) fn active_shell_target(&self, supports_extra: bool) -> Option<(Option<&str>, &str)> {
+        let index = if supports_extra { self.selected } else { 0 };
+        let tab = &self.tabs[index];
+        if tab.news.is_some() {
+            return None;
+        }
+        let id = if index == 0 { "" } else { tab.id.as_str() };
+        Some((tab.cwd.as_deref(), id))
+    }
+
     pub(crate) fn active(&mut self, supports_extra: bool) -> (&mut TerminalSession, PtyKind, &str) {
         let index = if supports_extra { self.selected } else { 0 };
         let tab = &mut self.tabs[index];
@@ -281,6 +293,11 @@ fn shell_tools(
 }
 
 impl NaronApp {
+    pub(crate) fn shell_uses_bash(&self) -> bool {
+        self.conn.hello.as_ref().is_some_and(|hello| !hello.shell.is_empty() && hello.shell != "bash")
+            && self.settings.shell_bash
+    }
+
     pub(crate) fn open_shell_in(&mut self, dir: &str) {
         let supports_extra = self.conn.hello.as_ref().is_some_and(|hello| hello.multiple_shells);
         self.shells.open_in(dir, supports_extra);

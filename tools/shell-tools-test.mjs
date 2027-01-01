@@ -194,6 +194,11 @@ try {
         assert.deepEqual([reply.type, reply.start, reply.items.map((i) => i.insert)], ['shell:complete', 4, ['My\\ File.txt ']]);
         main.send({ type: 'tasks:list', reqId: 8, cwd: path.join(root, 'mk') });
         assert.deepEqual((await main.until((m) => m.reqId === 8)).tasks.map((t) => t.name), ['build', 'test']);
+        shell.send({ type: 'input', data: 'cd ../mk && echo in_""mk\r' });
+        await shell.until(() => text().includes('in_mk'));
+        main.send({ type: 'tasks:list', reqId: 9, cwd: root, shellId: 'x1' });
+        const shellTasks = await main.until((m) => m.reqId === 9);
+        assert.deepEqual([shellTasks.name, shellTasks.tasks.map((t) => t.name)], ['mk', ['build', 'test']]);
       } finally {
         for (const ws of sockets) ws.close();
         server.kill();

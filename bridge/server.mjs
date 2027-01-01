@@ -9024,13 +9024,13 @@ wssAcp.on('connection', (ws, req) => {
         }
         case 'shell:complete': {
           // A shell moves around on its own: its folder, else the one it was opened in.
-          const pty = ptySessions.get(shellPtyKey(msg.shellId, msg.bash === true));
-          const cwd = (pty && !pty.exited && shellToolsFolder(pty.proc.pid)) || msg.cwd || config.workspaceRoot;
+          const cwd = shellPtyCwd(msg) || msg.cwd || config.workspaceRoot;
           reply({ type: 'shell:complete', ...shellToolsComplete(msg.line, { cwd }) });
           break;
         }
         case 'tasks:list': {
-          reply({ type: 'tasks:list', ...shellToolsTasks(msg.cwd || config.workspaceRoot) });
+          const shellCwd = typeof msg.shellId === 'string' ? shellPtyCwd(msg) : '';
+          reply({ type: 'tasks:list', ...shellToolsTasks(shellCwd || msg.cwd || config.workspaceRoot) });
           break;
         }
         case 'fs:list_dirs': {
@@ -10236,6 +10236,11 @@ const ptySessions = new Map(); // key -> { key, sig, proc, chunks: Buffer[], byt
 
 function shellPtyKey(shellId, bash) {
   return (shellId ? `shell:${shellId}` : 'shell') + (bash ? '+bash' : '');
+}
+
+function shellPtyCwd(msg) {
+  const pty = ptySessions.get(shellPtyKey(msg.shellId, msg.bash === true));
+  return (pty && !pty.exited && shellToolsFolder(pty.proc.pid)) || '';
 }
 
 function ptySend(ws, payload) {
