@@ -12,6 +12,7 @@ import http from 'node:http';
 import https from 'node:https';
 import net from 'node:net';
 import fs from 'node:fs';
+import { chatVisible } from './acrux-backend-termux.mjs';
 import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
@@ -4081,6 +4082,7 @@ class AcpManager {
 
         if (ev.session_id && session.claudeSessionId !== ev.session_id) {
           session.claudeSessionId = ev.session_id;
+          chatVisible(session);
           this._saveSessionsNow();
         }
 
@@ -4830,6 +4832,7 @@ ${msg}`);
           }
           if (ev.type === 'thread.started' && ev.thread_id) {
             session.codexThreadId = ev.thread_id;
+            chatVisible(session);
             this._saveSessionsNow();
           } else if (ev.type === 'item.started' || ev.type === 'item.updated' || ev.type === 'item.completed') {
             const item = ev.item;
@@ -5514,6 +5517,7 @@ ${msg}`);
 
   listSessions() {
     return Array.from(this.sessions.values())
+      .filter(chatVisible)
       .map((s) => this._sessionMeta(s))
       .sort((a, b) => b.updatedAt - a.updatedAt);
   }
@@ -9453,6 +9457,7 @@ wssAcp.on('connection', (ws, req) => {
             'config-host.mjs',
             'telemetry.mjs',
             'session-flow.mjs',
+            'acrux-backend-termux.mjs',
             'images.mjs',
             'news.mjs',
             'recap.mjs',

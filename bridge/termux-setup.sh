@@ -114,7 +114,7 @@ termux-reload-settings || true
 naron_stage bridge "Installing the $NARON_NAME bridge"
 DEST="$NARON_HOME/bridge"
 mkdir -p "$DEST"
-for f in package.json server.mjs skills.mjs title.mjs config-host.mjs telemetry.mjs session-flow.mjs images.mjs news.mjs recap.mjs read-only.mjs shell-tools.mjs forge.mjs bwrap.mjs tls-identity.mjs storage.mjs naron-setup-lib.sh pty-helper.py install-agy.sh install-claude.sh install-codex.sh install-kimi.sh termux-setup.sh bridge-version.txt; do
+for f in package.json server.mjs skills.mjs title.mjs config-host.mjs telemetry.mjs session-flow.mjs acrux-backend-termux.mjs images.mjs news.mjs recap.mjs read-only.mjs shell-tools.mjs forge.mjs bwrap.mjs tls-identity.mjs storage.mjs naron-setup-lib.sh pty-helper.py install-agy.sh install-claude.sh install-codex.sh install-kimi.sh termux-setup.sh bridge-version.txt; do
   if [ -f "$SCRIPT_DIR/$f" ] && [ "$SCRIPT_DIR/$f" != "$DEST/$f" ]; then
     cp "$SCRIPT_DIR/$f" "$DEST/$f"
   fi
