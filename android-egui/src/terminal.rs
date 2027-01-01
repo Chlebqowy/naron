@@ -593,11 +593,61 @@ struct TerminalEvents {
     replies: String,
     /// File the shell's `naron-edit` (or `orbit-edit`, `acrux-edit`, `meissa-edit`) asked to open.
     open_file: Option<String>,
+    /// Current working directory reported by the shell via OSC 7 (`file://host/path`).
+    cwd: Option<String>,
+}
+
+fn parse_osc7(bytes: &[u8]) -> Option<String> {
+    let rest = bytes.strip_prefix(b"file://").or_else(|| {
+        (bytes.len() >= 7 && bytes[..7].eq_ignore_ascii_case(b"file://")).then(|| &bytes[7..])
+    })?;
+    let slash = rest.iter().position(|&b| b == b'/')?;
+    let raw = &rest[slash..];
+    let mut out = Vec::with_capacity(raw.len());
+    let mut i = 0;
+    while i < raw.len() {
+        if raw[i] == b'%'
+            && i + 2 < raw.len()
+            && let (Some(hi), Some(lo)) = (hex_val(raw[i + 1]), hex_val(raw[i + 2]))
+        {
+            out.push((hi << 4) | lo);
+            i += 3;
+            continue;
+        }
+        out.push(raw[i]);
+        i += 1;
+    }
+    let mut path = String::from_utf8(out).ok()?;
+    if path.len() >= 3
+        && path.as_bytes()[0] == b'/'
+        && path.as_bytes()[1].is_ascii_alphabetic()
+        && path.as_bytes()[2] == b':'
+    {
+        path.remove(0);
+    }
+    if path.is_empty() || path.chars().any(char::is_control) {
+        return None;
+    }
+    Some(path)
+}
+
+fn hex_val(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
+    }
 }
 
 impl vt100::Callbacks for TerminalEvents {
     fn unhandled_osc(&mut self, _: &mut vt100::Screen, params: &[&[u8]]) {
         match params {
+            [b"7", uri @ ..] => {
+                if let Some(path) = parse_osc7(&uri.join(&b';')) {
+                    self.cwd = Some(path);
+                }
+            }
             [b"133", b"C", ..] => self.running = true,
             [b"133", b"A" | b"D", ..] => (self.running, self.prompt_seen) = (false, true),
             // The parser splits at `;`, which file names may contain.
@@ -873,6 +923,11 @@ impl TerminalSession {
 
     pub(crate) fn take_open_file(&mut self) -> Option<String> {
         self.parser.callbacks_mut().open_file.take()
+    }
+
+    /// The latest working directory reported by the shell via OSC 7, if any.
+    pub(crate) fn reported_cwd(&self) -> Option<&str> {
+        self.parser.callbacks().cwd.as_deref()
     }
 
     pub fn send(&mut self, data: &str) {
@@ -1934,6 +1989,17 @@ mod tests {
             parser.process(chunk);
             assert_eq!(parser.callbacks().running, running);
         }
+    }
+
+    #[test]
+    fn tracks_shell_cwd_from_osc7() {
+        let mut parser = TerminalSession::new().parser;
+        parser.process(b"\x1b]7;file:///home/user/my%20proj\x07");
+        assert_eq!(parser.callbacks().cwd.as_deref(), Some("/home/user/my proj"));
+        parser.process(b"\x1b]7;file://localhost/tmp/a;b\x1b\\");
+        assert_eq!(parser.callbacks().cwd.as_deref(), Some("/tmp/a;b"));
+        parser.process(b"\x1b]7;file:///C:/Users/me/repo\x07");
+        assert_eq!(parser.callbacks().cwd.as_deref(), Some("C:/Users/me/repo"));
     }
 
     #[test]

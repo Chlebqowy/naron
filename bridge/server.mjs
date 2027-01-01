@@ -10240,7 +10240,7 @@ function shellPtyKey(shellId, bash) {
 
 function shellPtyCwd(msg) {
   const pty = ptySessions.get(shellPtyKey(msg.shellId, msg.bash === true));
-  return (pty && !pty.exited && shellToolsFolder(pty.proc.pid)) || '';
+  return (pty && !pty.exited && shellToolsFolder(pty.proc.pid, pty.childPid)) || '';
 }
 
 function ptySend(ws, payload) {
@@ -10478,7 +10478,7 @@ naron-run() {
 }
 
 _naron_shell_started() { printf '\\e]133;C\\a'; }
-_naron_shell_ready() { printf '\\e]133;A\\a'; }
+_naron_shell_ready() { printf '\\e]7;file://%s\\a\\e]133;A\\a' "\${PWD//%/%25}"; }
 
 shopt -s promptvars
 PROMPT_DIRTRIM=\${PROMPT_DIRTRIM-3}
@@ -10608,6 +10608,7 @@ function spawnPty(key, sig, spec, cols, rows) {
     key,
     sig,
     proc,
+    childPid: null,
     chunks: [],
     bytes: 0,
     clients: new Set(),
@@ -10635,6 +10636,10 @@ function spawnPty(key, sig, spec, cols, rows) {
       if (!line) continue;
       let parsed;
       try { parsed = JSON.parse(line); } catch { continue; }
+      if (Number.isInteger(parsed.pid)) {
+        pty.childPid = parsed.pid;
+        delete parsed.pid;
+      }
       if (parsed.type === 'output' && parsed.data) record(Buffer.from(parsed.data, 'base64'));
       if (parsed.type === 'exit') {
         pty.exited = true;

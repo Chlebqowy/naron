@@ -154,10 +154,10 @@ export function shellToolsComplete(line, { cwd, env = process.env, home = os.hom
 }
 
 /** The folder the shell under PTY helper `pid` is in, on Linux and Termux. */
-export function shellToolsFolder(pid) {
+export function shellToolsFolder(pid, childPid = null) {
   try {
-    const child = fs.readFileSync(`/proc/${pid}/task/${pid}/children`, 'utf8').trim().split(' ')[0];
-    return child ? fs.readlinkSync(`/proc/${child}/cwd`) : '';
+    const target = childPid || fs.readFileSync(`/proc/${pid}/task/${pid}/children`, 'utf8').trim().split(' ')[0];
+    return target ? fs.readlinkSync(`/proc/${target}/cwd`) : '';
   } catch {
     return '';
   }

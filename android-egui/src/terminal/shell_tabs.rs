@@ -66,8 +66,8 @@ impl ShellTabs {
         }
     }
 
-    /// The active shell tab's initial folder and bridge shell id (`""` for the primary shell), or
-    /// `None` when the active tab is a news TUI rather than a shell.
+    /// The active shell tab's current folder (OSC 7 if reported, else its initial folder) and
+    /// bridge shell id (`""` for the primary shell), or `None` when the active tab is a news TUI.
     pub(crate) fn active_shell_target(&self, supports_extra: bool) -> Option<(Option<&str>, &str)> {
         let index = if supports_extra { self.selected } else { 0 };
         let tab = &self.tabs[index];
@@ -75,7 +75,7 @@ impl ShellTabs {
             return None;
         }
         let id = if index == 0 { "" } else { tab.id.as_str() };
-        Some((tab.cwd.as_deref(), id))
+        Some((tab.terminal.reported_cwd().or(tab.cwd.as_deref()), id))
     }
 
     pub(crate) fn active(&mut self, supports_extra: bool) -> (&mut TerminalSession, PtyKind, &str) {

@@ -116,6 +116,7 @@ impl NaronApp {
             PtyKind::ExtraShell { id } => Some(id.as_str()),
             _ => None,
         };
+        let cwd = terminal.reported_cwd().unwrap_or(cwd);
         terminal.completion.pending = self.conn.send(request::shell_complete(&terminal.input, cwd, id, terminal.bash));
     }
 

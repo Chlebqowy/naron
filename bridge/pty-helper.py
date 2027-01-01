@@ -55,6 +55,7 @@ def main() -> None:
 
     stdin_fd = sys.stdin.fileno()
     buf = b""
+    sent_pid = False
 
     try:
         while True:
@@ -66,7 +67,11 @@ def main() -> None:
                     break
                 if not chunk:
                     break
-                emit({"type": "output", "data": base64.b64encode(chunk).decode("ascii")})
+                msg = {"type": "output", "data": base64.b64encode(chunk).decode("ascii")}
+                if not sent_pid:
+                    msg["pid"] = pid
+                    sent_pid = True
+                emit(msg)
 
             if stdin_fd in rlist:
                 chunk = os.read(stdin_fd, 4096)
