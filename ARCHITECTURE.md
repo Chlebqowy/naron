@@ -215,3 +215,5 @@ The Termux visibility adapter in bridge/acrux-backend-termux.mjs reads the Acrux
 core registry under ~/.acrux/chats. ACRUX_CHAT_DIR overrides it for tests. The
 agent's native ID takes precedence over the local bridge ID. This is a list filter.
 Run node tools/visibility-test.mjs.
+
+Local model `zimage` runs `zimg gen` on the PC with a single text prompt. The first JSON image path becomes a Markdown image in chat history and uses the existing linked image reader. The model accepts no image inputs.

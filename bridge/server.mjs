@@ -1052,9 +1052,11 @@ async function probeLocalLlm() {
   if (models.length === 0 && (ollamaInstalled || coderAvailable)) {
     models.push(...LOCAL_DEFAULT_MODELS);
   }
-  if (models.length > 0) cachedLocalModels = models;
 
-  const available = ollamaInstalled || coderAvailable;
+  const zimage = whichBin('zimg');
+  if (zimage) models.push({ id: 'zimage', name: 'Z-Image Turbo (image generation)', images: false });
+  if (models.length > 0) cachedLocalModels = models;
+  const available = ollamaInstalled || coderAvailable || Boolean(zimage);
   return {
     available,
     ollamaUp,
@@ -1063,7 +1065,7 @@ async function probeLocalLlm() {
     error: available
       ? null
       : {
-          message: 'Neither Ollama nor local `coder` was found on this PC.',
+          message: 'No Ollama, coder or zimg was found on this PC.',
           hint: 'Start Ollama (`ollama serve`) or ensure `coder` is on PATH on your PC.',
         },
   };
@@ -4952,6 +4954,46 @@ ${msg}`);
     const pushUpdate = (update) => this._emitSessionUpdate(session, update);
 
     const startedAt = Date.now();
+
+    if (session.model === 'zimage') {
+      let proc;
+      try {
+        if (session.readOnly) throw new Error('Image generation is unavailable in read-only sessions.');
+        const prompt = imagePrompt(text);
+        const description = prompt.text.trim();
+        if (!description || prompt.images.length) throw new Error('Z-Image needs a text-only prompt.');
+        const bin = whichBin('zimg');
+        if (!bin) throw new Error('Install zimg on the PC and add it to PATH.');
+        const batch = process.platform === 'win32' && /\.(cmd|bat)$/i.test(bin);
+        // Batch wrappers reparse their arguments. Keep shell syntax out of that path.
+        if (batch && /["%!^&|<>\r\n]/.test(description)) {
+          throw new Error('Use plain single-line text for the Windows zimg wrapper.');
+        }
+        this.broadcast({ type: 'acp:phase', sessionId: session.id, phase: 'launching' });
+        const stdout = await new Promise((resolve, reject) => {
+          const args = ['gen', '--', description];
+          proc = execFile(batch ? 'cmd.exe' : bin,
+            batch ? ['/d', '/s', '/c', '""' + bin + '" gen -- "' + description + '""'] : args,
+            { cwd: session.cwd, windowsHide: true, windowsVerbatimArguments: batch },
+            (err, output, stderr) => err ? reject(new Error(stderr.trim() || err.message)) : resolve(output));
+          proc.stdin?.end();
+          this.auxProcs.set(session.id, proc);
+        });
+        const file = JSON.parse(stdout).images?.[0]?.path;
+        if (!file || typeof file !== 'string') throw new Error('No image returned by zimg.');
+        const answer = imageMarkdown('Z-Image Turbo', file);
+        pushUpdate({ sessionUpdate: 'agent_message_chunk', content: { text: answer } });
+        session.localHistory.push({ role: 'assistant', content: answer });
+        this._saveSessionsNow();
+        this.broadcast({ type: 'acp:prompt_finished', sessionId: session.id, stopReason: 'end_turn' });
+        return { stopReason: 'end_turn' };
+      } catch (err) {
+        this.broadcast({ type: 'acp:prompt_finished', sessionId: session.id, stopReason: 'error' });
+        throw err;
+      } finally {
+        if (this.auxProcs.get(session.id) === proc) this.auxProcs.delete(session.id);
+      }
+    }
 
     // Mode 1: code / coder-verify (or explicit `coder` / `qwen2.5-coder-14b` model) -> local Qwen2.5-Coder-14B CLI
     if (

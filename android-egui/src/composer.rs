@@ -351,6 +351,12 @@ pub fn fallback_models_for(backend: Backend) -> &'static [FallbackModel] {
                 mode: Some("chat"),
                 via: Some("Ollama"),
             },
+            FallbackModel {
+                id: "zimage",
+                label: "Z-Image Turbo (image generation)",
+                mode: Some("chat"),
+                via: Some("zimg"),
+            },
         ],
     }
 }

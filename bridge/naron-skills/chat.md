@@ -145,6 +145,7 @@ These cards appear above the composer, one request at a time (the oldest first).
 - **"Effort: …"**: tap to cycle the effort level.
 - **Model pill**: opens the model menu, which ends with a custom model-ID field and "Use".
 - **Slash icon**: opens the slash command menu.
+- On a linked PC with `zimg` on PATH, choose **Local → Chat → Z-Image Turbo (image generation)** and describe the image in text. The PC generates the image and returns it in chat.
 - **Image icon**: attaches images to the message. On Android it opens the system photo picker; on desktop use `/image <path>`. It is hidden when the agent or model can't see images, on an older bridge, and in Direct API mode.
   - Attached images show in a row above the text; tap one to remove it. They upload to the bridge at once, and sending waits for them. A folded composer shows "N images" instead.
   - Photos are shrunk to 2000 px and lose their metadata (such as location) first.
