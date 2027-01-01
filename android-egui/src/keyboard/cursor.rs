@@ -104,6 +104,10 @@ pub(crate) fn reset_menu(ctx: &Context) {
     ctx.data_mut(|d| d.remove::<MenuRow>(menu_id()));
 }
 
+pub(crate) fn focus_menu(ctx: &Context, row: usize) {
+    ctx.data_mut(|d| d.insert_temp(menu_id(), MenuRow { row, pick: false }));
+}
+
 /// For a menu of `len` items: (the keyboard's row, picked now).
 pub(crate) fn menu_row(ctx: &Context, len: usize) -> (Option<usize>, bool) {
     let Some(mut m) = ctx.data(|d| d.get_temp::<MenuRow>(menu_id())) else { return (None, false) };

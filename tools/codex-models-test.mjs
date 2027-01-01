@@ -21,6 +21,9 @@ const { parseCodexCatalog, codexEffortArgs, normalizeCodexModel, CODEX_DEFAULT_M
 
 assert.equal(normalizeCodexModel(''), 'gpt-6.3-astra');
 assert.equal(CODEX_DEFAULT_MODELS[0].id, normalizeCodexModel());
+assert.deepEqual(CODEX_DEFAULT_MODELS[0].efforts, ['low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent']);
+assert.equal(CODEX_DEFAULT_MODELS.find(m => m.id === 'gpt-6.2-sol').efforts.at(-1), 'ultra');
+assert.equal(CODEX_DEFAULT_MODELS.find(m => m.id === 'gpt-6-luna').efforts.at(-1), 'max');
 assert.equal(normalizeCodexModel('gpt-6.2-sol'), 'gpt-6.2-sol');
 assert.equal(normalizeCodexModel('default'), 'default');
 console.log('ok   Astra 6.3 by default, preserving explicit selections');

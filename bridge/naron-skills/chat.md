@@ -145,8 +145,8 @@ These cards appear above the composer, one request at a time (the oldest first).
 - With a docked keyboard in a short window, the pills and the workspace bar hide until the keyboard closes.
 
 **Pills**
-- **"Mode: …"**: tap to cycle through the modes (see the `commands` skill).
-- **"Effort: …"**: tap to cycle the effort level.
+- **"Mode: …"**: tap to open the mode list and choose a mode (see the `commands` skill).
+- **"Effort: …"**: tap to open the constellation and select a labelled star. One bar per supported level appears on the pill.
 - **Model pill**: opens the model menu, which ends with a custom model-ID field and "Use".
 - **Slash icon**: opens the slash command menu.
 - On a linked PC with `zimg` on PATH, choose **Local → Chat → Z-Image Turbo (image generation)** and describe the image in text. The PC generates the image and returns it in chat.

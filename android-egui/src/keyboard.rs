@@ -11,7 +11,7 @@ mod cursor;
 pub mod shortcuts;
 
 pub(crate) use actions::KeyState;
-pub(crate) use cursor::{cursor_row, fold_request, fold_request_for, menu_row, reset_menu, scroll_here, set_fold_request};
+pub(crate) use cursor::{cursor_row, focus_menu, fold_request, fold_request_for, menu_row, reset_menu, scroll_here, set_fold_request};
 pub use shortcuts::{Overrides as ShortcutOverrides, set_active as set_shortcuts};
 
 use crate::editor::micro::{self, MicroAction};

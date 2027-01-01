@@ -132,6 +132,29 @@ const LOCAL_MODES: &[AgentMode] = &[
     },
 ];
 
+mod constellation;
+
+fn outside_menu(ctx: &egui::Context, rect: Rect, wrap_top: f32) -> bool {
+    ctx.input(|i| i.pointer.any_pressed() && i.pointer.interact_pos().is_some_and(|at| at.y < wrap_top && !rect.contains(at)))
+}
+
+fn mode_hint(id: &str) -> &'static str {
+    match id {
+        "auto" => "Approve automatically",
+        "manual" => "Ask before acting",
+        "accept-edits" => "Allow edits",
+        "plan" => "Plan only",
+        "suggest" => "Read only",
+        "approval-only" => "Ask before edits",
+        "auto-edit" => "Write in workspace",
+        "full-auto" => "No sandbox",
+        "yolo" => "Ask for sensitive actions",
+        "code" => "Local coder",
+        "chat" => "Chat",
+        _ => "",
+    }
+}
+
 pub fn modes_for(backend: Backend) -> &'static [AgentMode] {
     match backend {
         Backend::Agy | Backend::Claude => STD_MODES,
@@ -151,11 +174,22 @@ pub fn agent_mode(backend: Backend, mode: &str) -> AgentMode {
         .unwrap_or(list[0])
 }
 
+fn codex_efforts(model: &str) -> &'static [&'static str] {
+    const LEVELS: &[&str] = &["low", "medium", "high", "xhigh", "max", "ultra", "persistent"];
+    let count = match model {
+        "gpt-6.3-astra" => 7,
+        "gpt-6.2-astra" | "gpt-6.2-sol" | "gpt-6.1-terra" | "gpt-6.1-sol" | "gpt-6-astra" | "gpt-6-sol" => 6,
+        "gpt-6-luna" | "gpt-5.6-luna" => 5,
+        _ => 3,
+    };
+    &LEVELS[..count]
+}
+
 pub fn default_efforts_for(backend: Backend) -> Option<&'static [&'static str]> {
     match backend {
         Backend::Agy | Backend::Claude => Some(&["low", "medium", "high", "xhigh", "max"]),
         Backend::Kimi => Some(&["low", "high", "max"]),
-        Backend::Codex => Some(&["low", "medium", "high"]),
+        Backend::Codex => Some(codex_efforts("")),
         Backend::Local => None,
     }
 }
@@ -300,30 +334,15 @@ pub fn fallback_models_for(backend: Backend) -> &'static [FallbackModel] {
             },
         ],
         Backend::Codex => &[
-            FallbackModel {
-                id: "gpt-6.3-astra",
-                label: "GPT-6.3 Astra",
-                mode: None,
-                via: None,
-            },
-            FallbackModel {
-                id: "gpt-6.2-sol",
-                label: "GPT-6.2 Sol",
-                mode: None,
-                via: None,
-            },
-            FallbackModel {
-                id: "gpt-6.2-astra",
-                label: "GPT-6.2 Astra",
-                mode: None,
-                via: None,
-            },
-            FallbackModel {
-                id: "gpt-6.1-terra",
-                label: "GPT-6.1 Terra",
-                mode: None,
-                via: None,
-            },
+            FallbackModel { id: "gpt-6.3-astra", label: "GPT-6.3 Astra", mode: None, via: None },
+            FallbackModel { id: "gpt-6.2-astra", label: "GPT-6.2 Astra", mode: None, via: None },
+            FallbackModel { id: "gpt-6.2-sol", label: "GPT-6.2 Sol", mode: None, via: None },
+            FallbackModel { id: "gpt-6.1-terra", label: "GPT-6.1 Terra", mode: None, via: None },
+            FallbackModel { id: "gpt-6.1-sol", label: "GPT-6.1 Sol", mode: None, via: None },
+            FallbackModel { id: "gpt-6-astra", label: "GPT-6 Astra", mode: None, via: None },
+            FallbackModel { id: "gpt-6-sol", label: "GPT-6 Sol", mode: None, via: None },
+            FallbackModel { id: "gpt-6-luna", label: "GPT-6 Luna", mode: None, via: None },
+            FallbackModel { id: "gpt-5.6-luna", label: "GPT-5.6 Luna", mode: None, via: None },
             FallbackModel {
                 id: "default",
                 label: "Codex default",
@@ -432,7 +451,7 @@ pub const SLASH_COMMANDS: &[SlashCommand] = &[
     SlashCommand { name: "/rc", description: "Join a Claude Remote Control session or manage it on PC", hint: Some("/rc <link>") },
     SlashCommand { name: "/model", description: "Switch model", hint: Some("/model opus") },
     SlashCommand { name: "/mode", description: "Switch mode (auto, manual, accept-edits, plan)", hint: Some("/mode plan") },
-    SlashCommand { name: "/effort", description: "Set effort (low, medium, high, max)", hint: Some("/effort high") },
+    SlashCommand { name: "/effort", description: "Set effort for the current model", hint: Some("/effort high") },
     SlashCommand { name: "/sync", description: "Sync .claude & .gemini git setup (pull|push|status)", hint: Some("/sync pull") },
     SlashCommand { name: "/login", description: "Sign in to the active agent", hint: None },
     SlashCommand { name: "/files", description: "Open File Manager", hint: None },
@@ -597,7 +616,11 @@ impl ModelChoice {
         } else if !grouped.groups.is_empty() {
             Vec::new()
         } else {
-            default_efforts_for(backend).map(|list| list.iter().map(|s| (*s).to_owned()).collect()).unwrap_or_default()
+            let levels = match backend {
+                Backend::Codex => codex_efforts(model),
+                _ => default_efforts_for(backend).unwrap_or_default(),
+            };
+            levels.iter().map(|s| (*s).to_owned()).collect()
         };
         let effort = variant.map_or(effort, |v| v.effort.as_str()).to_owned();
         let label = group
@@ -650,6 +673,8 @@ const DISABLED_OPACITY: f32 = 0.42;
 enum ComposerMenu {
     Slash,
     Models,
+    Modes,
+    Effort,
     Skills,
 }
 
@@ -661,6 +686,7 @@ pub struct ComposerState {
     pub press: Option<&'static str>,
     pub show_slash: bool,
     pub show_models: bool,
+    picker: Option<ComposerMenu>,
     pub show_skills: bool,
     pub skills_loading: bool,
     pub skills: Vec<crate::skills::Skill>,
@@ -699,6 +725,7 @@ impl Default for ComposerState {
             press: None,
             show_slash: false,
             show_models: false,
+            picker: None,
             show_skills: false,
             skills_loading: false,
             skills: Vec::new(),
@@ -801,10 +828,11 @@ impl ComposerState {
     }
 
     pub fn has_popup(&self) -> bool {
-        self.show_models || self.show_slash || self.show_skills
+        self.picker.is_some() || self.show_models || self.show_slash || self.show_skills
     }
 
     pub fn close_popups(&mut self) {
+        self.picker = None;
         self.show_models = false;
         self.show_slash = false;
         self.show_skills = false;
@@ -955,14 +983,10 @@ impl ComposerState {
             content: PillContent::Text { lead: Lead::Dot, text: current_mode.id.to_owned() },
             enabled: true,
         });
-        if !efforts.is_empty() {
-            let shown = if efforts.contains(&current_effort) {
-                current_effort.clone()
-            } else {
-                efforts[(efforts.len() - 1) / 2].clone()
-            };
-            let lookup = if current_effort.is_empty() { "medium" } else { current_effort.as_str() };
-            let on = efforts.iter().position(|e| e == lookup).unwrap_or(0);
+        let selected_effort = efforts.iter().position(|e| e == &current_effort)
+            .or_else(|| efforts.len().checked_sub(1).map(|last| last / 2));
+        if let Some(on) = selected_effort {
+            let shown = efforts[on].clone();
             pills.push(Pill {
                 id: "effort",
                 label: format!("Effort: {shown}"),
@@ -1085,7 +1109,7 @@ impl ComposerState {
         // The edge ring is drawn just outside `comp`: the panel must not end at its edge (it clips)
         ui.allocate_rect(Rect::from_min_max(pos2(full.left(), top), pos2(full.right(), comp.bottom() + S1)), Sense::hover());
         let painter = ui.painter();
-        let focus_line = (self.focused || self.show_models || self.show_slash || self.show_skills).then_some(pal.agent_line);
+        let focus_line = (self.focused || self.has_popup()).then_some(pal.agent_line);
         fx::composer(painter, comp, &env, focus_line);
         let mut content = comp.shrink(1.0 + pad);
         if let Some(dictation) = props.dictation {
@@ -1116,6 +1140,8 @@ impl ComposerState {
             let (label, enabled) = (pill.label.clone(), pill.enabled);
             resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, &label));
             let open = match pill.id {
+                "mode" => self.picker == Some(ComposerMenu::Modes),
+                "effort" => self.picker == Some(ComposerMenu::Effort),
                 "model" => self.show_models,
                 "slash" => self.show_slash,
                 _ => false,
@@ -1129,26 +1155,20 @@ impl ComposerState {
                 continue;
             }
             match pill.id {
-                "mode" => {
-                    let list = modes_for(backend);
-                    let idx = list.iter().position(|m| m.id == current_mode.id).unwrap_or(0);
-                    let next = list[(idx + 1) % list.len()].id;
-                    actions.push(ComposerAction::ChangeMode(next.to_owned()));
-                    // Local LLM: code and chat use different model families
-                    if let Some(cur) = fallback_models_for(backend).iter().find(|m| m.id == current_model_id)
-                        && cur.mode.is_some_and(|m| m != next)
-                    {
-                        actions.push(ComposerAction::ChangeModel(default_model_for(backend, Some(next)).to_owned()));
-                    }
-                }
-                "effort" => {
-                    // efforts[(indexOf(currentEffort) + 1) % length]
-                    let idx = efforts.iter().position(|e| *e == current_effort).map_or(0, |i| i + 1);
-                    let next = &efforts[idx % efforts.len()];
-                    if let Some(g) = group {
-                        actions.push(ComposerAction::ChangeModel(pick_variant(g, next).to_owned()));
+                "mode" | "effort" => {
+                    self.close_popups();
+                    if self.press.is_some() {
+                        let index = if pill.id == "mode" {
+                            modes_for(backend).iter().position(|m| m.id == current_mode.id)
+                        } else {
+                            selected_effort
+                        };
+                        crate::keyboard::focus_menu(&ctx, index.unwrap_or(0));
                     } else {
-                        actions.push(ComposerAction::ChangeEffort(next.clone()));
+                        crate::keyboard::reset_menu(&ctx);
+                    }
+                    if !open {
+                        self.picker = Some(if pill.id == "mode" { ComposerMenu::Modes } else { ComposerMenu::Effort });
                     }
                 }
                 "model" => {
@@ -1314,8 +1334,13 @@ impl ComposerState {
         let menu_w = comp_w.min(MENU_MAX_W);
         let menu_left = comp_left + (comp_w - menu_w) / 2.0;
         let menu_bottom = (wrap_top - S1).max(ctx.content_rect().top() + 104.0);
-        let filtered = if self.show_models || self.show_skills || (folded && !self.show_slash) { Vec::new() } else { self.filter_commands() };
-        let requested = if self.show_skills {
+        if self.show_models || self.show_slash || self.show_skills || (self.picker == Some(ComposerMenu::Effort) && efforts.is_empty()) {
+            self.picker = None;
+        }
+        let filtered = if self.picker.is_some() || self.show_models || self.show_skills || (folded && !self.show_slash) { Vec::new() } else { self.filter_commands() };
+        let requested = if self.picker.is_some() {
+            self.picker
+        } else if self.show_skills {
             Some(ComposerMenu::Skills)
         } else if self.show_models && !model_options.is_empty() {
             Some(ComposerMenu::Models)
@@ -1326,6 +1351,56 @@ impl ComposerState {
             None
         };
         let visible = self.menu_presence(&ctx, requested);
+        let place = (menu_left, menu_w, menu_bottom);
+        if let Some((ComposerMenu::Modes, p)) = visible {
+            let modes = modes_for(backend);
+            let items: Vec<_> = modes.iter().map(|m| MenuItem {
+                key: m.id.into(), name: m.id.into(), desc: mode_hint(m.id).into(),
+                restricted: false, selected: m.id == current_mode.id,
+            }).collect();
+            let (clicked, rect) = menu(ui, pal, &env, p, place, "mode-menu", &items, None, |_, _| {});
+            if let Some(i) = clicked {
+                let next = modes[i].id;
+                if next != current_mode.id {
+                    actions.push(ComposerAction::ChangeMode(next.to_owned()));
+                    if let Some(cur) = fallback_models_for(backend).iter().find(|m| m.id == current_model_id)
+                        && cur.mode.is_some_and(|m| m != next)
+                    {
+                        actions.push(ComposerAction::ChangeModel(default_model_for(backend, Some(next)).to_owned()));
+                    }
+                }
+                self.picker = None;
+            } else if !p.exiting && outside_menu(&ctx, rect, wrap_top) {
+                self.picker = None;
+            }
+        }
+        if let Some((ComposerMenu::Effort, p)) = visible {
+            let (focus, enter) = crate::keyboard::menu_row(&ctx, efforts.len());
+            let mut picked = focus.filter(|_| enter);
+            let height = constellation::height(menu_w - 2.0 - 2.0*S1, efforts.len());
+            let (_, rect) = menu(ui, pal, &env, p, place, "effort-menu", &[], Some(height), |ui, r| {
+                if !fxc.still { fxc.animate(ui.ctx()); }
+                let map = constellation::Map {
+                    model: &current_model_id, levels: &efforts,
+                    selected: selected_effort,
+                    focus, accent: pal.agent[0], text: pal.text,
+                    time: if fxc.still { 0.0 } else { fxc.deco() as f32 },
+                };
+                picked = map.show(ui, r).or(picked);
+            });
+            if !p.exiting && let Some(next) = picked.and_then(|i| efforts.get(i)) {
+                if next != &current_effort {
+                    if let Some(g) = group {
+                        actions.push(ComposerAction::ChangeModel(pick_variant(g, next).to_owned()));
+                    } else {
+                        actions.push(ComposerAction::ChangeEffort(next.clone()));
+                    }
+                }
+                self.picker = None;
+            } else if !p.exiting && outside_menu(&ctx, rect, wrap_top) {
+                self.picker = None;
+            }
+        }
         if let Some((ComposerMenu::Skills, sp)) = visible {
             if self.show_skills && !self.skills.is_empty() {
                 self.last_skills = self.skills.clone();
@@ -1547,7 +1622,7 @@ fn menu(
             (name, desc, h)
         })
         .collect();
-    let (kb_row, kb_pick) = crate::keyboard::menu_row(&ctx, items.len());
+    let (kb_row, kb_pick) = if items.is_empty() { (None, false) } else { crate::keyboard::menu_row(&ctx, items.len()) };
     let items_h: f32 = laid.iter().map(|l| l.2).sum();
     let content_h = S1 + items_h + footer_h.unwrap_or(0.0) + S1;
     let avail_above = (bottom - (ctx.content_rect().top() + 8.0)).max(96.0);
@@ -1566,6 +1641,7 @@ fn menu(
                 ui.disable();
             }
             ui.set_clip_rect(rect.expand(60.0));
+            ui.set_min_size(rect.size());
             fx::floating(ui.painter(), rect, Floating::SlashMenu, env);
             let (pr, _) = fx::padding_box(rect, 14.0, 1.0);
             let mut scroll_ui = ui.new_child(egui::UiBuilder::new().max_rect(pr));
@@ -1806,10 +1882,7 @@ fn paint_pill(ui: &mut Ui, pal: &Palette, rect: Rect, id: Id, pill: &Pill, galle
                     Lead::Bars { n, on } => {
                         let edit = pal.tone(Tone::Edit);
                         for i in 0..n {
-                            let bh = [4.0, 7.0, 10.0, 12.0].get(i).copied().unwrap_or(0.0);
-                            if bh <= 0.0 {
-                                continue;
-                            }
+                            let bh = 4.0 + 8.0 * i as f32 / n.saturating_sub(1).max(1) as f32;
                             let bar = Rect::from_min_max(pos2(x + i as f32 * 5.0, cy + 6.0 - bh), pos2(x + i as f32 * 5.0 + 3.0, cy + 6.0));
                             let lit = i <= on;
                             if lit {
@@ -2114,6 +2187,9 @@ mod tests {
         ] {
             assert!(claude.iter().any(|m| m.id == expected), "missing Claude model {expected}");
         }
+        for (model, count) in [("gpt-6.3-astra", 7), ("gpt-6.2-sol", 6), ("gpt-6-luna", 5), ("custom", 3)] {
+            assert_eq!(ModelChoice::new(Backend::Codex, false, &[], model, "medium").efforts.len(), count);
+        }
         let codex = fallback_models_for(Backend::Codex);
         for legacy in ["o4-mini", "o3", "gpt-5-codex"] {
             assert!(!codex.iter().any(|m| m.id == legacy), "legacy {legacy} should be removed");
@@ -2192,6 +2268,51 @@ mod tests {
             .build_eframe(move |cc| crate::NaronApp::with_demo(cc, crate::DemoOptions::from_hash(&hash).unwrap()));
         harness.run_steps(10);
         harness
+    }
+
+    #[cfg(not(target_os = "android"))]
+    #[test]
+    fn codex_pickers_wait_for_a_choice() {
+        use egui_kittest::kittest::Queryable;
+
+        let mut app = short_app("state=empty&agent=codex", 915.0);
+        let mode = app.state().composer.mode_pref.clone();
+        app.get_by_label("Mode: suggest").click();
+        app.run_steps(6);
+        app.get_by_label("full-auto");
+        assert_eq!(app.state().composer.mode_pref, mode);
+        app.get_by_label("Effort: medium").click();
+        app.run_steps(12);
+        assert_eq!(app.state().composer.effort_pref, "medium");
+        app.get_by_label("Persistent").click();
+        app.run_steps(6);
+        assert_eq!(app.state().composer.effort_pref, "persistent");
+        assert!(!app.state().composer.has_popup());
+    }
+
+    #[cfg(not(target_os = "android"))]
+    #[test]
+    fn scroll_to_luna_and_open_its_five_efforts() {
+        use egui_kittest::kittest::Queryable;
+        let mut app = short_app("state=empty&agent=codex", 915.0);
+        app.get_by_label("Choose model").click();
+        app.run_steps(8);
+        app.event(egui::Event::PointerMoved(pos2(190.0, 610.0)));
+        app.event(egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point, delta: vec2(0.0, -320.0),
+            phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Unknown,
+            modifiers: egui::Modifiers::NONE,
+        });
+        app.run_steps(12);
+        app.get_by_label("GPT-6 Luna").click();
+        app.run_steps(8);
+        assert_eq!(app.state().composer.model_pref(Backend::Codex), Some("gpt-6-luna"));
+        app.get_by_label("Effort: medium").click();
+        app.run_steps(8);
+        for name in ["Low", "Medium", "High", "XHigh", "Max"] {
+            app.get_by_label(name);
+        }
+        assert!(app.query_by_label("Ultra").is_none());
     }
 
     #[cfg(not(target_os = "android"))]

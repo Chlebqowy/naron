@@ -76,7 +76,7 @@ Agent-native commands with a TUI of their own, such as `/config` or `/permission
 
 ## Approval modes
 
-Set a mode with the "Mode: …" pill (tap cycles) or with `/mode`.
+Set a mode with the "Mode: …" pill (tap to choose) or with `/mode`.
 
 | Agent | Modes |
 |---|---|
@@ -89,12 +89,13 @@ The first switch to `auto` asks for a one-time confirmation: "Enable Auto mode (
 
 ## Effort
 
-Set effort with the "Effort: …" pill (tap cycles) or with `/effort`.
+Set effort with the "Effort: …" pill (tap to choose) or with `/effort`.
 
 | Agent | Levels |
 |---|---|
-| agy, Claude, Kimi | low, medium, high, xhigh, max |
-| Codex | low, medium, high |
+| agy, Claude | low, medium, high, xhigh, max |
+| Kimi | low, high, max |
+| Codex | GPT-6.3 Astra supports low, medium, high, xhigh, max, ultra and persistent. Other models vary. |
 | Local | none |
 
 - The live model list can narrow these levels, or add some: Codex's list comes from the CLI (`codex debug models`) with each model's own levels, up to `ultra` and `persistent`.

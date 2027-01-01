@@ -2010,7 +2010,7 @@ impl NaronApp {
                 if let Some(m) = rest.first() {
                     self.change_mode(m);
                 } else {
-                    self.toast("Usage: /mode auto|manual|accept-edits|plan");
+                    self.toast("Usage: /mode <id> (or tap the mode pill)");
                 }
             }
             "/auto" => self.change_mode("auto"),
@@ -2020,7 +2020,7 @@ impl NaronApp {
                 if let Some(e) = rest.first() {
                     self.change_effort(e);
                 } else {
-                    self.toast("Usage: /effort low|medium|high|max");
+                    self.toast("Usage: /effort <level> (or tap the effort pill)");
                 }
             }
             "/reconnect" if self.conn.held() => self.revisit_setup(onboarding::Page::Welcome),
@@ -2248,7 +2248,8 @@ impl NaronApp {
                 self.settings.direct_api.entry(p).effective_model(p)
             )
         } else {
-            self.model_caption(agent, chosen.as_ref().and_then(|s| s.model.as_deref()))
+            let selected = chosen.as_ref().and_then(|s| s.model.as_deref()).or_else(|| self.composer.model_pref(agent));
+            self.model_caption(agent, selected)
         };
         let availability = if direct_ready {
             AgentAvailability::Available
@@ -2782,6 +2783,11 @@ impl NaronApp {
         } else {
             24.0
         };
+        let (anchor, y) = if self.active_tab == ViewTab::Chat && self.composer.has_popup() {
+            (egui::Align2::CENTER_TOP, safe.top() - ctx.content_rect().top() + 8.0)
+        } else {
+            (egui::Align2::CENTER_BOTTOM, safe.bottom() - ctx.content_rect().bottom() - bottom_offset)
+        };
         let fx_clock = fx::Fx::of(ctx);
         let fx_tokens = fx::Tokens::resolve(self.settings.theme, pal, None);
         let env = fx::Env { t: &fx_tokens, frost: self.backdrop.frost(), busy: false, launching: false, fx: fx_clock };
@@ -2789,7 +2795,7 @@ impl NaronApp {
         egui::Area::new(area_id)
             .order(egui::Order::Tooltip)
             .fade_in(false)
-            .anchor(egui::Align2::CENTER_BOTTOM, vec2(0.0, -(ctx.content_rect().bottom() - safe.bottom()) - bottom_offset))
+            .anchor(anchor, vec2(0.0, y))
             .show(ctx, |ui| {
                 let g = fonts::TextStyle::web(fonts::Family::Sans, fonts::Weight::W600, theme::TEXT_XS)
                     .galley_wrapped(ui, &text, pal.text, (safe.width() - 64.0).max(120.0));

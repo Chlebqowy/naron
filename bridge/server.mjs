@@ -781,11 +781,17 @@ function normalizeCodexModel(model) {
   if (!m || UNSUPPORTED_CODEX_MODELS.has(m.toLowerCase())) return CODEX_DEFAULT_MODEL;
   return m;
 }
+const CODEX_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'];
 const CODEX_DEFAULT_MODELS = [
-  { id: CODEX_DEFAULT_MODEL, name: 'GPT-6.3 Astra' },
-  { id: 'gpt-6.2-sol', name: 'GPT-6.2 Sol' },
-  { id: 'gpt-6.2-astra', name: 'GPT-6.2 Astra' },
-  { id: 'gpt-6.1-terra', name: 'GPT-6.1 Terra' },
+  { id: CODEX_DEFAULT_MODEL, name: 'GPT-6.3 Astra', efforts: CODEX_LEVELS.slice(0, 7) },
+  { id: 'gpt-6.2-astra', name: 'GPT-6.2 Astra', efforts: CODEX_LEVELS.slice(0, 6) },
+  { id: 'gpt-6.2-sol', name: 'GPT-6.2 Sol', efforts: CODEX_LEVELS.slice(0, 6) },
+  { id: 'gpt-6.1-terra', name: 'GPT-6.1 Terra', efforts: CODEX_LEVELS.slice(0, 6) },
+  { id: 'gpt-6.1-sol', name: 'GPT-6.1 Sol', efforts: CODEX_LEVELS.slice(0, 6) },
+  { id: 'gpt-6-astra', name: 'GPT-6 Astra', efforts: CODEX_LEVELS.slice(0, 6) },
+  { id: 'gpt-6-sol', name: 'GPT-6 Sol', efforts: CODEX_LEVELS.slice(0, 6) },
+  { id: 'gpt-6-luna', name: 'GPT-6 Luna', efforts: CODEX_LEVELS.slice(0, 5) },
+  { id: 'gpt-5.6-luna', name: 'GPT-5.6 Luna', efforts: CODEX_LEVELS.slice(0, 5) },
   { id: 'default', name: 'Codex default' },
 ];
 

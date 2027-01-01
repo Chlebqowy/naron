@@ -48,7 +48,9 @@ impl NaronApp {
             }
             field(ui, pal, &[("Default effort", false)], |ui| {
                 pills_row(ui, |ui| {
-                    for effort in EFFORTS {
+                    let saved = s.agents.default_effort.clone();
+                    let extra = (!EFFORTS.iter().any(|e| e.eq_ignore_ascii_case(&saved))).then_some(saved.as_str());
+                    for effort in EFFORTS.into_iter().chain(extra) {
                         let selected = s.agents.default_effort.eq_ignore_ascii_case(effort);
                         if peer_pill(ui, pal, effort, None, selected).clicked() && !selected {
                             s.agents.default_effort = effort.to_owned();
@@ -57,7 +59,11 @@ impl NaronApp {
                 });
             });
             let active_model = self.composer.selected_model(self.settings.agent, None).to_owned();
-            if !active_model.is_empty() {
+            let agent = self.settings.agent;
+            let levels = crate::composer::ModelChoice::new(
+                agent, false, &self.conn.models_for(agent, None), &active_model, "",
+            ).efforts;
+            if !active_model.is_empty() && !levels.is_empty() {
                 let label = format!("Effort for {active_model}");
                 field(ui, pal, &[(&label, false)], |ui| {
                     let cur = s
@@ -71,7 +77,7 @@ impl NaronApp {
                         if peer_pill(ui, pal, INHERIT, None, is_inherit).clicked() && !is_inherit {
                             s.agents.model_efforts.remove(&active_model);
                         }
-                        for effort in EFFORTS {
+                        for effort in &levels {
                             let selected = cur.eq_ignore_ascii_case(effort);
                             if peer_pill(ui, pal, effort, None, selected).clicked() && !selected {
                                 s.agents

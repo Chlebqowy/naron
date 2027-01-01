@@ -297,6 +297,7 @@ impl NaronApp {
                 .and_then(|m| m.iter().find(|entry| entry.id == id))
                 .map(|entry| entry.name.as_str())
                 .filter(|name| !name.is_empty())
+                .or_else(|| crate::composer::fallback_models_for(agent).iter().find(|m| m.id == id).map(|m| m.label))
                 .unwrap_or(id)
                 .to_owned();
         }

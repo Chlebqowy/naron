@@ -51,7 +51,7 @@ A bridge on this phone prefers the auto link. A PC bridge prefers the manual lin
 ## Agents
 **Prompt overlay** controls app runtime instructions and extra first-turn text. Save settings and start a new chat. Reset overlay restores runtime instructions and clears custom text. Conversation titles have separate controls. Direct API chats only use the title and custom text.
 
-- **"New sessions"**: choose the **Default agent**, toggle **"Remember the last agent mode"** across restarts, pick a **Default effort** (`low`–`max`), and optionally set a per-model effort override for the active model.
+- **"New sessions"**: choose the **Default agent**, toggle **"Remember the last agent mode"** across restarts, pick a **Default effort** (`low`–`max`), and optionally set a per-model effort override from the active model’s available levels.
 - **"Conversation titles"**: toggle **"Generate conversation titles"** (on by default) so the model generates a short title on the first reply of an unnamed chat, and edit **"Title prompt"** (with **"Reset default"**) to customise how titles are written.
 - **"Default modes"**: pick `"Use usual mode"` or an explicit startup mode for each agent (`agy`, `Claude`, `Codex`, `Kimi`, `Local`).
 - **"Default models"**: set a default model ID per agent (or tap one of the quick picks; leave blank for the agent's own default).
