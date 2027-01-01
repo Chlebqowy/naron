@@ -67,7 +67,8 @@ The strip above the chat shows the session's working folder.
 
 **When the agent is ready**
 - The planet, the agent name and a model pill.
-- Two starter cards, "Map this repo" and "Plan a feature".
+- Tap a starter card to send its prompt immediately. Bridge sessions offer "Map this repo", "Pick up work", "Find improvements" and "Plan a feature".
+- "Pick up work" asks the agent to compare available shared agent sessions, handoffs and task notes with Git history and current code to explain the intent, progress and next step. "Find improvements" asks for three ranked suggestions with benefits and effort. Both ask the agent to leave files unchanged.
 
 **When the agent isn't installed**
 - "<agent> needs setup on <bridge>", with Install and "Check again" buttons.

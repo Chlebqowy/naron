@@ -2394,12 +2394,24 @@ impl NaronApp {
                         ("Compare options", "Compare SQLite and PostgreSQL for a small web app. Which would you pick, and why?", theme::Tone::Search, Icon::Search),
                         ("Plan a project", "Help me plan a small programming project step by step. Ask me what I want to build first.", theme::Tone::Edit, Icon::Pencil),
                     ];
-                    const SUGGESTIONS: [(&str, &str, theme::Tone, Icon); 2] = [
+                    const SUGGESTIONS: [(&str, &str, theme::Tone, Icon); 4] = [
                         (
                             "Map this repo",
                             "Give me a quick map of this repository: main modules, entry points and how data flows between them.",
                             theme::Tone::Read,
                             Icon::File,
+                        ),
+                        (
+                            "Pick up work",
+                            "Check what other agents were working on in this project using any available shared sessions, handoffs and task notes. Compare them with recent commits, uncommitted changes and the code itself. Explain what problem the code was meant to solve, where the work left off and what to do next. Cite the evidence and flag any gaps or guesses. Don't change anything.",
+                            theme::Tone::Exec,
+                            Icon::Refresh,
+                        ),
+                        (
+                            "Find improvements",
+                            "Inspect this project and suggest three improvements that would help its users or maintainers. For each, point to the relevant code, explain the benefit and estimate the effort. Recommend which to tackle first. Don't change anything.",
+                            theme::Tone::Search,
+                            Icon::Search,
                         ),
                         (
                             "Plan a feature",
@@ -2419,7 +2431,7 @@ impl NaronApp {
                     let grid_w = (ui.available_width() - 24.0).clamp(160.0, 400.0);
                     let card_style = fonts::TextStyle::web(fonts::Family::Sans, fonts::Weight::W600, theme::TEXT_SM);
                     // Measure each card to pack into centered rows like CSS flex-wrap: wrap; justify-content: center
-                    let items: Vec<_> = if direct_ready { CHAT_SUGGESTIONS.as_slice() } else { SUGGESTIONS.as_slice() }
+                    let items: Vec<_> = if direct_ready { CHAT_SUGGESTIONS } else { SUGGESTIONS }
                         .iter()
                         .map(|&(title, prompt, tone, icon)| {
                             let g = card_style.galley(ui, title, pal.text);
