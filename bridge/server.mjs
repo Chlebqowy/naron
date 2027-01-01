@@ -7186,6 +7186,8 @@ function getLocalLanIps() {
 // all generated from the app's theme + agent + palette. Test: node tools/rice-test.mjs
 const NARON_TERMUX_BLOCK_START = '# >>> naron-termux-appearance >>>';
 const NARON_TERMUX_BLOCK_END = '# <<< naron-termux-appearance <<<';
+const LEGACY_ORBIT_BLOCK_START = '# >>> orbit-termux-appearance >>>';
+const LEGACY_ORBIT_BLOCK_END = '# <<< orbit-termux-appearance <<<';
 
 function termuxAppearancePaths(homeDir = os.homedir()) {
   const stateDir = path.join(storagePaths(homeDir).launcher, 'termux-appearance');
@@ -7239,14 +7241,28 @@ function getTermuxAppearanceStatus(homeDir = os.homedir()) {
   };
 }
 
+function stripMarkedBlocks(content, startMarker, endMarker) {
+  let out = content;
+  while (true) {
+    const startIdx = out.indexOf(startMarker);
+    const endIdx = startIdx === -1 ? -1 : out.indexOf(endMarker, startIdx + startMarker.length);
+    if (startIdx === -1 || endIdx === -1) break;
+    let afterEnd = endIdx + endMarker.length;
+    while (out[afterEnd] === '\n') afterEnd++;
+    out = out.slice(0, startIdx) + out.slice(afterEnd);
+  }
+  return out;
+}
+
 function upsertMarkedBlock(content, startMarker, endMarker, body) {
   const block = `${startMarker}\n${body.trimEnd()}\n${endMarker}\n`;
   const startIdx = content.indexOf(startMarker);
-  const endIdx = content.indexOf(endMarker);
-  if (startIdx !== -1 && endIdx !== -1 && endIdx > startIdx) {
+  const endIdx = startIdx === -1 ? -1 : content.indexOf(endMarker, startIdx + startMarker.length);
+  if (startIdx !== -1 && endIdx !== -1) {
     const afterEnd = endIdx + endMarker.length;
     const trailingNewline = content[afterEnd] === '\n' ? afterEnd + 1 : afterEnd;
-    return content.slice(0, startIdx) + block + content.slice(trailingNewline);
+    const tail = stripMarkedBlocks(content.slice(trailingNewline), startMarker, endMarker);
+    return content.slice(0, startIdx) + block + tail;
   }
   const sep = content.length > 0 && !content.endsWith('\n') ? '\n\n' : content.length > 0 ? '\n' : '';
   return content + sep + block;
@@ -7664,7 +7680,7 @@ function naronBashBlock(homeDir = os.homedir()) {
     '  export HISTSIZE=10000',
     '  export HISTFILESIZE=20000',
     '  shopt -s histappend checkwinsize 2>/dev/null || true',
-    '  if [[ -z "${BLE_VERSION-}" && -f "$HOME/.local/share/blesh/ble.sh" ]]; then',
+    '  if [[ -z "${BLE_VERSION-}" && -z "${_ble_base-}" && -f "$HOME/.local/share/blesh/ble.sh" ]]; then',
     '    source "$HOME/.local/share/blesh/ble.sh" --noattach',
     '  fi',
     '  if [ -f ' + A + '/theme.sh ]; then',
@@ -7985,12 +8001,14 @@ async function applyTermuxAppearance(opts = {}, homeDir = os.homedir(), internal
   logs.push(`Wrote ${p.themeSh} (ble.sh faces, fzf, bat, ls/eza colours)`);
 
   const prevBashrc = fs.existsSync(p.bashrc) ? fs.readFileSync(p.bashrc, 'utf8') : '';
-  const nextBashrc = upsertMarkedBlock(prevBashrc, NARON_TERMUX_BLOCK_START, NARON_TERMUX_BLOCK_END, naronBashBlock(homeDir));
+  const cleanedBashrc = stripMarkedBlocks(prevBashrc, LEGACY_ORBIT_BLOCK_START, LEGACY_ORBIT_BLOCK_END);
+  const nextBashrc = upsertMarkedBlock(cleanedBashrc, NARON_TERMUX_BLOCK_START, NARON_TERMUX_BLOCK_END, naronBashBlock(homeDir));
   fs.writeFileSync(p.bashrc, nextBashrc, 'utf8');
   logs.push(`Updated ${p.bashrc} (Starship + ble.sh + eza/bat/fzf + fastfetch greeting + Naron env)`);
 
   const prevProfile = fs.existsSync(p.bashProfile) ? fs.readFileSync(p.bashProfile, 'utf8') : '';
-  const nextProfile = upsertMarkedBlock(prevProfile, NARON_TERMUX_BLOCK_START, NARON_TERMUX_BLOCK_END, naronBashProfileBlock());
+  const cleanedProfile = stripMarkedBlocks(prevProfile, LEGACY_ORBIT_BLOCK_START, LEGACY_ORBIT_BLOCK_END);
+  const nextProfile = upsertMarkedBlock(cleanedProfile, NARON_TERMUX_BLOCK_START, NARON_TERMUX_BLOCK_END, naronBashProfileBlock());
   fs.writeFileSync(p.bashProfile, nextProfile, 'utf8');
   logs.push(`Updated ${p.bashProfile} (loads ~/.bashrc in login shells)`);
 

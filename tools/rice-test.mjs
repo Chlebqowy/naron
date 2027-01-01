@@ -94,6 +94,16 @@ await step('block is idempotent (reapply leaves bashrc/profile identical, one bl
   assert.equal(read(P.bashrc).split('# >>> naron-termux-appearance >>>').length - 1, 1);
 });
 
+await step('reapply removes legacy orbit-termux-appearance blocks that would reload ble.sh', async () => {
+  const legacy = '# >>> orbit-termux-appearance >>>\nsource "$HOME/.local/share/blesh/ble.sh" --noattach\nble-attach\n# <<< orbit-termux-appearance <<<\n';
+  fs.writeFileSync(P.bashrc, legacy + read(P.bashrc), 'utf8');
+  fs.writeFileSync(P.bashProfile, '# >>> orbit-termux-appearance >>>\nsource "$HOME/.bashrc"\n# <<< orbit-termux-appearance <<<\n' + read(P.bashProfile), 'utf8');
+  await rice.applyTermuxAppearance({ theme: 'dark', agent: 'agy', palette: dark }, home, internal);
+  assert.ok(!read(P.bashrc).includes('orbit-termux-appearance'), 'legacy orbit block removed from .bashrc');
+  assert.ok(!read(P.bashProfile).includes('orbit-termux-appearance'), 'legacy orbit block removed from .bash_profile');
+  assert.equal(read(P.bashrc).split('# >>> naron-termux-appearance >>>').length - 1, 1);
+});
+
 await step('interactive startup loads ble once and defers app attachment', async () => {
   fs.mkdirSync(path.dirname(P.bleshEntry), { recursive: true });
   fs.writeFileSync(P.bleshEntry, `
