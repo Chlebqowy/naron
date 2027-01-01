@@ -79,10 +79,13 @@ class EguiActivity : GameActivity() {
         }
 
         private const val ACTION_EDIT = "io.github.chlebqowy.naron.EDIT"
+        private const val SHARE_PROMPT_ALIAS = "io.github.chlebqowy.naron.SharePrompt"
+        private const val MAX_SHARED_PROMPT_BYTES = 512 * 1024
         private const val REQ_POST_NOTIFICATIONS = 1002
 
         @JvmStatic external fun nativeOpenFile(path: String, program: Boolean)
         @JvmStatic external fun nativeOpenDeviceFile(uri: String, name: String, bytes: ByteArray, writable: Boolean, error: String)
+        @JvmStatic external fun nativeSharePrompt(text: String)
         @JvmStatic external fun nativeImagePicked(name: String, bytes: ByteArray)
         @JvmStatic external fun nativeQrScanned(text: String, error: String)
         @JvmStatic external fun nativeMicrophoneRefused()
@@ -391,11 +394,27 @@ class EguiActivity : GameActivity() {
         handleRequest(intent)
     }
 
+    /** Extracts plain text carried by an `ACTION_SEND` intent (CharSequence extra, clip text, or subject). */
+    private fun extractSharedText(intent: Intent): String? {
+        intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.takeIf { it.isNotBlank() }?.let { return it }
+        intent.clipData?.let { clip ->
+            val joined = (0 until clip.itemCount)
+                .mapNotNull { clip.getItemAt(it).text?.toString()?.takeIf(String::isNotBlank) }
+                .joinToString("\n")
+            if (joined.isNotBlank()) return joined
+        }
+        return intent.getCharSequenceExtra(Intent.EXTRA_SUBJECT)?.toString()?.takeIf { it.isNotBlank() }
+    }
+
     /** `naron-edit` in the Termux app (`bridge/termux-setup.sh`) starts us with a file to edit,
      *  and Android Files / Share sends VIEW / EDIT / SEND URIs. */
     private fun handleRequest(intent: Intent) {
         when (intent.action) {
             ACTION_EDIT -> intent.getStringExtra("path")?.takeIf { it.startsWith("/") }?.let { nativeOpenFile(it, false) }
+            Intent.ACTION_PROCESS_TEXT -> {
+                val text = intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString()
+                if (!text.isNullOrBlank()) nativeSharePrompt(text)
+            }
             Intent.ACTION_VIEW, Intent.ACTION_EDIT -> {
                 val uri = intent.data ?: return
                 val writable = intent.action == Intent.ACTION_EDIT ||
@@ -411,14 +430,41 @@ class EguiActivity : GameActivity() {
                     @Suppress("DEPRECATION")
                     intent.getParcelableExtra(Intent.EXTRA_STREAM)
                 }
-                if (stream != null) {
+                if (intent.component?.className == SHARE_PROMPT_ALIAS) {
+                    val text = extractSharedText(intent)
+                    if (text != null) {
+                        nativeSharePrompt(text)
+                    } else if (stream != null) {
+                        Thread {
+                            try {
+                                val bytes = DeviceDocument.readBytes(contentResolver, stream)
+                                when {
+                                    bytes.size > MAX_SHARED_PROMPT_BYTES -> runOnUiThread {
+                                        Toast.makeText(this, "Shared text is too large for a prompt", Toast.LENGTH_LONG).show()
+                                    }
+                                    bytes.indexOf(0.toByte()) >= 0 -> runOnUiThread {
+                                        Toast.makeText(this, "Could not read shared text", Toast.LENGTH_LONG).show()
+                                    }
+                                    else -> {
+                                        val decoded = String(bytes, Charsets.UTF_8)
+                                        if (decoded.isNotBlank()) nativeSharePrompt(decoded)
+                                    }
+                                }
+                            } catch (e: Exception) {
+                                runOnUiThread {
+                                    Toast.makeText(this, "Could not read shared text: ${e.message}", Toast.LENGTH_LONG).show()
+                                }
+                            }
+                        }.start()
+                    }
+                } else if (stream != null) {
                     val writable = (intent.flags and Intent.FLAG_GRANT_WRITE_URI_PERMISSION) != 0
                     Thread {
                         openDocument(stream, writable, true)
                     }.start()
                 } else {
-                    val text = intent.getStringExtra(Intent.EXTRA_TEXT) ?: return
-                    val subject = intent.getStringExtra(Intent.EXTRA_SUBJECT)?.takeIf { it.isNotBlank() } ?: "Shared text"
+                    val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString() ?: return
+                    val subject = intent.getCharSequenceExtra(Intent.EXTRA_SUBJECT)?.toString()?.takeIf { it.isNotBlank() } ?: "Shared text"
                     val name = if (subject.contains('.')) subject else "$subject.txt"
                     nativeOpenDeviceFile("naron:shared-text", name, text.toByteArray(Charsets.UTF_8), false, "")
                 }

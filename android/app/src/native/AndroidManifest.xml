@@ -166,6 +166,26 @@
             </intent-filter>
         </activity>
 
+        <!-- Share text (or selected text) from another app into the chat composer as a prompt. -->
+        <activity-alias
+            android:name=".SharePrompt"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="${naronIcon}"
+            android:label="Prompt in ${naronLabel}"
+            android:targetActivity=".EguiActivity">
+            <intent-filter android:label="Prompt in ${naronLabel}">
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/*" />
+            </intent-filter>
+            <intent-filter android:label="Prompt in ${naronLabel}">
+                <action android:name="android.intent.action.PROCESS_TEXT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity-alias>
+
         <!-- Ends the app, switches the launcher icon and reopens it, from a separate process. -->
         <activity
             android:name=".RestartActivity"

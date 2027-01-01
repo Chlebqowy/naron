@@ -134,6 +134,9 @@ These cards appear above the composer, one request at a time (the oldest first).
 
 **Placeholder**: "Message <agent>". If the composer is disabled, the placeholder says why ("Connect to a bridge…", "Agent needs setup…").
 
+**Sharing text from other apps (Android)**
+- Share text or highlight text and choose **"Prompt in Naron"** from Android's share sheet or text-selection menu to open Chat with that text placed in the composer draft (appended on a new line if a draft is already there).
+
 **Collapsing it**
 - In landscape and short windows (split screen, small desktop windows) a chevron at the left of the input folds the composer to one row: text, send and stop. The choice is remembered. Tall phone screens always show the full composer.
 - Tapping the folded text opens the composer for one message; it folds again after sending. The chevron keeps it open.

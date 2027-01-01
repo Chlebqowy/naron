@@ -146,6 +146,20 @@ pub fn take_device_file() -> Option<DeviceFile> {
     DEVICE_OPEN.lock().ok()?.take()
 }
 
+static SHARED_PROMPT: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+/// Text shared from another Android app to put into the chat composer, once.
+pub fn take_shared_prompt() -> Option<String> {
+    SHARED_PROMPT.lock().ok()?.take()
+}
+
+#[cfg(test)]
+pub(crate) fn set_shared_prompt_for_test(text: String) {
+    if let Ok(mut pending) = SHARED_PROMPT.lock() {
+        *pending = Some(text);
+    }
+}
+
 /// Termux's answer to a command run with [`termux_query`]: the command's own output and exit code,
 /// and Termux's error code (`err`, 0 when it ran it; without `allow-external-apps` it refuses).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -1204,6 +1218,19 @@ mod android {
         let error = env.get_string(&error).map(String::from).unwrap_or_default();
         if let Ok(mut pending) = super::DEVICE_OPEN.lock() {
             *pending = Some(super::DeviceFile { uri, name, bytes, writable: writable != 0, error });
+        }
+        super::wake();
+    }
+
+    #[unsafe(no_mangle)]
+    extern "system" fn Java_io_github_chlebqowy_naron_EguiActivity_nativeSharePrompt(
+        mut env: JNIEnv,
+        _class: JClass,
+        text: JString,
+    ) {
+        let Ok(text) = env.get_string(&text).map(String::from) else { return };
+        if let Ok(mut pending) = super::SHARED_PROMPT.lock() {
+            *pending = Some(text);
         }
         super::wake();
     }
