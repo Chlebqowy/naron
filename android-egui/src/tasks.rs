@@ -9,7 +9,7 @@ use egui::{Rect, RichText, vec2};
 use naron_proto::{ClientEvent, ServerEvent, request};
 use serde::Deserialize;
 
-use crate::changes_ui::{empty, section};
+use crate::changes_ui::empty;
 use crate::connection::Status;
 use crate::fonts::{Family, TextStyle, Weight};
 use crate::style::{ButtonKind, Icon, Palette, button, card};
@@ -50,7 +50,7 @@ pub(crate) struct TasksPanel {
 
 impl TasksPanel {
     /// demo: a Rust project with a task of its own.
-    pub(crate) fn demo() -> Self {
+    pub(crate) fn demo(empty: bool) -> Self {
         let task = |name: &str, command: &str, own| Task { name: name.into(), command: command.into(), own };
         Self {
             open: true,
@@ -59,11 +59,11 @@ impl TasksPanel {
                 name: "naron".into(),
                 file: "/home/user/projects/naron/.agents/tasks.json".into(),
                 error: String::new(),
-                tasks: vec![
+                tasks: if empty { Vec::new() } else { vec![
                     task("build", "cargo build", false),
                     task("test", "cargo test --workspace", true),
                     task("lint", "cargo clippy --all-targets -- -D warnings", true),
-                ],
+                ] },
             }),
             ..Default::default()
         }
@@ -158,7 +158,7 @@ impl NaronApp {
         let project = self.tasks.project.clone();
         let mounted = self.popover(ctx, [screen, safe], pal, "tasks", "Build & test", &mut open, |ui, _| {
             let Some(project) = &project else {
-                empty(ui, "Looking at the project…", pal);
+                task_message(ui, "Looking at the project…", pal);
                 return;
             };
             egui::ScrollArea::vertical()
@@ -166,9 +166,15 @@ impl NaronApp {
                 .max_height(ui.available_height().max(100.0))
                 .auto_shrink([false, true])
                 .show(ui, |ui| {
-                    section(ui, &project.name, pal);
+                    egui::Frame::NONE.inner_margin(egui::Margin::symmetric(10, 6)).show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            let (icon, _) = ui.allocate_exact_size(vec2(16.0, 16.0), egui::Sense::hover());
+                            crate::style::paint_icon(ui.painter(), Icon::Folder, icon.center(), 15.0, pal.agent[0]);
+                            ui.add(egui::Label::new(RichText::new(&project.name).strong().color(pal.text_secondary)).wrap());
+                        });
+                    });
                     if project.tasks.is_empty() {
-                        empty(ui, "No build or test command found in this folder", pal);
+                        task_message(ui, "No build or test command found in this folder", pal);
                     }
                     for task in &project.tasks {
                         if task_row(ui, pal, task) {
@@ -176,7 +182,9 @@ impl NaronApp {
                         }
                     }
                     if !project.error.is_empty() {
-                        ui.label(RichText::new(&project.error).size(12.0).color(pal.warning));
+                        egui::Frame::NONE.inner_margin(egui::Margin::symmetric(10, 6)).show(ui, |ui| {
+                            ui.label(RichText::new(&project.error).size(12.0).color(pal.warning));
+                        });
                     }
                     ui.add_space(6.0);
                     ui.horizontal_wrapped(|ui| {
@@ -202,6 +210,12 @@ impl NaronApp {
         }
         mounted
     }
+}
+
+fn task_message(ui: &mut egui::Ui, text: &str, pal: &Palette) {
+    egui::Frame::NONE.inner_margin(egui::Margin::symmetric(12, 24)).show(ui, |ui| {
+        ui.vertical_centered(|ui| empty(ui, text, pal));
+    });
 }
 
 /// Name, command and Run. Returns whether to run it.

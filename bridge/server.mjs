@@ -7626,7 +7626,7 @@ function naronFastfetchConfig(theme, agent, palette) {
 
 function naronBashProfileBlock() {
   return [
-    'if [ -f "$HOME/.bashrc" ]; then',
+    'if [[ ${_NARON_RICE_PID-} != "$BASHPID" && -f "$HOME/.bashrc" ]]; then',
     '  source "$HOME/.bashrc"',
     'fi',
   ].join('\n');
@@ -7657,12 +7657,14 @@ function naronBashBlock(homeDir = os.homedir()) {
     'if [ -f ' + A + '/state.env ]; then',
     '  source ' + A + '/state.env',
     'fi',
-    'if [[ $- == *i* ]]; then',
+    '# Login profiles and interactive startup files can both source .bashrc.',
+    'if [[ $- == *i* && ${_NARON_RICE_PID-} != "$BASHPID" ]]; then',
+    '  _NARON_RICE_PID=$BASHPID',
     '  export HISTCONTROL=ignoreboth',
     '  export HISTSIZE=10000',
     '  export HISTFILESIZE=20000',
     '  shopt -s histappend checkwinsize 2>/dev/null || true',
-    '  if [ -f "$HOME/.local/share/blesh/ble.sh" ]; then',
+    '  if [[ -z "${BLE_VERSION-}" && -f "$HOME/.local/share/blesh/ble.sh" ]]; then',
     '    source "$HOME/.local/share/blesh/ble.sh" --noattach',
     '  fi',
     '  if [ -f ' + A + '/theme.sh ]; then',
@@ -7728,7 +7730,7 @@ function naronBashBlock(homeDir = os.homedir()) {
     '      ble/gdict#set _ble_util_locale_broken_notified C 1',
     '    fi',
     '    # Inside Naron, attach after the app shell installs its prompt and command hooks.',
-    '    if [ -z "${NARON_APP_SHELL-}" ]; then ble-attach; fi',
+    '    if [[ -z "${NARON_APP_SHELL-}" && -z "${BLE_ATTACHED-}" ]]; then ble-attach; fi',
     '  else',
     '    PROMPT_COMMAND="_naron_sync_theme${PROMPT_COMMAND:+;$PROMPT_COMMAND}"',
     '  fi',

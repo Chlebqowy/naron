@@ -94,6 +94,30 @@ await step('block is idempotent (reapply leaves bashrc/profile identical, one bl
   assert.equal(read(P.bashrc).split('# >>> naron-termux-appearance >>>').length - 1, 1);
 });
 
+await step('interactive startup loads ble once and defers app attachment', async () => {
+  fs.mkdirSync(path.dirname(P.bleshEntry), { recursive: true });
+  fs.writeFileSync(P.bleshEntry, `
+    echo load
+    BLE_VERSION=stub
+    blehook() { if [[ $1 == PRECMD+=_naron_sync_theme ]]; then echo hook; fi; }
+    bleopt() { :; }
+    ble-attach() { BLE_ATTACHED=1; echo attach; }
+  `);
+  const startup = 'source ~/.bashrc; source ~/.bash_profile; source ~/.bashrc';
+  for (const [prefix, app, expected] of [
+    ['', '', ['load', 'hook', 'attach']],
+    ['source ~/.local/share/blesh/ble.sh; ble-attach; ', '', ['load', 'attach', 'hook']],
+    ['', '1', ['load', 'hook']],
+  ]) {
+    const result = spawnSync('bash', ['--noprofile', '--norc', '-ic', prefix + startup], {
+      env: { HOME: home, PATH: '/usr/bin:/bin', TERM: 'xterm-256color', NARON_APP_SHELL: app, NARON_NO_GREETING: '1' },
+      encoding: 'utf8',
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(result.stdout.trim().split(/\r?\n/), expected);
+  }
+});
+
 await step('syncOnly re-themes without touching the font; original backups kept', async () => {
   const fontBefore = fs.statSync(P.termuxFont).mtimeMs;
   const r = await rice.applyTermuxAppearance({ theme: 'light', agent: 'claude', palette: light, syncOnly: true }, home, { ...internal, fontUrl: 'file:///nonexistent' });

@@ -23,7 +23,7 @@ The agents run on a **bridge** in Termux on the phone or on a PC. Naron shows th
 - **Editor**: Vis (text), View (Markdown preview), Diff (vertically tiled diff viewer), Hex, and Term (micro, nano, vim…).
 - **Shell**: persistent shells, plus each agent's own TUI.
 - **Git**: commit and branch graph, changed files per commit, checkout, copy hash, and Diff viewer integration.
-- **Settings**: Accounts, Agents, Bridges, Editor, Keys, Look, Conversation UI, Sync, About.
+- **Settings**: Accounts, Agents, Car, Bridges, Editor, Keys, Look, Conversation UI, Sync, About.
 
 ## Which skill to read
 

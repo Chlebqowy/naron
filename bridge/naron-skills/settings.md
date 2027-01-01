@@ -1,6 +1,6 @@
 ---
 name: settings
-description: Naron's Settings sheet tab by tab (Accounts, Agents, Bridges, Editor, Keys, Look, Conversation UI, Sync, About). Use when asked where a setting is or how to change sign-in, defaults, themes, sync or keys.
+description: Naron's Settings sheet tab by tab (Accounts, Agents, Car, Bridges, Editor, Keys, Look, Conversation UI, Sync, About). Use when asked where a setting is or how to change sign-in, defaults, themes, sync or keys.
 ---
 
 # Naron Settings
@@ -11,10 +11,10 @@ Settings is a bottom sheet titled "Settings" with a **"Search settings"** field 
 - The editor's settings action opens **Editor**.
 - Connection problems offer buttons that open **Accounts**, **Bridges** or **Keys**.
 
-The tab strip scrolls sideways. In order: **Accounts, Agents, Bridges, Editor, Keys, Look, Conversation UI, Sync, About**.
+The tab strip scrolls sideways. In order: **Accounts, Agents, Car, Bridges, Editor, Keys, Look, Conversation UI, Sync, About**.
 
 How changes are saved:
-- **Agents, Bridges, Editor, Keys and Sync** keep drafts. Tap "Save settings" to apply them and close the sheet, or "Cancel" to drop them. If a Bridge URL or shortcut override is invalid, Save jumps to that tab and shows the error.
+- **Agents, Car defaults, Bridges, Editor, Keys and Sync** keep drafts. Tap "Save settings" to apply them and close the sheet, or "Cancel" to drop them. If a Bridge URL or shortcut override is invalid, Save jumps to that tab and shows the error.
 - **Look** and **Conversation UI** apply changes immediately.
 - **Accounts and About** have no Save button.
 
@@ -49,10 +49,6 @@ A bridge on this phone prefers the auto link. A PC bridge prefers the manual lin
 - Remote URLs must use https. http works only for localhost.
 
 ## Agents
-**Car** is always visible at the top of Agents. **Enable car mode** switches hands-free mode on or off immediately. Cancel does not undo this switch.
-
-Car defaults apply to new drive conversations only. Select the car agent, model and effort here, or save the current combination from the provider menu in Android Auto. Changing defaults starts a fresh car chat next drive. The phone’s coding defaults stay separate.
-
 **Prompt overlay** controls app runtime instructions and extra first-turn text. Save settings and start a new chat. Reset overlay restores runtime instructions and clears custom text. Conversation titles have separate controls. Direct API chats only use the title and custom text.
 
 - **"New sessions"**: choose the **Default agent**, toggle **"Remember the last agent mode"** across restarts, pick a **Default effort** (`low`–`max`), and optionally set a per-model effort override for the active model.
@@ -61,6 +57,11 @@ Car defaults apply to new drive conversations only. Select the car agent, model 
 - **"Default models"**: set a default model ID per agent (or tap one of the quick picks; leave blank for the agent's own default).
 - **"Local LLM"**: optional Ollama server address for PC local sessions.
 - **"Usage budgets"**: four token budgets as on Acrux (Antigravity 5 hours and 7 days, Claude 5 hours and 7 days; `25M`, `500k` or a plain number, empty = automatic). The Antigravity budgets become the divisor of its estimated meter and notice; all four show against use in /usage > Summary, with a warning from 90%.
+
+## Car
+**Enable car mode** switches hands-free mode on or off immediately. Cancel does not undo this switch.
+
+Car defaults apply to new drive conversations only. Select the car agent, model and effort here, or save the current combination from the provider menu in Android Auto. Changing defaults starts a fresh car chat next drive. The phone’s coding defaults stay separate.
 
 ## Bridges
 

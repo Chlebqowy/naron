@@ -3,7 +3,7 @@
 //! `.field`, `.pairing-box`, `.peer-pill-btn`, `.segmented`, `.checkbox-row`, `.auth-row`,
 //! `.version-footer`, `.modal-actions`).
 //!
-//! Same tabs in the same order (Accounts, Bridges, Editor, Look, Sync, About), same sections,
+//! Native tabs reuse the web settings sections,
 //! labels and hints, and the same draft model: bridge targets, cloud/config sync, the editor
 //! command and the custom palette are drafts applied by **Save settings** (Cancel, the scrim,
 //! the close button and Back discard them); theme, font, effects, editor pills and custom colours
@@ -16,6 +16,7 @@
 //! fps row in the versions grid.
 
 mod agents_ui;
+mod car_ui;
 mod auth_box;
 mod budgets;
 pub(crate) mod direct_api_ui;
@@ -53,6 +54,7 @@ use std::sync::Arc;
 pub enum SettingsTab {
     Accounts,
     Agents,
+    Car,
     Bridges,
     Editor,
     Keys,
@@ -63,9 +65,10 @@ pub enum SettingsTab {
 }
 
 impl SettingsTab {
-    pub const ALL: [SettingsTab; 9] = [
+    pub const ALL: [SettingsTab; 10] = [
         Self::Accounts,
         Self::Agents,
+        Self::Car,
         Self::Bridges,
         Self::Editor,
         Self::Keys,
@@ -79,6 +82,7 @@ impl SettingsTab {
         match self {
             Self::Accounts => "Accounts",
             Self::Agents => "Agents",
+            Self::Car => "Car",
             Self::Bridges => "Bridges",
             Self::Editor => "Editor",
             Self::Keys => "Keys",
@@ -1167,6 +1171,7 @@ impl NaronApp {
         match s.tab {
             SettingsTab::Accounts => self.accounts_tab(ui, s, pal),
             SettingsTab::Agents => self.agents_tab(ui, s, pal),
+            SettingsTab::Car => self.car_tab(ui, s, pal),
             SettingsTab::Bridges => self.bridges_tab(ui, s, pal),
             SettingsTab::Editor => self.editor_tab(ui, s, pal),
             SettingsTab::Keys => self.keys_tab(ui, s, pal),
