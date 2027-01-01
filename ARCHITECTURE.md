@@ -211,7 +211,7 @@ a random challenge through the existing composer. A matching final reply
 in the requesting session triggers the same local redemption as the form,
 shown as a toast and a celebration over the chat (`gift.rs`); the preview stays closed.
 
-The Termux visibility adapter in bridge/acrux-backend-termux.mjs reads the Acrux
+The Termux backend adapter in bridge/acrux-backend-termux.mjs sets the agent environment and reads the Acrux
 core registry under ~/.acrux/chats. ACRUX_CHAT_DIR overrides it for tests. The
 agent's native ID takes precedence over the local bridge ID. This is a list filter.
 Run node tools/visibility-test.mjs.

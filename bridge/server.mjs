@@ -12,7 +12,7 @@ import http from 'node:http';
 import https from 'node:https';
 import net from 'node:net';
 import fs from 'node:fs';
-import { chatVisible } from './acrux-backend-termux.mjs';
+import { chatVisible, termuxAgentEnv } from './acrux-backend-termux.mjs';
 import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
@@ -885,23 +885,6 @@ const LOCAL_DEFAULT_MODELS = [
   { id: 'gemma4:12b', name: 'Gemma 4 12B (Ollama)' },
   { id: 'coder', name: 'Qwen2.5-Coder 14B (coder)', images: false },
 ];
-
-/** Extra env for agent CLIs on Termux. Claude Code needs $SHELL to be bash or zsh, but Termux
- * sessions started by another app have none or `$PREFIX/bin/login`; the override applies only to
- * agent commands, never to the user's own shells. USE_BUILTIN_RIPGREP=0 makes the native Claude
- * build use Termux's `rg` (install-claude.sh links it into the JS build's vendor folder). */
-function termuxAgentEnv() {
-  const prefix = process.env.PREFIX || '/data/data/com.termux/files/usr';
-  const shell = process.env.SHELL || '';
-  const shellOk = /\/(bash|zsh)$/.test(shell) && fs.existsSync(shell);
-  const binDir = `${prefix}/bin`;
-  const pathParts = String(process.env.PATH || '').split(':').filter(Boolean);
-  return {
-    USE_BUILTIN_RIPGREP: '0',
-    PATH: pathParts.includes(binDir) ? pathParts.join(':') : [binDir, ...pathParts].join(':'),
-    ...(shellOk ? {} : { SHELL: `${binDir}/bash` }),
-  };
-}
 
 /** Environment for every agent CLI the bridge starts (workers, probes, logins, TUIs). */
 function agentEnv(extra = {}) {

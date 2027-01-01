@@ -208,7 +208,7 @@ val bundleBridge by tasks.registering {
                     .replace(configHostImport, configHost)
                     .replace(telemetryImport, telemetry)
                     .replace(flowImport, flow)
-                    .replace("import { chatVisible } from './acrux-backend-termux.mjs';", src.resolve("acrux-backend-termux.mjs").readLines().filterNot { it.startsWith("import ") }.joinToString("\n").replace("export function ", "function "))
+                    .replace("import { chatVisible, termuxAgentEnv } from './acrux-backend-termux.mjs';", src.resolve("acrux-backend-termux.mjs").readLines().filterNot { it.startsWith("import ") }.joinToString("\n").replace("export function ", "function "))
                     .replace(imagesImport, images)
                     .replace(newsImport, news)
                     .replace(recapImport, "import readline from 'node:readline';\nimport zlib from 'node:zlib';\n$recap")
