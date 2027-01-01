@@ -64,6 +64,16 @@ const FEATURES: &[Feature] = &[
         bridge: true,
         release: (3, 5),
     },
+    Feature {
+        id: "naron:folder-tasks",
+        title: "Build and test from chat",
+        body: "Type /tasks to see commands for this chat’s folder. In Shell, the Tasks button follows you when you change directories.",
+        button: "Show commands",
+        command: "/tasks",
+        icon: Icon::Wrench,
+        bridge: true,
+        release: (3, 6),
+    },
 ];
 
 fn release(version: &str) -> (u32, u32) {

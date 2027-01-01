@@ -1,0 +1,5 @@
+• Share or select text in Android and choose “Prompt in Naron” to start a draft.
+• Type /tasks in chat to see build and test commands for that conversation’s folder. In Shell, Tasks follows you when you change directories.
+• Generate images with Z-Image Turbo on a linked PC with zimg installed.
+• Find hands-free controls in Settings → Car.
+• Termux uses less memory and recovers interrupted turns after a bridge crash.
