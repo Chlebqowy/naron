@@ -1916,7 +1916,7 @@ impl NaronApp {
             "/new" => self.new_session(),
             "/skills" => self.open_skills(ctx),
             "/changes" => self.open_changes(),
-            "/task" | "/tasks" => self.task_command(rest_text),
+            "/task" | "/tasks" => self.task_command(rest_text, false),
             "/usage" => self.open_usage(ctx),
             "/letter" => self.open_letter(ctx),
             "/recap" => self.open_recap(ctx),

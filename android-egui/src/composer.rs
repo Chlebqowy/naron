@@ -400,7 +400,8 @@ pub const SLASH_COMMANDS: &[SlashCommand] = &[
     // App & session commands
     SlashCommand { name: "/new", description: "Start a new session", hint: None },
     SlashCommand { name: "/skills", description: "Choose a project or user skill", hint: None },
-    SlashCommand { name: "/task", description: "Build, run or test without the agent", hint: Some("/task test") },
+    SlashCommand { name: "/tasks", description: "Build, run or test in this conversation's folder", hint: None },
+    SlashCommand { name: "/task", description: "Run a named task in this conversation's folder", hint: Some("/task test") },
     SlashCommand { name: "/changes", description: "Summarize skills, tools and modified files", hint: None },
     SlashCommand { name: "/usage", description: "Token and cost usage analytics", hint: None },
     SlashCommand { name: "/letter", description: "Open the letter from the Claude Code team", hint: None },

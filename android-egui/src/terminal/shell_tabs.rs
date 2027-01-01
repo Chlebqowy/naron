@@ -371,7 +371,7 @@ impl NaronApp {
             self.mark_dirty();
             ui.ctx().request_repaint();
         } else if let Some(ShellAction::Tasks) = shell_action {
-            self.task_command("");
+            self.task_command("", true);
             ui.ctx().request_repaint();
         } else if let Some(action) = shell_action {
             self.shells.apply(action);

@@ -126,7 +126,7 @@ function naronRuntimeNote(skills, root) {
     : '';
   return '[Naron runtime] You are running inside Naron (mobile/PC bridge UI). Naron intercepts these client commands: '
     + '/cd <path>, /rename <title>, /new, /clear, /halt, /theme, /backend, /model, /mode, /effort, /cloud, /sync, /rc, '
-    + `/login, /reconnect, /update-bridge, /task [name], /run <cmd> (or !<cmd>). Show images in chat with ![alt](/absolute/path). `
+    + `/login, /reconnect, /update-bridge, /tasks, /task [name], /run <cmd> (or !<cmd>). Show images in chat with ![alt](/absolute/path). `
     + `The user builds and tests with one tap, without you: Naron runs the commands in tasks.json in the project's .agents folder, a JSON object of name to one-line shell command run in the project folder ({"build": "…", "test": "…"}; null hides a detected one), over those it detects from Cargo, npm, Gradle, Make and the like. When your work adds or changes how the project is built, run or tested, or the detected command is wrong, update that file yourself.${guides} Keep mobile replies concise when helpful.`;
 }
 // --- end naron skills ---

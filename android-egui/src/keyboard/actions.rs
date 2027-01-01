@@ -337,7 +337,7 @@ impl NaronApp {
                     self.show_agent_tui = !self.show_agent_tui;
                 }
             }
-            Cmd::Task(name) => self.task_command(name),
+            Cmd::Task(name) => self.task_command(name, self.active_tab == ViewTab::Shell && !self.show_agent_tui),
             Cmd::SettingsTab(step) => {
                 if let Some(sheet) = self.sheet.as_mut() {
                     let n = SettingsTab::ALL.len() as i32;

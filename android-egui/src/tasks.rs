@@ -71,8 +71,9 @@ impl TasksPanel {
 }
 
 impl NaronApp {
-    /// `/task [name]`: runs that task, or shows them all.
-    pub(crate) fn task_command(&mut self, name: &str) {
+    /// `/tasks` / `/task [name]` (`from_shell = false`), or the Shell toolbar's Tasks button
+    /// (`from_shell = true`): runs that task, or shows them all.
+    pub(crate) fn task_command(&mut self, name: &str, from_shell: bool) {
         if self.conn.status() != Status::Connected {
             self.toast("Connect to a bridge first");
             return;
@@ -88,13 +89,13 @@ impl NaronApp {
         self.tasks.open = name.is_empty();
         self.tasks.start = (!name.is_empty()).then(|| name.to_owned());
         self.tasks.project = None;
-        let req = self.tasks_request();
+        let req = self.tasks_request(from_shell);
         self.tasks.request = self.conn.send(req).map(|id| (id, Instant::now()));
     }
 
-    fn tasks_request(&self) -> serde_json::Value {
+    fn tasks_request(&self, from_shell: bool) -> serde_json::Value {
         let session_cwd = self.current_cwd();
-        if self.active_tab == crate::ViewTab::Shell && !self.show_agent_tui {
+        if from_shell && !self.show_agent_tui {
             let supports_extra = self.conn.hello.as_ref().is_some_and(|hello| hello.multiple_shells);
             if let Some((tab_cwd, shell_id)) = self.shells.active_shell_target(supports_extra) {
                 let cwd = tab_cwd.unwrap_or(&session_cwd);
@@ -295,27 +296,32 @@ mod tests {
         });
         app.settings.shell_bash = true;
 
-        // From Chat, only the session folder is sent (no shellId).
+        // Conversation slash commands (/tasks, /task) always use the session folder (no shellId).
         app.active_tab = crate::ViewTab::Chat;
-        let chat_req = app.tasks_request();
+        let chat_req = app.tasks_request(false);
         assert!(chat_req.get("shellId").is_none());
 
         // From the primary Shell tab, shellId is "" and bash follows settings.
         app.active_tab = crate::ViewTab::Shell;
-        let primary_req = app.tasks_request();
+        let primary_req = app.tasks_request(true);
         assert_eq!(primary_req["shellId"], "");
         assert_eq!(primary_req["bash"], true);
 
         // From an extra shell opened in another folder, its id and folder are sent.
         app.open_shell_in("/tmp/other");
-        let extra_req = app.tasks_request();
+        let extra_req = app.tasks_request(true);
         assert_eq!(extra_req["cwd"], "/tmp/other");
         assert_ne!(extra_req["shellId"], "");
         assert!(extra_req["shellId"].is_string());
 
+        // Even with an extra shell open, from_shell = false stays synced to the conversation.
+        let session_req = app.tasks_request(false);
+        assert!(session_req.get("shellId").is_none());
+        assert_ne!(session_req["cwd"], "/tmp/other");
+
         // Agent TUI is not a login shell, so it falls back to the session folder.
         app.show_agent_tui = true;
-        let tui_req = app.tasks_request();
+        let tui_req = app.tasks_request(true);
         assert!(tui_req.get("shellId").is_none());
     }
 }
