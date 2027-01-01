@@ -2,7 +2,6 @@
 
 ## Planned
 
-- [ ] Refresh the effort selector.
 - [ ] Improve syntax highlighting in the terminal composer.
 - [ ] Match the PC file list colours using `EZA_COLORS`.
 - [ ] Preview SVG and PNG files in the editor.
@@ -74,3 +73,7 @@
   [x] Add terminal composer syntax highlighting and completion
   [x] Try to set up tts if fine enough TTS can run locally, make it opt-in, same with STT. Add cool tts animation.
   [x] Carplay / whatever (purely audio and still visuals for road safety, also make it basic): drive mode and Android Auto, tried in Google's car simulator, not in a real car yet
+
+### Unreleased
+
+- [x] Refresh the effort selector.
