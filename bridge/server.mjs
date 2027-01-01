@@ -438,6 +438,28 @@ function whichBin(bin) {
   return null;
 }
 
+// A Termux CLI can itself launch several helpers. Serialize background checks
+// across clients, without putting interactive turns or terminal input in line.
+let probeTail = Promise.resolve();
+const pendingProbes = new Map();
+function backgroundProbe(key, run) {
+  if (!isTermuxEnv) return run();
+  if (pendingProbes.has(key)) return pendingProbes.get(key);
+  const task = probeTail.then(run).finally(() => pendingProbes.delete(key));
+  pendingProbes.set(key, task);
+  probeTail = task.catch(() => {});
+  return task;
+}
+
+function catalogProbe(bin, args, options, done) {
+  return backgroundProbe('catalog:' + bin, () => new Promise(resolve => {
+    execFile(bin, args, options, (err, stdout) => {
+      done(err, stdout);
+      resolve();
+    });
+  }));
+}
+
 /**
  * Async CLI health probe. Distinguishes "missing" (not on PATH / ENOENT) from "broken"
  * (runs but exits non-zero) and "slow" (still starting when the timeout hit). A slow
@@ -447,11 +469,11 @@ function whichBin(bin) {
 const cliProbeCache = new Map(); // bin -> { at, result }
 function probeAgentCli(bin, args = ['--version'], { timeoutMs = 25000, maxAgeMs = 300_000, force = false } = {}) {
   const cached = cliProbeCache.get(bin);
-  if (!force && cached && Date.now() - cached.at < maxAgeMs) {
+  if (cached?.promise || (!force && cached && Date.now() - cached.at < maxAgeMs)) {
     return cached.promise || Promise.resolve(cached.result);
   }
   const startedAt = Date.now();
-  const promise = new Promise((resolve) => {
+  const promise = backgroundProbe('agent:' + bin, () => new Promise((resolve) => {
     const resolved = whichBin(bin);
     if (!resolved) {
       resolve({ available: false, state: 'missing', status: null, stdout: '', stderr: '', errorMessage: `'${bin}' was not found on PATH (ENOENT)` });
@@ -495,7 +517,7 @@ function probeAgentCli(bin, args = ['--version'], { timeoutMs = 25000, maxAgeMs 
     proc.on('close', (code) => done(code === 0
       ? { available: true, state: 'ok', status: 0, errorMessage: '' }
       : { available: false, state: 'broken', status: code, errorMessage: (stderr || stdout).trim().slice(-400) || `'${bin}' exited with code ${code}` }));
-  }).then((result) => {
+  })).then((result) => {
     const prev = cliProbeCache.get(bin)?.result;
     // A slow start after a known-good run is still good; keep its version text.
     if (result.state === 'slow' && prev?.state === 'ok') result = { ...prev, state: 'ok' };
@@ -535,7 +557,7 @@ function buildClaudeError(statusObj) {
   };
 }
 
-const agyAvailable = !GIT_JOB && checkAgyAvailable(config.agyBin);
+const agyAvailable = !GIT_JOB && (isTermuxEnv ? Boolean(whichBin(config.agyBin)) : checkAgyAvailable(config.agyBin));
 
 /// Current Claude models (the official model table, Dec 2026). Explicit IDs are passed straight
 // to the API, so they work on every Claude Code build, including the Termux 2.1.112 pin whose
@@ -676,7 +698,7 @@ function refreshClaudeModels(force = false) {
     return Promise.resolve(claudeModelList());
   }
   if (claudeModelsPromise) return claudeModelsPromise;
-  claudeModelsPromise = new Promise((resolve) => {
+  claudeModelsPromise = backgroundProbe('claude-models', () => new Promise((resolve) => {
     let proc;
     try {
       proc = spawnWithInput(config.claudeBin, ['-p', '--verbose', '--input-format', 'stream-json', '--output-format', 'stream-json'], {
@@ -736,7 +758,7 @@ function refreshClaudeModels(force = false) {
     } catch {
       finish();
     }
-  }).then(async () => {
+  })).then(async () => {
     await refreshClaudeApiModels();
     const list = claudeModelList();
     claudeModelsPromise = null;
@@ -790,7 +812,7 @@ function refreshCodexModels(force = false) {
   if (codexCatalogRun || (!force && Date.now() - codexCatalogAt < 600_000)) return;
   codexCatalogAt = Date.now();
   const options = { env: codexEnv(), timeout: 20_000, maxBuffer: 32 * 1024 * 1024, windowsHide: true, shell: process.platform === 'win32' };
-  codexCatalogRun = execFile(config.codexBin, ['debug', 'models'], options, (err, stdout) => {
+  codexCatalogRun = catalogProbe(config.codexBin, ['debug', 'models'], options, (err, stdout) => {
     codexCatalogRun = null;
     try {
       if (err) throw err;
@@ -849,7 +871,7 @@ function refreshKimiModels(force = false) {
   if (kimiCatalogRun || (!force && Date.now() - kimiCatalogAt < 600_000)) return;
   kimiCatalogAt = Date.now();
   const options = { env: agentEnv(), timeout: 20_000, maxBuffer: 8 * 1024 * 1024, windowsHide: true, shell: process.platform === 'win32' };
-  kimiCatalogRun = execFile(config.kimiBin, ['provider', 'list', '--json'], options, (err, stdout) => {
+  kimiCatalogRun = catalogProbe(config.kimiBin, ['provider', 'list', '--json'], options, (err, stdout) => {
     kimiCatalogRun = null;
     try {
       // Not `err.message` or the output: either may carry a key.
@@ -1108,7 +1130,7 @@ let cachedAgyModels = [];
 let cachedAgyModelsAt = 0;
 
 function fetchAgyModels(force = false) {
-  return new Promise((resolve) => {
+  return backgroundProbe('agy-models', () => new Promise((resolve) => {
     if (!force && cachedAgyModels.length > 0 && Date.now() - cachedAgyModelsAt < 300_000) {
       resolve(cachedAgyModels);
       return;
@@ -1147,7 +1169,7 @@ function fetchAgyModels(force = false) {
     proc.stdout.on('data', (c) => { out += c; });
     proc.on('error', () => finish());
     proc.on('close', () => finish());
-  });
+  }));
 }
 
 let cachedClaudePermFlag = null;
@@ -2099,7 +2121,7 @@ function fetchAgyUsage(force = false) {
   if (agyUsageInflight) return agyUsageInflight;
   if (!agyAvailable || (!force && Date.now() - agyUsageFetchedAt < 5 * 60_000)) return Promise.resolve();
   agyUsageFetchedAt = Date.now();
-  agyUsageInflight = new Promise((resolve) => {
+  agyUsageInflight = backgroundProbe('agy-usage', () => new Promise((resolve) => {
     execFile(config.agyBin, ['usage', '--json'], { timeout: 40_000, env: agentEnv(), windowsHide: true, shell: process.platform === 'win32' }, (_err, stdout) => {
       try {
         const line = String(stdout || '').split('\n').find((l) => l.trim().startsWith('{'));
@@ -2119,7 +2141,7 @@ function fetchAgyUsage(force = false) {
       } catch {}
       resolve();
     });
-  }).finally(() => { agyUsageInflight = null; });
+  })).finally(() => { agyUsageInflight = null; });
   return agyUsageInflight;
 }
 
@@ -3510,6 +3532,7 @@ class AcpManager {
   /** Starts agy ahead of the next chat, for someone who has agy chats (Acrux keeps a warm pool;
    * here one process serves every session, so only its cold start is left to hide). */
   prewarm() {
+    if (isTermuxEnv) return; // Keep idle phone sessions on disk until the next turn.
     if (![...this.sessions.values()].some((s) => (s.backend || 'agy') === 'agy')) return;
     this._prewarmedAt = Date.now();
     this.ensureStarted('agy').catch((err) => bridgeLog('agy', `prewarm: ${String(err?.message || err).slice(0, 200)}`));
@@ -6502,6 +6525,14 @@ function runGitJob(name, input = {}) {
 
 /** The configured auto-sync; a request while one is queued or running joins it. */
 function syncAllInBackground(overrides = {}) {
+  if (isTermuxEnv && !syncAllJob && !Object.keys(overrides).length) {
+    // No sync destinations means no need to start another Node runtime.
+    const cfg = readNaronConfig();
+    if (!cfg.cloudRepoUrl && !cfg.cloudLocations?.length && !cfg.setupRepoUrl &&
+        !fs.existsSync(path.join(storage.cloud, '.git')) && !fs.existsSync(path.join(os.homedir(), '.claude', '.git'))) {
+      return Promise.resolve({ ok: true, summary: '', details: '', conversations: listCloudConversations() });
+    }
+  }
   syncAllJob ??= runGitJob('syncAll', overrides).finally(() => { syncAllJob = null; });
   return syncAllJob;
 }
@@ -7087,7 +7118,10 @@ function probeCodexAuthStatus() {
 
 /** Full auth check incl. `claude auth status` and `codex login status` (covers keyring logins on PC). */
 function refreshAuthStatus() {
-  return Promise.all([probeClaudeAuthStatus(), probeCodexAuthStatus()]).then(() => checkAuthStatus());
+  return Promise.all([
+    backgroundProbe('claude-auth', probeClaudeAuthStatus),
+    backgroundProbe('codex-auth', probeCodexAuthStatus),
+  ]).then(() => checkAuthStatus());
 }
 
 // ~/.naron/setup-status.json as the setup scripts write it, and whether the process that wrote it
@@ -8382,12 +8416,12 @@ function cacheEditorProbe(stdout) {
 let editorRefresh = null;
 function refreshEditorInfo() {
   if (process.platform === 'win32') return Promise.resolve(detectEditors());
-  editorRefresh ??= new Promise((resolve) => {
+  editorRefresh ??= backgroundProbe('editors', () => new Promise((resolve) => {
     execFile(editorBash(), ['-c', editorProbeScript()], editorProbeOptions(), (_err, stdout) => {
       editorRefresh = null;
       resolve(cacheEditorProbe(stdout));
     });
-  });
+  }));
   return editorRefresh;
 }
 
@@ -8423,9 +8457,10 @@ function getBridgeBuildTag() {
 }
 
 function probeCliVersionAsync(bin, args = ['--version'], timeoutMs = 2500) {
-  return new Promise((resolve) => {
+  return backgroundProbe('version:' + bin + ':' + args.join(' '), () => new Promise((resolve) => {
     let stdout = '';
     let stderr = '';
+    let timer;
     let settled = false;
     const finish = (ok) => {
       if (settled) return;
@@ -8445,7 +8480,7 @@ function probeCliVersionAsync(bin, args = ['--version'], timeoutMs = 2500) {
       finish(false);
       return;
     }
-    const timer = setTimeout(() => {
+    timer = setTimeout(() => {
       try { proc.kill('SIGTERM'); } catch {}
       finish(false);
     }, timeoutMs);
@@ -8455,7 +8490,7 @@ function probeCliVersionAsync(bin, args = ['--version'], timeoutMs = 2500) {
     proc.stderr?.on('data', (c) => { stderr += c; });
     proc.on('error', () => finish(false));
     proc.on('close', (code) => finish(code === 0));
-  });
+  }));
 }
 
 function extractVersionString(raw) {
@@ -8518,7 +8553,7 @@ function collectVersionInfo(force = false) {
   if (!force && cachedVersionInfo && now - cachedVersionAt < 300_000) {
     return Promise.resolve(cachedVersionInfo);
   }
-  if (versionProbePromise && !force) return versionProbePromise;
+  if (versionProbePromise && (isTermuxEnv || !force)) return versionProbePromise;
 
   const coderBin = process.platform === 'win32' ? 'coder.cmd' : 'coder';
   const asVersionRes = (r) => ({ ok: r.state === 'ok', stdout: r.stdout || '', stderr: r.stderr || '', state: r.state });
@@ -9504,6 +9539,7 @@ wssAcp.on('connection', (ws, req) => {
           const allowed = new Set([
             'package.json',
             'server.mjs',
+            'codex-approval.mjs',
             'skills.mjs',
             'title.mjs',
             'config-host.mjs',

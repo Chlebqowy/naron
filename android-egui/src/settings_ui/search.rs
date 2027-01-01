@@ -21,7 +21,7 @@ const INDEX: &[(SettingsTab, &str, &str)] = &[
     (SettingsTab::Bridges, "Guided setup", "onboarding welcome first time start wizard connect computer phone api key"),
     (SettingsTab::Bridges, "Peers & Quick pair", "pair qr link token url workspace address hide"),
     (SettingsTab::Bridges, "Share this device (LAN)", "lan host qr forget phones revoke"),
-    (SettingsTab::Bridges, "Termux controls", "restart setup battery developer options"),
+    (SettingsTab::Bridges, "Termux controls", "restart setup battery"),
     (SettingsTab::Bridges, "Claude Remote Control", "rc remote control claude.ai"),
     (SettingsTab::Editor, "Terminal editor", "micro nano nvim vim visual editor command"),
     (SettingsTab::Keys, "Hardware keyboard shortcuts", "keys bindings keymap chords remap"),

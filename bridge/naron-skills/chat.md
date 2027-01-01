@@ -199,8 +199,8 @@ Shows the error, with these buttons:
 - "Use Direct API key".
 
 **"The phone bridge disconnected"**
-- Shown after Android kills Termux.
-- Points to "Developer options" and "Termux battery settings" (see the `connections` skill).
+- Shown after an unexpected phone bridge disconnect.
+- Points to "Termux battery settings" (see the `connections` skill).
 
 ## Direct API mode
 

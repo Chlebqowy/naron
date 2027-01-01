@@ -90,7 +90,6 @@ impl NaronApp {
             return;
         }
         let mut battery = false;
-        let mut developer = false;
         let mut got_it = false;
         notice_card(
             ui,
@@ -98,16 +97,12 @@ impl NaronApp {
             pal.warning,
             Icon::Alert,
             "The phone bridge disconnected",
-            "Android may be closing Termux in the background, even while Naron is open. A reply that was in progress may be lost. To stop this:\n1. In Developer options, turn on \"Disable child process restrictions\" (Android 14+). To show Developer options, tap Build number seven times in About phone.\n2. In Termux's battery usage, allow background activity or choose Unrestricted.",
+            "Naron will try to reconnect. If Android keeps closing Termux while the screen is locked, allow background activity in Termux’s battery settings.",
             |ui| {
-                developer = button(ui, ButtonKind::Secondary, None, "Developer options", pal, true).clicked();
                 battery = button(ui, ButtonKind::Secondary, None, "Termux battery settings", pal, true).clicked();
                 got_it = button(ui, ButtonKind::Ghost, None, "Got it", pal, true).clicked();
             },
         );
-        if developer && !platform::open_developer_options() {
-            self.toast("Could not open Developer options");
-        }
         if battery && !platform::open_termux_settings() {
             self.toast("Could not open Termux's settings");
         }

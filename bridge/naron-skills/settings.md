@@ -78,7 +78,7 @@ This tab controls where agents run and how devices link up. See the `connections
   - "Default workspace path"
   - "Hide this address in the sidebar"
   - "Remove peer"
-- **Termux box** (phone peer on Android): "Restart bridge", "Set up Termux", "Open Termux", "Termux battery settings" and "Developer options".
+- **Termux box** (phone peer on Android): "Restart bridge", "Set up Termux", "Open Termux" and "Termux battery settings".
 - **Connection box**:
   - For the peer in use, it shows "In use · Connected / Starting Termux… / Connecting… / Offline", host and version, and a "Reconnect" button.
   - For any other peer, it shows "Not in use" with a "Use <peer>" button.

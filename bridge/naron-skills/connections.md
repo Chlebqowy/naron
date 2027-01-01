@@ -38,9 +38,7 @@ Use first launch → "On this phone" (or Settings → Bridges → "Guided setup"
 
 The older manual route still works: Settings → Bridges → "This phone (Termux)" → "Set up Termux". Settings → Accounts has the installers and sign-in too.
 
-**Keeping it alive.** Android kills background Termux. When that happens Naron shows "The phone bridge disconnected". The user should:
-- set Termux's battery use to Unrestricted ("Termux battery settings"), and
-- in "Developer options" (unlocked by tapping Build number 7 times), turn off the child-process limit / phantom process killer.
+**Keeping it alive.** Leave Android’s child process restrictions enabled. Naron runs background CLI checks one at a time and starts the Antigravity worker on demand. After a disconnect, Naron tries to reconnect automatically. If Android keeps closing Termux while the screen is locked, use "Termux battery settings" to allow background activity or choose Unrestricted. This uses more battery.
 
 ## Using a PC
 

@@ -16,7 +16,7 @@ pub(crate) enum Span<'a> {
 pub(crate) const TESTING_BRIDGE: &str = "This is the Naron Testing bridge, not Naron's. It has its own folders and port, and Naron's bridge stays as it is.";
 
 /// Optional Android settings for phones that still close Termux (it already holds a wake lock).
-pub(crate) const KEEP_RUNNING_TIP: &str = "Optional, if the bridge stops while the phone is locked: set Termux's battery usage to Unrestricted, allow its background activity, and on Android 14+ turn on \"Disable child process restrictions\" in Developer options. Uses more battery.";
+pub(crate) const KEEP_RUNNING_TIP: &str = "If the bridge stops while the phone is locked, allow Termux background activity or set its battery usage to Unrestricted. This uses more battery.";
 
 /// A numbered step list `width` wide, first number `first`.
 pub(crate) fn step_list(ui: &mut egui::Ui, pal: &Palette, width: f32, first: u32, steps: &[&[Span]]) {

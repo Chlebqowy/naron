@@ -51,10 +51,17 @@ object Termux {
     /** Starts the bridge (or, with [restart], restarts it); `--keep-alive` holds Termux's service. */
     fun startBridge(ctx: Context, restart: Boolean = false, token: String = ""): Boolean {
         val args = if (restart) arrayOf("--restart", "--keep-alive") else arrayOf("--keep-alive")
+        // A 3.5 bundle omitted this import. That server cannot receive its own socket update.
+        val helper = ctx.assets.open("bridge/codex-approval.mjs").use {
+            android.util.Base64.encodeToString(it.readBytes(), android.util.Base64.NO_WRAP)
+        }
+        val repair = "d=\"\$NARON_HOME/bridge\"; f=\"\$d/codex-approval.mjs\"; " +
+            "if [ -f \"\$d/server.mjs\" ] && [ ! -s \"\$f\" ]; then " +
+            "printf %s '$helper' | base64 -d > \"\$f.\$\$\" && mv \"\$f.\$\$\" \"\$f\" || exit 1; fi; "
         return runScript(
             ctx,
             BASH,
-            arrayOf("-c", env(ctx) + "exec \"\$NARON_HOME/start-bridge.sh\" \"\$@\"", "naron-start") +
+            arrayOf("-c", env(ctx) + repair + "exec \"\$NARON_HOME/start-bridge.sh\" \"\$@\"", "naron-start") +
                 if (isToken(token)) args + arrayOf("--local-token", token) else args,
         )
     }

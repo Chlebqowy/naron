@@ -1,1 +1,4 @@
-{"test visibility":"node tools/visibility-test.mjs"}
+{
+  "test visibility": "node tools/visibility-test.mjs",
+  "test bundled Termux bridge": "node tools/termux-bundle-test.mjs"
+}

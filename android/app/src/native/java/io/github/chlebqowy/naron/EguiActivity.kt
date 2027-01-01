@@ -535,11 +535,6 @@ class EguiActivity : GameActivity() {
         Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:com.termux")),
     )
 
-    /** Rust: Developer options, where "Disable child process restrictions" lives. */
-    @Suppress("unused") // called through JNI
-    fun openDeveloperOptions(): Boolean =
-        openSettings(Intent(android.provider.Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))
-
     private fun openSettings(intent: Intent): Boolean = try {
         startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         true

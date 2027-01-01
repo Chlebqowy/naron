@@ -90,7 +90,7 @@ val copyNaronFonts by tasks.registering(Copy::class) {
 // bash on the phone) and a build tag `<bridge version>-<content hash>`: deterministic, and it
 // changes whenever a file does, which is what makes the app push an update to Termux.
 val bridgeFiles = listOf(
-    "package.json", "server.mjs", "skills.mjs", "title.mjs", "config-host.mjs", "telemetry.mjs", "session-flow.mjs", "acrux-backend-termux.mjs", "images.mjs", "news.mjs", "recap.mjs", "read-only.mjs", "shell-tools.mjs", "forge.mjs", "bwrap.mjs", "pty-helper.py", "termux-setup.sh", "naron-setup-lib.sh",
+    "package.json", "server.mjs", "codex-approval.mjs", "skills.mjs", "title.mjs", "config-host.mjs", "telemetry.mjs", "session-flow.mjs", "acrux-backend-termux.mjs", "images.mjs", "news.mjs", "recap.mjs", "read-only.mjs", "shell-tools.mjs", "forge.mjs", "bwrap.mjs", "pty-helper.py", "termux-setup.sh", "naron-setup-lib.sh",
     "install-agy.sh", "install-claude.sh", "install-codex.sh", "install-kimi.sh",
 )
 val bundleBridge by tasks.registering {
@@ -208,6 +208,8 @@ val bundleBridge by tasks.registering {
                     .replace(titleImport, titleHelper)
                     .replace(configHostImport, configHost)
                     .replace(telemetryImport, telemetry)
+                    .replace("import { approvalTurn } from './codex-approval.mjs';",
+                        src.resolve("codex-approval.mjs").readText().replace("export function ", "function "))
                     .replace(flowImport, flow)
                     .replace("import { chatVisible, termuxAgentEnv } from './acrux-backend-termux.mjs';", src.resolve("acrux-backend-termux.mjs").readLines().filterNot { it.startsWith("import ") }.joinToString("\n").replace("export function ", "function "))
                     .replace(imagesImport, images)
@@ -220,6 +222,12 @@ val bundleBridge by tasks.registering {
                     .replace(skillsDecl, "const BUNDLED_NARON_SKILLS = ${groovy.json.JsonOutput.toJson(skills)};")
                     .replace(bwrapSrcDecl, "const BUNDLED_BWRAP_SRC = ${groovy.json.JsonOutput.toJson(bwrapSources)};")
             } else source
+            if (name == "server.mjs") {
+                // Older updaters copy only known files. Static local imports must all be inlined.
+                val localImport = Regex("""(?m)^\s*import\s+(?:[^;'"]*?\s+from\s+)?['"]\.\.?/[^'"]+['"]""")
+                val missing = localImport.find(text)
+                check(missing == null) { "Unbundled bridge import: ${missing?.value}" }
+            }
             out.resolve(name).writeText(text)
             digest.update(name.toByteArray())
             digest.update(text.toByteArray())

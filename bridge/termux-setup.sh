@@ -114,7 +114,7 @@ termux-reload-settings || true
 naron_stage bridge "Installing the $NARON_NAME bridge"
 DEST="$NARON_HOME/bridge"
 mkdir -p "$DEST"
-for f in package.json server.mjs skills.mjs title.mjs config-host.mjs telemetry.mjs session-flow.mjs acrux-backend-termux.mjs images.mjs news.mjs recap.mjs read-only.mjs shell-tools.mjs forge.mjs bwrap.mjs tls-identity.mjs storage.mjs naron-setup-lib.sh pty-helper.py install-agy.sh install-claude.sh install-codex.sh install-kimi.sh termux-setup.sh bridge-version.txt; do
+for f in package.json server.mjs codex-approval.mjs skills.mjs title.mjs config-host.mjs telemetry.mjs session-flow.mjs acrux-backend-termux.mjs images.mjs news.mjs recap.mjs read-only.mjs shell-tools.mjs forge.mjs bwrap.mjs tls-identity.mjs storage.mjs naron-setup-lib.sh pty-helper.py install-agy.sh install-claude.sh install-codex.sh install-kimi.sh termux-setup.sh bridge-version.txt; do
   if [ -f "$SCRIPT_DIR/$f" ] && [ "$SCRIPT_DIR/$f" != "$DEST/$f" ]; then
     cp "$SCRIPT_DIR/$f" "$DEST/$f"
   fi
@@ -390,7 +390,6 @@ for _ in {1..10}; do
     naron_done "The $NARON_NAME bridge is running"
     echo "Optional, if the bridge stops while the phone is locked:"
     echo "  - set Termux's battery usage to Unrestricted and allow its background activity"
-    echo "  - Android 14+: turn on 'Disable child process restrictions' in Developer options"
     echo "  (this uses more battery)"
     exit 0
   fi

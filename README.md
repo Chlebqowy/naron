@@ -88,7 +88,7 @@ Already running agents on a computer? Choose **On my computer** and scan the QR 
 
 If Android kills the phone bridge, Termux starts it again, and if the whole of Termux was closed, Naron asks it to start the bridge while the app is open. After an unexpected drop Naron shows which Android settings to change. The previous run's log is `naron/bridge.log.old` under `$XDG_STATE_HOME` (defaults to `~/.local/state`). **Settings → Bridges** has shortcuts to the Android settings below.
 
-The bridge holds Termux's wake lock while it runs, so agents keep working with the screen off (this uses more battery). If your phone still closes it, set Termux's battery usage to **Unrestricted**; some makers (OnePlus, Xiaomi, Samsung) also need background activity allowed, and Android 14+ has **Disable child process restrictions** in Developer options.
+The bridge holds Termux's wake lock while it runs, so agents keep working with the screen off (this uses more battery). If your phone still closes it, set Termux's battery usage to **Unrestricted** and allow background activity. Naron runs background CLI checks one at a time in Termux. Leave Android’s child process restrictions enabled.
 
 To let another phone or PC connect to this phone, run `naron-start-bridge --lan` in Termux.
 
