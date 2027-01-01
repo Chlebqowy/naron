@@ -2803,7 +2803,7 @@ impl NaronApp {
                 Tone::Exec,
                 Icon::Refresh,
                 "Interrupted turns",
-                Some("When the bridge restarts or an agent process exits mid-turn"),
+                Some("When a desktop bridge or an agent process exits mid-turn"),
             );
             let mut on = self.settings.autoresume;
             if checkbox_row(ui, pal, &mut on, "Autoresume interrupted conversations", true, true) {
@@ -2814,7 +2814,7 @@ impl NaronApp {
             hint(
                 ui,
                 pal,
-                "The bridge continues the turn once, with \"Continue the interrupted work from where you left off.\". It never resends a prompt the agent already had, and skips a turn that waited for an answer, a usage limit, or a pause. A bridge you restart from Naron continues its turns regardless.",
+                "The bridge continues the turn once, with \"Continue the interrupted work from where you left off.\". It never resends a prompt the agent already had, and skips a turn that waited for an answer, a usage limit, or a pause. Termux bridge restarts and restarts you request always use these checks, even with this setting off.",
             );
         });
 

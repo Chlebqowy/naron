@@ -183,12 +183,13 @@ val bundleBridge by tasks.registering {
                     .filterNot { it.startsWith("import ") }
                     .joinToString("\n")
                     .replace("export function ", "function ")
-                val telemetryImport = "import { scanUsageAnalytics } from './telemetry.mjs';"
+                val telemetryImport = "import { scanUsageAnalytics, usageLines } from './telemetry.mjs';"
                 check(source.contains(telemetryImport))
                 val telemetry = src.resolve("telemetry.mjs").readText().lineSequence()
                     .filterNot { it.startsWith("import ") }
                     .joinToString("\n")
                     .replace("export function ", "function ")
+                    .replace("export function* ", "function* ")
                 // The Naron skills too (bridge/naron-skills, see "naron skills" in server.mjs).
                 val skillsDecl = "const BUNDLED_NARON_SKILLS = null;"
                 check(source.contains(skillsDecl))

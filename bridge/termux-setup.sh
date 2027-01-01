@@ -215,7 +215,10 @@ fi
 termux-wake-lock >/dev/null 2>&1 || true
 
 bridge_alive() {
-  [ -s "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null
+  local pid
+  [ -s "$PIDFILE" ] && read -r pid < "$PIDFILE" || return 1
+  [[ "$pid" =~ ^[1-9][0-9]*$ ]] && kill -0 "$pid" 2>/dev/null &&
+    [ "/proc/$pid/cwd" -ef "$LEGACY/bridge" ]
 }
 
 # Starts node with the saved arguments. Call with the start lock (fd 8) held; node must not inherit
@@ -230,12 +233,12 @@ start_node() {
 
 # Keep Termux's command service active while its detached bridge is running, and start the bridge
 # again if Android kills it. A gap of one check is left for restarts, and setup is never raced.
-# Gives up after 5 starts that didn't last 5 minutes.
+# After five short runs retry once a minute. Five healthy minutes restore the fast retry.
 keep_termux_service() {
   [ "$KEEP_ALIVE" -eq 1 ] || return 0
   exec 9>"$LEGACY/bridge-service.lock"
   flock -n 9 || return 0
-  local misses=0 healthy=0 revived=0
+  local misses=0 healthy=0 revived=0 threshold
   while true; do
     if bridge_alive; then
       misses=0
@@ -244,10 +247,10 @@ keep_termux_service() {
     elif ! pgrep -f 'termux-setup\.sh' >/dev/null 2>&1; then
       healthy=0
       misses=$((misses + 1))
-      if [ "$misses" -ge 2 ]; then
-        [ "$revived" -lt 5 ] || break
-        flock -w 10 8
-        if ! bridge_alive; then
+      threshold=2
+      if [ "$revived" -ge 5 ]; then threshold=12; fi
+      if [ "$misses" -ge "$threshold" ] && flock -w 10 8; then
+        if ! bridge_alive && ! pgrep -f 'termux-setup\.sh' >/dev/null 2>&1; then
           revived=$((revived + 1))
           echo "[naron] $(date '+%F %T') the bridge stopped; starting it again" >> "$LOGFILE"
           start_node
@@ -258,7 +261,6 @@ keep_termux_service() {
     fi
     sleep 5 8>&- 9>&-
   done
-  termux-wake-unlock >/dev/null 2>&1 || true # the bridge won't stay up: let the phone sleep
 }
 
 # One start at a time: the app and the loop above may both notice a dead bridge.
@@ -266,12 +268,12 @@ exec 8>"$LEGACY/bridge-start.lock"
 flock -w 10 8
 
 if [ "$RESTART" -eq 1 ]; then
-  if [ -f "$PIDFILE" ]; then
+  if bridge_alive; then
     kill "$(cat "$PIDFILE")" 2>/dev/null || true
   fi
   # Only this app's bridge: Naron and Naron Testing both run `node server.mjs`.
   for pid in $(pgrep -f "node server.mjs" 2>/dev/null); do
-    [ "$(readlink "/proc/$pid/cwd" 2>/dev/null)" = "$LEGACY/bridge" ] && kill "$pid" 2>/dev/null
+    [ "/proc/$pid/cwd" -ef "$LEGACY/bridge" ] && kill "$pid" 2>/dev/null
   done
   true
   sleep 1 8>&-

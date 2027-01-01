@@ -25,7 +25,7 @@ import { migrateStorage, storagePaths, NARON_INSTANCE } from './storage.mjs';
 import { discoverSkills } from './skills.mjs';
 import { promptInstructions, cleanGeneratedTitle, createTitleFilter } from './title.mjs';
 import { pushAppConfig, pullAppConfig } from './config-host.mjs';
-import { scanUsageAnalytics } from './telemetry.mjs';
+import { scanUsageAnalytics, usageLines } from './telemetry.mjs';
 import {
   flowHandoffDir, flowHandoffTarget, flowHandoffComplete, flowSummarize, flowLoadState, flowSaveState, flowWritePause, flowResumePrompt,
   flowHandoffPrompt, flowPickupPrompt, flowBeginTurn, flowSeen, flowWaiting, flowEndTurn, flowUndelivered,
@@ -347,6 +347,16 @@ function bridgeLog(category, message, extra) {
     fs.appendFileSync(LOG_FILE, `${new Date().toISOString()} [${category}] ${message}${tail}\n`);
   } catch {}
 }
+// A child can exit between a writable check and write completion. The pipe
+// emits its own asynchronous error, separate from the child's exit/error events.
+function spawnWithInput(bin, args, options) {
+  const proc = spawn(bin, args, options);
+  proc.stdin?.on('error', (err) => {
+    bridgeLog('pipe', `${path.basename(bin)} pid ${proc.pid}: ${err.code || err.message}`);
+  });
+  return proc;
+}
+
 // Crashes also go to their own file, so routine events never rotate them away.
 const CRASH_FILE = path.join(LOG_DIR, 'crash.log');
 function crashLog(message) {
@@ -669,7 +679,7 @@ function refreshClaudeModels(force = false) {
   claudeModelsPromise = new Promise((resolve) => {
     let proc;
     try {
-      proc = spawn(config.claudeBin, ['-p', '--verbose', '--input-format', 'stream-json', '--output-format', 'stream-json'], {
+      proc = spawnWithInput(config.claudeBin, ['-p', '--verbose', '--input-format', 'stream-json', '--output-format', 'stream-json'], {
         cwd: config.workspaceRoot,
         stdio: ['pipe', 'pipe', 'pipe'],
         env: agentEnv(),
@@ -1648,7 +1658,7 @@ function collectRecentJsonl(dir, out, maxAgeMs) {
     } else if (entry.name.endsWith('.jsonl')) {
       try {
         const st = fs.statSync(p);
-        if (now - st.mtimeMs <= maxAgeMs) out.push(p);
+        if (st.isFile() && now - st.mtimeMs <= maxAgeMs) out.push({ file: p, stat: st });
       } catch {}
     }
   }
@@ -1665,47 +1675,43 @@ function scanClaudeTranscripts(cutoff5h, cutoff7d) {
   let loose5h = 0;
   let loose7d = 0;
 
-  for (const file of files) {
-    let raw;
+  for (const { file } of files) {
     try {
-      raw = fs.readFileSync(file, 'utf8');
-    } catch {
-      continue;
-    }
-    for (const line of raw.split('\n')) {
-      if (!line.includes('"usage"')) continue;
-      let v;
-      try {
-        v = JSON.parse(line);
-      } catch {
-        continue;
-      }
-      if (v?.isApiErrorMessage) continue;
-      const model = v?.message?.model || '';
-      if (model === '<synthetic>') continue;
-      const ts = v?.timestamp ? Date.parse(v.timestamp) : NaN;
-      if (!Number.isFinite(ts) || ts < cutoff7d) continue;
-      const u = v?.message?.usage;
-      if (!u || typeof u !== 'object') continue;
-      const w = weightedTokens({
-        input: u.input_tokens,
-        output: u.output_tokens,
-        cacheCreate: u.cache_creation_input_tokens,
-        cacheRead: u.cache_read_input_tokens,
-        model,
-      });
-      if (w <= 0) continue;
-      const mid = v?.message?.id;
-      if (typeof mid === 'string' && mid) {
-        const prev = byId.get(mid);
-        if (!prev || w > prev.w || (w === prev.w && ts > prev.ts)) {
-          byId.set(mid, { w, ts });
+      for (const line of usageLines(file)) {
+        if (!line.includes('"usage"')) continue;
+        let v;
+        try {
+          v = JSON.parse(line);
+        } catch {
+          continue;
         }
-      } else {
-        loose7d += w;
-        if (ts >= cutoff5h) loose5h += w;
+        if (v?.isApiErrorMessage) continue;
+        const model = v?.message?.model || '';
+        if (model === '<synthetic>') continue;
+        const ts = v?.timestamp ? Date.parse(v.timestamp) : NaN;
+        if (!Number.isFinite(ts) || ts < cutoff7d) continue;
+        const u = v?.message?.usage;
+        if (!u || typeof u !== 'object') continue;
+        const w = weightedTokens({
+          input: u.input_tokens,
+          output: u.output_tokens,
+          cacheCreate: u.cache_creation_input_tokens,
+          cacheRead: u.cache_read_input_tokens,
+          model,
+        });
+        if (w <= 0) continue;
+        const mid = v?.message?.id;
+        if (typeof mid === 'string' && mid) {
+          const prev = byId.get(mid);
+          if (!prev || w > prev.w || (w === prev.w && ts > prev.ts)) {
+            byId.set(mid, { w, ts });
+          }
+        } else {
+          loose7d += w;
+          if (ts >= cutoff5h) loose5h += w;
+        }
       }
-    }
+    } catch { /* rotated during scan */ }
   }
   let sum5h = loose5h;
   let sum7d = loose7d;
@@ -1749,10 +1755,9 @@ function scanAgyTranscripts(cutoff5h, cutoff7d) {
     try {
       const st = fs.statSync(p);
       if (!st.isFile() || now - st.mtimeMs > maxAgeMs) continue;
-      const raw = fs.readFileSync(p, 'utf8');
       const byStep = new Map();
       const loose = [];
-      for (const line of raw.split('\n')) {
+      for (const line of usageLines(p)) {
         if (!line.includes('PLANNER_RESPONSE') && !line.includes('output_tokens')) continue;
         let v;
         try {
@@ -1994,41 +1999,48 @@ function noteLimitError(backend, text) {
   return true;
 }
 
+// Cache only the newest quota reading (or absence) for the six candidate logs.
+const codexReadings = new Map();
+function latestCodexReading(file, stat) {
+  const key = [stat.ino, stat.size, stat.mtimeMs, stat.ctimeMs].join(':');
+  const cached = codexReadings.get(file);
+  if (cached?.key === key) return cached.value;
+  let value = null;
+  for (const line of usageLines(file, true)) {
+    if (!line.includes('rate_limits')) continue;
+    let v;
+    try { v = JSON.parse(line); } catch { continue; }
+    const rl = v?.payload?.rate_limits || v?.rate_limits || v?.msg?.rate_limits;
+    if (!rl || typeof rl !== 'object') continue;
+    value = { rl, lineTs: Date.parse(v.timestamp || '') || Date.now() };
+    break;
+  }
+  codexReadings.set(file, { key, value });
+  return value;
+}
+
 /** Latest Codex rate-limit snapshot from its local rollout logs (written by the CLI itself). */
 function scanCodexRateLimits() {
   const root = path.join(os.homedir(), '.codex', 'sessions');
   const files = [];
   collectRecentJsonl(root, files, 8 * 86400 * 1000);
-  const mtime = (f) => {
-    try { return fs.statSync(f).mtimeMs; } catch { return 0; }
-  };
-  files.sort((a, b) => mtime(b) - mtime(a));
-  for (const file of files.slice(0, 6)) {
-    let lines;
-    try {
-      lines = fs.readFileSync(file, 'utf8').split('\n');
-    } catch {
-      continue;
+  const recent = files.sort((a, b) => b.stat.mtimeMs - a.stat.mtimeMs).slice(0, 6);
+  for (const file of codexReadings.keys()) if (!recent.some((f) => f.file === file)) codexReadings.delete(file);
+  for (const { file, stat } of recent) {
+    let reading;
+    try { reading = latestCodexReading(file, stat); } catch { continue; }
+    if (!reading) continue;
+    const { rl, lineTs } = reading;
+    for (const w of [rl.primary, rl.secondary]) {
+      if (!w || typeof w.used_percent !== 'number') continue;
+      const minutes = Number(w.window_minutes || 0);
+      const kind = minutes && minutes <= 24 * 60 ? 'five_hour' : 'seven_day';
+      const resetsAt = typeof w.resets_at === 'number'
+        ? (w.resets_at > 1e12 ? w.resets_at : w.resets_at * 1000)
+        : typeof w.resets_in_seconds === 'number' ? lineTs + w.resets_in_seconds * 1000 : NaN;
+      noteRateWindow('codex', kind, w.used_percent / 100, resetsAt);
     }
-    for (let i = lines.length - 1; i >= 0; i--) {
-      const line = lines[i];
-      if (!line.includes('rate_limits')) continue;
-      let v;
-      try { v = JSON.parse(line); } catch { continue; }
-      const rl = v?.payload?.rate_limits || v?.rate_limits || v?.msg?.rate_limits;
-      if (!rl || typeof rl !== 'object') continue;
-      const lineTs = Date.parse(v.timestamp || '') || Date.now();
-      for (const w of [rl.primary, rl.secondary]) {
-        if (!w || typeof w.used_percent !== 'number') continue;
-        const minutes = Number(w.window_minutes || 0);
-        const kind = minutes && minutes <= 24 * 60 ? 'five_hour' : 'seven_day';
-        const resetsAt = typeof w.resets_at === 'number'
-          ? (w.resets_at > 1e12 ? w.resets_at : w.resets_at * 1000)
-          : typeof w.resets_in_seconds === 'number' ? lineTs + w.resets_in_seconds * 1000 : NaN;
-        noteRateWindow('codex', kind, w.used_percent / 100, resetsAt);
-      }
-      return true;
-    }
+    return true;
   }
   return false;
 }
@@ -2270,30 +2282,26 @@ function addTurnUsage(session, usage) {
 /** agy writes per-conversation transcripts; sum this session's tokens from them. */
 function agySessionUsage(sessionId) {
   const p = path.join(os.homedir(), '.gemini', 'antigravity-cli', 'brain', String(sessionId), '.system_generated', 'logs', 'transcript.jsonl');
-  let raw;
-  try {
-    raw = fs.readFileSync(p, 'utf8');
-  } catch {
-    return null;
-  }
   const byStep = new Map();
   const loose = [];
-  for (const line of raw.split('\n')) {
-    if (!line.includes('output_tokens')) continue;
-    let v;
-    try { v = JSON.parse(line); } catch { continue; }
-    const i = typeof v.input_tokens === 'number' ? v.input_tokens : findNumberDeep(v, 'input_tokens');
-    const o = typeof v.output_tokens === 'number' ? v.output_tokens : findNumberDeep(v, 'output_tokens');
-    const c = typeof v.cache_read_tokens === 'number' ? v.cache_read_tokens : findNumberDeep(v, 'cache_read_tokens');
-    if (i + o <= 0) continue;
-    const rec = { i, o, c, model: v.model || '' };
-    if (typeof v.step_index === 'number') {
-      const prev = byStep.get(v.step_index);
-      if (!prev || i + o + c >= prev.i + prev.o + prev.c) byStep.set(v.step_index, rec);
-    } else {
-      loose.push(rec);
+  try {
+    for (const line of usageLines(p)) {
+      if (!line.includes('output_tokens')) continue;
+      let v;
+      try { v = JSON.parse(line); } catch { continue; }
+      const i = typeof v.input_tokens === 'number' ? v.input_tokens : findNumberDeep(v, 'input_tokens');
+      const o = typeof v.output_tokens === 'number' ? v.output_tokens : findNumberDeep(v, 'output_tokens');
+      const c = typeof v.cache_read_tokens === 'number' ? v.cache_read_tokens : findNumberDeep(v, 'cache_read_tokens');
+      if (i + o <= 0) continue;
+      const rec = { i, o, c, model: v.model || '' };
+      if (typeof v.step_index === 'number') {
+        const prev = byStep.get(v.step_index);
+        if (!prev || i + o + c >= prev.i + prev.o + prev.c) byStep.set(v.step_index, rec);
+      } else {
+        loose.push(rec);
+      }
     }
-  }
+  } catch { return null; }
   const items = [...byStep.values(), ...loose];
   if (items.length === 0) return null;
   let inp = 0;
@@ -3277,7 +3285,8 @@ class AcpManager {
     this.queues = new Map(); // session -> prompts sent while its turn was running
     this._resumingQueues = new WeakSet(); // prevents duplicate resume triggers for restored queues
     this._flowResuming = new WeakSet(); // sessions whose interrupted turn is about to be continued
-    this._loadSessions();
+    // Git workers share the state directory but never own a conversation.
+    if (!GIT_JOB) this._loadSessions();
   }
 
   shutdownAllClaude() {
@@ -3373,7 +3382,7 @@ class AcpManager {
     try {
       fs.mkdirSync(path.dirname(this.sessionsFile), { recursive: true });
       const ordered = Array.from(this.sessions.values())
-        .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
+        .sort((a, b) => Number(Boolean(b.flow?.turn)) - Number(Boolean(a.flow?.turn)) || (b.updatedAt || 0) - (a.updatedAt || 0))
         .slice(0, 100)
         .map((session) => {
           const { _needsAgyLoad, _naronContextSent, _titleFilter, _modelTitleRequested, _flowCancelled, _acpReadOnly, ...s } = session;
@@ -3389,7 +3398,7 @@ class AcpManager {
           return out;
         });
       const tmp = `${this.sessionsFile}.tmp`;
-      fs.writeFileSync(tmp, JSON.stringify({ version: 1, savedAt: Date.now(), sessions: ordered }, null, 2), 'utf8');
+      fs.writeFileSync(tmp, JSON.stringify({ version: 1, savedAt: Date.now(), sessions: ordered }), 'utf8');
       fs.renameSync(tmp, this.sessionsFile);
       return true;
     } catch (err) {
@@ -3450,7 +3459,7 @@ class AcpManager {
     if (payload?.type === 'acp:prompt_started' && !this.turnStarts.has(payload.sessionId)) this.turnStarts.set(payload.sessionId, Date.now());
     if (payload?.type === 'acp:permission_request') {
       const waiting = this.sessions.get(payload.permission?.sessionId);
-      if (waiting && flowWaiting(waiting, true)) this._scheduleSaveSessions();
+      if (waiting && flowWaiting(waiting, true)) this._saveSessionsNow();
       this._setUnread(payload.permission?.sessionId, true);
     } else if (payload?.type === 'acp:permission_resolved') {
       setImmediate(() => {
@@ -3525,7 +3534,7 @@ class AcpManager {
     state.stderrTail = [];
     const bin = backend === 'kimi' ? config.kimiBin : this.agyBin;
     const args = backend === 'kimi' ? ['acp'] : ['acp', '--stdio'];
-    const proc = spawn(bin, args, {
+    const proc = spawnWithInput(bin, args, {
       stdio: ['pipe', 'pipe', 'pipe'],
       env: backend === 'kimi' ? kimiEnv() : agentEnv(),
       shell: process.platform === 'win32',
@@ -3745,11 +3754,12 @@ class AcpManager {
       if (!filtered.text) return '';
       out = { ...update, content: { ...update.content, text: filtered.text } };
     }
-    flowSeen(session);
+    const firstOutput = flowSeen(session);
     session.updatedAt = Date.now();
     session.events.push({ ts: Date.now(), update: out });
     if (session.events.length > 1500) session.events.shift();
-    this._scheduleSaveSessions();
+    if (firstOutput) this._saveSessionsNow();
+    else this._scheduleSaveSessions();
     this.broadcast({ type: 'acp:update', sessionId: session.id, update: out });
     return typeof out?.content?.text === 'string' ? out.content.text : '';
   }
@@ -4025,7 +4035,7 @@ class AcpManager {
       args.push('--permission-mode', permMode);
     }
 
-    const proc = spawn(config.claudeBin, args, {
+    const proc = spawnWithInput(config.claudeBin, args, {
       cwd: session.cwd,
       stdio: ['pipe', 'pipe', 'pipe'],
       // Claude Code's Glob/Grep run its bundled ripgrep, which has no Android build: on
@@ -4387,7 +4397,7 @@ class AcpManager {
       session = await this.createSession({ cwd: config.workspaceRoot, backend });
     }
     const titleOpts = { autoTitle, titlePrompt, runtimeNote, customInstructions, flow, readOnly };
-    if (this.activeTurns.has(session)) return this._enqueue(session, text, readOnly);
+    if (this.activeTurns.has(session) || this._flowResuming.has(session)) return this._enqueue(session, text, readOnly);
     if (this.queuedTexts(session).length) {
       const pending = this._enqueue(session, text, readOnly);
       this._drainQueue(session);
@@ -4457,35 +4467,48 @@ class AcpManager {
 
   /**
    * Continues a turn that was cut off, once, when the rules in `flowResumeDecision` allow it: Autoresume
-   * is on (or a restart the user asked for cut it off), the agent had the prompt, nothing waited for an
+   * is on (or Termux or the user restarted the bridge), the agent had the prompt, nothing waited for an
    * answer, it wasn't resumed already, the folder exists, no usage limit and no pause hold the session.
    * Runs on the bridge, so it works with the app closed; a phone that merely disconnected never gets here.
    */
-  flowAutoResume(session, turn, why, delayMs) {
-    const backend = session.backend || 'agy';
-    const limit = limitState[backend];
-    const limited = Boolean(limit && (limit.resetsAt ? limit.resetsAt > Date.now() : Date.now() - (limit.at || 0) < 3600_000));
-    const decision = flowResumeDecision(turn, {
-      autoresume: flowState.autoresume,
-      cwdExists: Boolean(session.cwd) && fs.existsSync(session.cwd),
-      limited,
-      paused: Boolean(flowState.pause?.sessions.some((p) => p.id === session.id)),
-    });
+  flowAutoResume(session, turn, restarted) {
+    const why = restarted ? 'the bridge restarted' : 'its agent process exited';
+    const eligible = () => {
+      const backend = session.backend || 'agy';
+      const limit = limitState[backend];
+      const limited = Boolean(limit && (limit.resetsAt ? limit.resetsAt > Date.now() : Date.now() - (limit.at || 0) < 3600_000));
+      return flowResumeDecision(turn, {
+        phoneCrash: isTermuxEnv && restarted,
+        autoresume: flowState.autoresume,
+        cwdExists: Boolean(session.cwd) && fs.existsSync(session.cwd),
+        limited,
+        paused: Boolean(flowState.pause),
+      });
+    };
+    const decision = eligible();
     if (!decision.ok) {
       if (turn) bridgeLog('flow', `not continuing ${session.id}: ${decision.reason}`);
       return false;
     }
     const resumes = (turn.resumes || 0) + 1;
+    // Retain the checkpoint until _runPrompt saves its replacement. A second crash
+    // during the delay must not consume the one permitted continuation.
+    (session.flow ??= {}).turn = turn;
     this._flowResuming.add(session);
     const timer = setTimeout(() => {
-      this._flowResuming.delete(session);
-      if (!this.sessions.has(session.id) || this.activeTurns.has(session) || flowState.pause) return;
+      if (session.flow?.turn !== turn || !this._flowResuming.delete(session)) return;
+      if (this.sessions.get(session.id) !== session || this.activeTurns.has(session) || flowGoingDown) return;
+      if (!eligible().ok) {
+        flowEndTurn(session, 'error');
+        this._saveSessionsNow();
+        return;
+      }
       bridgeLog('flow', `continuing ${session.id}: ${why}`);
       this.broadcast({ type: 'flow:resumed', sessionId: session.id, reason: decision.reason });
       // Straight into a turn, ahead of its queued prompts, which follow when it ends (as on Acrux).
       this._runPrompt(session, flowContinuePrompt(), { flow: { auto: true, resumes }, readOnly: Boolean(session.readOnly) })
         .catch((err) => this.broadcast({ type: 'bridge:error', message: err?.message || String(err) }));
-    }, delayMs);
+    }, restarted ? 3000 : 2000);
     timer.unref?.();
     return true;
   }
@@ -4495,8 +4518,7 @@ class AcpManager {
     for (const session of this.sessions.values()) {
       const turn = session.flow?.turn;
       if (!turn) continue;
-      flowEndTurn(session, 'error');
-      this.flowAutoResume(session, turn, 'the bridge restarted', 3000);
+      if (!this.flowAutoResume(session, turn, true)) flowEndTurn(session, 'error');
     }
     this._saveSessionsNow();
   }
@@ -4531,7 +4553,7 @@ class AcpManager {
     const item = queue?.shift();
     if (!item) return;
     if (!queue.length) this.queues.delete(session);
-    this._saveSessionsNow();
+    // _runPrompt saves the dequeue and new turn together before dispatch.
     this._broadcastQueue(session);
     this._runPrompt(session, item.text, { readOnly: item.readOnly }).then(item.resolve, (err) => {
       if (item.restored) {
@@ -4574,6 +4596,7 @@ class AcpManager {
     }
     // Kept until the next prompt, so that an interrupted turn continues with no more freedom.
     session.readOnly = titleOpts.readOnly ? true : undefined;
+    this._flowResuming.delete(session);
     flowBeginTurn(session, text, titleOpts.flow);
     this._recordUserMessage(session, text);
     this.broadcast({ type: 'sessions:list', sessions: this.listSessions() });
@@ -4613,8 +4636,8 @@ ${msg}`);
         // A bridge that is going down leaves the turn marked: the next start decides whether to continue it.
         if (!flowGoingDown) {
           const ended = flowEndTurn(session, outcome);
+          if (exited && outcome === 'error') this.flowAutoResume(session, ended, false);
           this._saveSessionsNow();
-          if (exited && outcome === 'error') this.flowAutoResume(session, ended, 'its agent process exited', 2000);
         }
         if (drainAfter) this._drainQueue(session);
       }
@@ -5236,7 +5259,12 @@ ${msg}`);
 
   async cancelPrompt(sessionId) {
     const session = this.sessions.get(sessionId);
-    if (session && this.activeTurns.has(session)) session._flowCancelled = true;
+    const cancelling = session && (this._flowResuming.delete(session) || this.activeTurns.has(session));
+    if (cancelling) {
+      if (this.activeTurns.has(session)) session._flowCancelled = true;
+      flowEndTurn(session, 'cancelled');
+      if (!this.queues.get(session)?.length) this._saveSessionsNow(); // otherwise _clearQueue saves both
+    }
     // Claude would still run a message it holds after the interrupt: restart its worker then
     if (session && this._clearQueue(session)) {
       const worker = this.claudeClients.get(sessionId);
@@ -5555,7 +5583,6 @@ const acp = new AcpManager(config.agyBin);
 const FLOW_STATE_FILE = path.join(storage.state, 'session-flow.json');
 const flowState = flowLoadState(FLOW_STATE_FILE);
 const FLOW_FEATURES = ['flow'];
-acp.flowResumeInterrupted();
 
 /** `/resend`: sends the messages the agent never saw (a turn that failed before it had them), as one prompt. */
 function flowResend(sessionId) {
@@ -5625,7 +5652,7 @@ async function flowPauseAll(activeId) {
   for (const session of acp.sessions.values()) {
     const waiting = [...acp.pendingPermissions.values()].filter((p) => p.sessionId === session.id);
     const queued = acp.queuedTexts(session);
-    if (!(acp.activeTurns.has(session) || waiting.length || queued.length || session.id === activeId)) continue;
+    if (!(acp.activeTurns.has(session) || acp._flowResuming.has(session) || waiting.length || queued.length || session.id === activeId)) continue;
     entries.push({
       id: session.id,
       backend: session.backend || 'agy',
@@ -9814,7 +9841,7 @@ wssAcp.on('connection', (ws, req) => {
               /unexpected argument ['"]?--device-auth|unknown (?:option|flag).*--device-auth/i.test(combinedOutput);
 
             if (usePty) {
-              const proc = spawn('python3', [helperPath, cmdSpec[0], ...cmdSpec[1]], {
+              const proc = spawnWithInput('python3', [helperPath, cmdSpec[0], ...cmdSpec[1]], {
                 cwd: config.workspaceRoot,
                 stdio: ['pipe', 'pipe', 'pipe'],
                 env: withNetwork(agentEnv({
@@ -9884,7 +9911,7 @@ wssAcp.on('connection', (ws, req) => {
               });
               proc.on('close', (code) => finish(claudeCodeLogin ? 1 : code ?? 1));
             } else {
-              const proc = spawn(cmdSpec[0], cmdSpec[1], {
+              const proc = spawnWithInput(cmdSpec[0], cmdSpec[1], {
                 cwd: config.workspaceRoot,
                 stdio: ['pipe', 'pipe', 'pipe'],
                 env: withNetwork(agentEnv({ BROWSER: 'echo' })),
@@ -10521,7 +10548,7 @@ function spawnPty(key, sig, spec, cols, rows) {
     ptyEnv.LC_CTYPE = 'C.UTF-8';
     ptyEnv.LC_ALL = 'C.UTF-8';
   }
-  const proc = spawn('python3', launch.args, {
+  const proc = spawnWithInput('python3', launch.args, {
     stdio: ['pipe', 'pipe', 'pipe'],
     env: {
       ...ptyEnv,
@@ -10720,6 +10747,8 @@ setInterval(() => {
 bridgeLog('process', `starting bridge ${BRIDGE_VERSION} pid ${process.pid} on ${config.host}:${config.port}${phoneLocalServer ? ` + 127.0.0.1:${PHONE_LOCAL_PORT}` : ''}`);
 phoneLocalServer?.listen(PHONE_LOCAL_PORT, '127.0.0.1');
 server.listen(config.port, config.host, () => {
+  // Only the listening process owns recovery, never a Git worker or a failed second start.
+  acp.flowResumeInterrupted();
   if (isTermuxEnv) startCodexProxy();
   runningBuildTag();
   refreshEditorInfo();

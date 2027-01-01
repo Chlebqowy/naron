@@ -264,6 +264,7 @@ export function flowResumeDecision(turn, ctx) {
   if (ctx.paused) return no('paused');
   if (!ctx.cwdExists) return no('its folder is gone');
   if (ctx.limited) return no('the usage limit is reached');
-  if (!(ctx.autoresume || turn.cutOff)) return no('autoresume is off');
+  if (!(ctx.autoresume || turn.cutOff || ctx.phoneCrash)) return no('autoresume is off');
+  if (ctx.phoneCrash && !turn.cutOff) return { ok: true, reason: 'Termux bridge restarted' };
   return { ok: true, reason: turn.cutOff && !ctx.autoresume ? 'cut off by a restart' : 'interrupted' };
 }

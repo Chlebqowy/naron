@@ -96,7 +96,7 @@ Settings → Sync → "Config sync" keeps agent setup folders in one Git repo ac
 
 ## Updates
 
-- **Bridge.** Each Naron release carries its bridge. When the installed bridge differs, the app pushes the new one to Termux and restarts it by itself.
+- **Bridge.** Each Naron release carries its bridge. When the installed bridge differs, the app pushes the new one to Termux and restarts it by itself. If Android kills the bridge, the Termux launcher retries automatically and slows down after repeated crashes. Eligible agent turns continue once after a Termux restart. Pending questions and approvals never get answered automatically.
   - To force it: `/update-bridge`, or "Set up Termux".
   - A PC bridge updates with the repo or release it runs from.
 - **Agent CLIs.** "Update" in Settings → Accounts.

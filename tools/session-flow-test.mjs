@@ -106,6 +106,14 @@ try {
     assert.equal(flowResumeDecision(turn, { ...ctx, limited: true }).ok, false);
     assert.equal(flowResumeDecision(turn, { ...ctx, paused: true }).ok, false);
     assert.equal(flowResumeDecision(turn, { ...ctx, autoresume: false }).ok, false);
+    const phone = { ...ctx, phoneCrash: true, autoresume: false };
+    assert.equal(flowResumeDecision(turn, phone).ok, true);
+    for (const change of [{ waiting: true }, { seen: false }, { resumes: 1 }]) {
+      assert.equal(flowResumeDecision({ ...turn, ...change }, phone).ok, false);
+    }
+    for (const change of [{ paused: true }, { limited: true }, { cwdExists: false }]) {
+      assert.equal(flowResumeDecision(turn, { ...phone, ...change }).ok, false);
+    }
     // a restart the user asked for continues the turn whatever the setting says, but not past the other rules
     const cut = { ...turn, cutOff: true };
     assert.equal(flowResumeDecision(cut, { ...ctx, autoresume: false }).ok, true);

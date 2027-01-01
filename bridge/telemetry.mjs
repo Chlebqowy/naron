@@ -2,6 +2,51 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 
+// Keep only one JSONL record in memory. Tool output and embedded images can be
+// enormous. Skip oversized records up to the next delimiter, even in reverse.
+// Split bytes before decoding so a UTF-8 character may straddle blocks.
+export function* usageLines(file, reverse = false) {
+  const block = Buffer.allocUnsafe(64 * 1024);
+  const maxLine = 4 * 1024 * 1024;
+  let fd;
+  try {
+    fd = fs.openSync(file, 'r');
+    const size = fs.fstatSync(fd).size;
+    let pos = reverse ? size : 0;
+    let fragments = [];
+    let length = 0;
+    while (reverse ? pos > 0 : pos < size) {
+      const count = Math.min(block.length, reverse ? pos : size - pos);
+      if (reverse) pos -= count;
+      if (fs.readSync(fd, block, 0, count, pos) !== count) return; // truncated
+      if (!reverse) pos += count;
+      let edge = reverse ? count : 0;
+      while (reverse ? edge > 0 : edge < count) {
+        const nl = reverse ? block.lastIndexOf(10, edge - 1) : block.subarray(0, count).indexOf(10, edge);
+        const part = reverse ? block.subarray(nl + 1, edge) : block.subarray(edge, nl < 0 ? count : nl);
+        length += part.length;
+        if (nl < 0) {
+          if (length <= maxLine) fragments.push(Buffer.from(part));
+          break;
+        }
+        if (length && length <= maxLine) {
+          if (!fragments.length) yield part.toString();
+          else {
+            fragments.push(part);
+            yield Buffer.concat(reverse ? fragments.reverse() : fragments).toString();
+          }
+        }
+        fragments = [];
+        length = 0;
+        edge = reverse ? nl : nl + 1;
+      }
+    }
+    if (length && length <= maxLine) yield Buffer.concat(reverse ? fragments.reverse() : fragments).toString();
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd);
+  }
+}
+
 function telemetryParseTs(raw) {
   if (typeof raw === 'number' && Number.isFinite(raw)) {
     return raw > 1e12 ? Math.floor(raw / 1000) : Math.floor(raw);

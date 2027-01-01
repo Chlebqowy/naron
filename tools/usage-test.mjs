@@ -1,6 +1,7 @@
 // Test bridge usage estimation, Claude/Codex N/A handling, persistence, and agy calibration
 // against an isolated temp HOME.
 //   node tools/usage-test.mjs
+import { usageLines } from '../bridge/telemetry.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -28,14 +29,14 @@ async function instantiate(homeDir) {
   const config = {};
   const agentEnv = () => ({});
   return new AsyncFunction(
-    'fs', 'path', 'os', 'acp', 'bridgeLog', 'storage', 'agyAvailable', 'config', 'agentEnv',
+    'usageLines', 'fs', 'path', 'os', 'acp', 'bridgeLog', 'storage', 'agyAvailable', 'config', 'agentEnv',
     `${body}\nreturn {
       modelQuotaWeight, weightedTokens, estimateTextTokens, inferContextWindow,
       scanClaudeTranscripts, scanAgyTranscripts, agySessionUsage,
       noteRateWindow, noteClaudeRateLimit, noteLimitError, scanUsageLimits,
       limitsNeedsFastRefresh, rateWindows, limitState, calibratedCaps, USAGE_STATE_PATH
     };`,
-  )(fs, path, fakeOs, fakeAcp, bridgeLog, storage, agyAvailable, config, agentEnv);
+  )(usageLines, fs, path, fakeOs, fakeAcp, bridgeLog, storage, agyAvailable, config, agentEnv);
 }
 
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'naron-usage-'));
@@ -157,6 +158,30 @@ try {
     assert.equal(snap.claude.exact5h, true);
     assert.equal(snap.agy.calibrated, true, 'calibrated agy cap survives restart');
     assert.equal(snap.agy.limitHit, true);
+  });
+
+  await step('bounded scans preserve UTF-8 across blocks, skip huge rows and tolerate a final partial row', async () => {
+    const file = path.join(home, 'lines');
+    const rows = ['a'.repeat(65535) + '🍞', 'next', 'x'.repeat(4 * 1024 * 1024 + 1), 'last'];
+    fs.writeFileSync(file, rows.join('\n'));
+    const expected = [rows[0], rows[1], rows[3]];
+    assert.deepEqual([...usageLines(file)], expected);
+    assert.deepEqual([...usageLines(file, true)], expected.reverse());
+    fs.writeFileSync(file, '');
+    assert.deepEqual([...usageLines(file, true)], []);
+  });
+
+  await step('Codex refresh notices appends and truncation and uses the newest valid reading', async () => {
+    const dir = path.join(home, '.codex', 'sessions');
+    fs.mkdirSync(dir, { recursive: true });
+    const file = path.join(dir, 'test.jsonl');
+    const row = pct => JSON.stringify({ rate_limits: { primary: { window_minutes: 300, used_percent: pct } } });
+    fs.writeFileSync(file, row(12) + '\n');
+    assert.equal((await u.scanUsageLimits()).codex.pct5h, 0.12);
+    fs.appendFileSync(file, row(42) + '\n{"rate_limits":');
+    assert.equal((await u.scanUsageLimits()).codex.pct5h, 0.42);
+    fs.writeFileSync(file, row(7));
+    assert.equal((await u.scanUsageLimits()).codex.pct5h, 0.07);
   });
 
   await step('agySessionUsage computes contextTokens and contextWindow', async () => {
