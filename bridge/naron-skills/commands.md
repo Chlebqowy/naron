@@ -81,7 +81,7 @@ Set a mode with the "Mode: …" pill (tap cycles) or with `/mode`.
 |---|---|
 | agy, Claude | `auto` (approve everything), `manual` (ask for each tool call with an approval card), `accept-edits` (file edits allowed, others asked), `plan` (plan only, no changes) |
 | Kimi | `auto` (runs unattended, sensitive operations included), `manual` (asks before edits and commands), `yolo` (Kimi approves routine operations itself and still asks about sensitive ones), `plan` |
-| Codex | `suggest` (read-only sandbox), `auto-edit` (may write in the workspace), `full-auto` (no sandbox, web search on) |
+| Codex | `suggest` (read-only sandbox), `approval-only` (trusted reads, ask for edits and untrusted commands), `auto-edit` (may write in the workspace), `full-auto` (no sandbox, web search on) |
 | Local | `code` (the PC's `coder` agent: it plans, reads, edits and runs, asking before each write or command, then reviews its work), `chat` (Ollama) |
 
 The first switch to `auto` asks for a one-time confirmation: "Enable Auto mode (bypass approvals)?".

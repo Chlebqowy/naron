@@ -108,6 +108,10 @@ const CODEX_MODES: &[AgentMode] = &[
         tone: ModeTone::Search,
     },
     AgentMode {
+        id: "approval-only",
+        tone: ModeTone::Read,
+    },
+    AgentMode {
         id: "auto-edit",
         tone: ModeTone::Edit,
     },

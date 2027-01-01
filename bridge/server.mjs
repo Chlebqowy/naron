@@ -1505,8 +1505,10 @@ function normalizeNaronMode(mode) {
 }
 
 // Keep the app's mode IDs in sessions. Older saves and clients use the CLI names.
+import { approvalTurn } from './codex-approval.mjs';
 const CODEX_MODES = [
   { id: 'suggest', name: 'Suggest', sandbox: 'read-only' },
+  { id: 'approval-only', name: 'Approval only', sandbox: 'read-only' },
   { id: 'auto-edit', name: 'Auto-edit', sandbox: 'workspace-write' },
   { id: 'full-auto', name: 'Full auto', sandbox: 'danger-full-access' },
 ];
@@ -4724,6 +4726,7 @@ ${msg}`);
     }
 
     const sandboxMode = session.readOnly ? 'read-only' : codexMode(session.mode).sandbox;
+    const interactive = !session.readOnly && session.mode === 'approval-only';
     // Signed out, `codex exec` retries for a long time without saying why: fail at once instead.
     if (!checkAuthStatus().codex && !(await refreshAuthStatus()).codex) throw new Error(CODEX_SIGNED_OUT);
     const env = codexEnv();
@@ -4759,6 +4762,7 @@ ${msg}`);
     args.push('--', codexPromptText);
 
     // `codex exec --json` doesn't report images Codex generates: it only saves them here.
+    if (interactive) args.splice(0, args.length, 'app-server', ...codexEffortArgs(session.model, session.effort));
     const generatedImages = () => (session.codexThreadId
       ? imageList(path.join(env.CODEX_HOME || path.join(os.homedir(), '.codex'), 'generated_images', session.codexThreadId))
       : []);
@@ -4772,7 +4776,7 @@ ${msg}`);
     return new Promise((resolve, reject) => {
       const proc = spawn(wrapper?.bin || config.codexBin, wrapper ? [...wrapper.args, ...args] : args, {
         cwd: session.cwd,
-        stdio: ['ignore', 'pipe', 'pipe'],
+        stdio: [interactive ? 'pipe' : 'ignore', 'pipe', 'pipe'],
         env,
         shell: process.platform === 'win32',
       });
@@ -4783,6 +4787,28 @@ ${msg}`);
       let turnError = null;
       const startedAt = Date.now();
 
+      let completed = false;
+      const pending = new Set();
+      proc.stdin?.on('error', () => proc.kill());
+      const adapt = interactive && approvalTurn({
+        session, send: msg => proc.stdin.write(JSON.stringify(msg) + '\n'),
+        input: [{ type: 'text', text: codexPromptText }, ...argsForImages()],
+        ask: (edit, rawInput, answer) => {
+          const rpcId = 'codex-' + crypto.randomUUID();
+          pending.add(rpcId);
+          const perm = { rpcId, sessionId: session.id, backend: 'codex', createdAt: Date.now(),
+            toolCall: { toolCallId: rpcId, kind: edit ? 'edit' : 'execute', rawInput,
+              title: rawInput.command || JSON.stringify(rawInput) },
+            options: [{ optionId: 'allow_once', kind: 'allow_once', name: 'Allow once' },
+              { optionId: 'reject_once', kind: 'reject_once', name: 'Deny' }],
+            answer: allow => { pending.delete(rpcId); answer(allow); } };
+          this.pendingPermissions.set(rpcId, perm);
+          this.broadcast({ type: 'acp:permission_request', permission: perm });
+        },
+      });
+      function argsForImages() {
+        return prompt.images.map(({ path }) => ({ type: 'localImage', path }));
+      }
       proc.stdout.setEncoding('utf8');
       proc.stdout.on('data', (chunk) => {
         buf += chunk;
@@ -4794,6 +4820,14 @@ ${msg}`);
           let ev;
           try { ev = JSON.parse(line); } catch { continue; }
 
+          if (adapt) {
+            try { ev = adapt(ev); } catch (e) { turnError = e.message; proc.kill(); break; }
+            if (!ev) continue;
+            if (ev.type === 'turn.completed' || ev.type === 'turn.failed') {
+              completed = ev.type === 'turn.completed';
+              proc.stdin.end();
+            }
+          }
           if (ev.type === 'thread.started' && ev.thread_id) {
             session.codexThreadId = ev.thread_id;
             this._saveSessionsNow();
@@ -4865,7 +4899,11 @@ ${msg}`);
         reply += this._flushTitleFilter(session);
         const made = generatedImages().filter((file) => !imagesBefore.has(file));
         for (const file of imageNotShown(made, reply, session.cwd)) this._emitImage(session, file);
-        const ok = code === 0 && !turnError;
+        for (const rpcId of pending) {
+          this.pendingPermissions.delete(rpcId);
+          this.broadcast({ type: 'acp:permission_resolved', rpcId, outcome: 'denied' });
+        }
+        const ok = (!interactive || completed) && code === 0 && !turnError;
         this.broadcast({ type: 'acp:prompt_finished', sessionId: session.id, stopReason: ok ? 'end_turn' : 'error' });
         if (ok) resolve({ stopReason: 'end_turn' });
         else {
@@ -5359,7 +5397,7 @@ ${msg}`);
     if (!perm) return false;
     this.pendingPermissions.delete(key);
 
-    if (perm.backend === 'local') {
+    if (perm.backend === 'local' || perm.backend === 'codex') {
       const allow = !cancelled && (optionId === 'allow_once' || optionId === 'allow_always');
       perm.answer(allow, optionId === 'allow_always');
       this.broadcast({ type: 'acp:permission_resolved', rpcId: perm.rpcId, outcome: allow ? 'allowed' : 'denied' });
